@@ -40,7 +40,7 @@ type ClientConfig struct {
 	VKHashes        []string `json:"vkHashes"`
 	Workers         int      `json:"workers"`
 	TurnTransport   string   `json:"turnTransport,omitempty"` // "udp" | "tcp"
-	Obfs            string   `json:"obfs,omitempty"`          // "audio" | "video"
+	Obfs            string   `json:"obfs,omitempty"`          // "audio" | "video" | "unified"
 	GoDNS           string   `json:"goDns,omitempty"`         // "yandex" | "cloudflare" | "google" | "doh-yandex" | "operator"
 	DeviceID        string   `json:"deviceId,omitempty"`
 }
@@ -92,7 +92,7 @@ func (a *Adapter) DecodeLink(raw string) (*engines.DecodedLink, error) {
 		VKHashes:        p.VKHashes,
 		Workers:         workers,
 		TurnTransport:   "udp",
-		Obfs:            "audio",
+		Obfs:            "unified",
 		GoDNS:           "yandex",
 	})
 	return &engines.DecodedLink{
@@ -214,7 +214,7 @@ func (a *Adapter) BuildClientSpec(
 	if cfg.TurnTransport == "tcp" {
 		args = append(args, "-turn-transport", "tcp")
 	}
-	if cfg.Obfs == "video" {
+	if cfg.Obfs == "video" || cfg.Obfs == "unified" {
 		args = append(args, "-obfs", cfg.Obfs)
 	}
 	if d := strings.TrimSpace(cfg.GoDNS); d != "" && d != "yandex" {

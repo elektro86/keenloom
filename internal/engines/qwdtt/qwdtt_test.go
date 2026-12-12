@@ -1,8 +1,13 @@
 package qwdtt
 
 import (
+	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nikpsov/keenloom/internal/engines"
 )
 
 func TestQWDTTLinkCanonicalQueryRoundTrip(t *testing.T) {
@@ -87,4 +92,41 @@ func FuzzDecodeQWDTTLink(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		_, _ = DecodeLink(s)
 	})
+}
+
+func TestQWDTTClientDefaultUnifiedObfs(t *testing.T) {
+	ad := NewAdapter()
+	dec, err := ad.DecodeLink("qwdtt://config?peer=1.2.3.4:56000&raw=56003&pass=secret&mode=raw")
+	if err != nil {
+		t.Fatalf("DecodeLink: %v", err)
+	}
+	var cfg ClientConfig
+	if err := json.Unmarshal(dec.SuggestedClientConf, &cfg); err != nil {
+		t.Fatalf("unmarshal suggested conf: %v", err)
+	}
+	if cfg.Obfs != "unified" {
+		t.Fatalf("expected default obfs=unified, got %q", cfg.Obfs)
+	}
+
+	spec, err := ad.BuildClientSpec(
+		context.Background(),
+		&engines.Instance{
+			ID:       "cli1",
+			Role:     engines.RoleClient,
+			Engine:   "qwdtt",
+			AuthMode: engines.AuthVKTeams,
+			Config:   dec.SuggestedClientConf,
+		},
+		"/tmp/tun.sock",
+		t.TempDir(),
+		func(_, bin string) string { return "/bin/" + bin },
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("BuildClientSpec: %v", err)
+	}
+	idx := slices.Index(spec.Args, "-obfs")
+	if idx < 0 || idx+1 >= len(spec.Args) || spec.Args[idx+1] != "unified" {
+		t.Fatalf("expected -obfs unified in args, got %v", spec.Args)
+	}
 }

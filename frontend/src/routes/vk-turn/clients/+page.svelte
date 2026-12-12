@@ -43,7 +43,9 @@
 	let cliBindPort = $state(56002);
 	let cliWorkers = $state(27);
 	let cliTransport = $state<'udp' | 'tcp'>('udp');
-	let cliObfs = $state<'audio' | 'video'>('audio');
+	let cliObfs = $state<'audio' | 'video' | 'unified'>('unified');
+	let cliDtlsPort = $state(0);
+	let cliDirectPort = $state(0);
 	let cliNativeSrtp = $state('');
 	let cliGoDns = $state('yandex');
 	let cliRawPortExplicit = $state(true);
@@ -74,7 +76,7 @@
 	let editDecodingLink = $state(false);
 	let editWorkers = $state(27);
 	let editTransport = $state<'udp' | 'tcp'>('udp');
-	let editObfs = $state<'audio' | 'video'>('audio');
+	let editObfs = $state<'audio' | 'video' | 'unified'>('audio');
 	let editNativeSrtp = $state('');
 	let editGoDns = $state('yandex');
 	let editRawPortExplicit = $state(true);
@@ -166,7 +168,9 @@
 		cliBindPort = 56002;
 		cliWorkers = archDefaultWorkers();
 		cliTransport = 'udp';
-		cliObfs = 'audio';
+		cliObfs = 'unified';
+		cliDtlsPort = 0;
+		cliDirectPort = 0;
 		cliNativeSrtp = '';
 		cliGoDns = 'yandex';
 		cliRawPortExplicit = true;
@@ -215,7 +219,15 @@
 			const suggestedW = Number(sc.workers ?? 0);
 			cliWorkers = suggestedW > 0 ? suggestedW : archDefaultWorkers();
 			cliTransport = sc.turnTransport === 'tcp' ? 'tcp' : 'udp';
-			cliObfs = sc.obfs === 'video' ? 'video' : 'audio';
+			if (res.engine === 'qwdtt') {
+				cliObfs = sc.obfs === 'audio' || sc.obfs === 'video' ? sc.obfs : 'unified';
+				cliDtlsPort = Number(sc.dtlsPort ?? 0);
+				cliDirectPort = Number(sc.directPort ?? 0);
+			} else {
+				cliObfs = sc.obfs === 'video' ? 'video' : 'audio';
+				cliDtlsPort = 0;
+				cliDirectPort = 0;
+			}
 			cliNativeSrtp = String(sc.nativeSrtp ?? '');
 			cliGoDns = String(sc.goDns ?? 'yandex');
 			cliRawPortExplicit = res.engine !== 'qwdtt' || Boolean(sc.rawPortExplicit);
@@ -310,7 +322,7 @@
 		editEngine = c.engine;
 		editName = c.name;
 		editHost = String(cfg.host ?? '');
-		editPort = Number(cfg.peerPort ?? (c.engine === 'qwdtt' ? 56101 : 56000));
+		editPort = Number(cfg.peerPort ?? (c.engine === 'qwdtt' ? 56003 : 56000));
 		editPass = String(cfg.password ?? '');
 		editShowPass = false;
 		editBindPort = Number(sa?.bindPort ?? 56002);
@@ -320,7 +332,12 @@
 		editNewLink = '';
 		editWorkers = Number(cfg.workers ?? archDefaultWorkers());
 		editTransport = cfg.turnTransport === 'tcp' ? 'tcp' : 'udp';
-		editObfs = cfg.obfs === 'video' ? 'video' : 'audio';
+		editObfs =
+			c.engine === 'qwdtt' && cfg.obfs === 'unified'
+				? 'unified'
+				: cfg.obfs === 'video'
+					? 'video'
+					: 'audio';
 		editNativeSrtp = String(cfg.nativeSrtp ?? '');
 		editGoDns = String(cfg.goDns ?? 'yandex');
 		editRawPortExplicit = c.engine !== 'qwdtt' || cfg.rawPortExplicit !== false;
@@ -783,6 +800,9 @@
 						<div class="flex flex-col gap-1.5">
 							<label for="cliObfs" class="kl-label">Маскировка (obfs)</label>
 							<select id="cliObfs" class="kl-select" bind:value={cliObfs}>
+								{#if decoded.engine === 'qwdtt'}
+									<option value="unified">Микс (аудио + видео)</option>
+								{/if}
 								<option value="audio">Аудио (audio)</option>
 								<option value="video">Видео (video)</option>
 							</select>
@@ -1087,9 +1107,12 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="editCliObfs" class="kl-label">Маскировка</label>
-							<InfoTip text="Имитация медиа-трафика звонка: аудио (audio) или видео (video)." />
+							<InfoTip text={editEngine === 'qwdtt' ? 'Имитация медиа-трафика звонка: микс (аудио + видео, рекомендуется), аудио или видео.' : 'Имитация медиа-трафика звонка: аудио (audio) или видео (video).'} />
 						</div>
 						<select id="editCliObfs" class="kl-select" bind:value={editObfs}>
+							{#if editEngine === 'qwdtt'}
+								<option value="unified">Микс (аудио + видео)</option>
+							{/if}
 							<option value="audio">Аудио</option>
 							<option value="video">Видео</option>
 						</select>
