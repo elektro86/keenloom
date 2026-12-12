@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { api, APIError, type AccountMeta, type ExternalHostInfo, type InstanceView } from '$lib/api';
+	import { api, APIError, type AccountMeta, type ExternalHostInfo, type InstanceView, type PolicyInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { copyText } from '$lib/clipboard';
 	import InfoTip from '$lib/components/InfoTip.svelte';
@@ -24,7 +24,13 @@
 
 	let servers = $state<InstanceView[]>([]);
 	let accounts = $state<AccountMeta[]>([]);
+	let policies = $state<PolicyInfo[]>([]);
 	let loading = $state(true);
+
+	function policyLabel(id: string): string {
+		const found = policies.find((p) => p.id === id);
+		return found?.description?.trim() || id;
+	}
 
 	// Unified Live Log Modal (SSE + tail + PID in header)
 	let logDlg: HTMLDialogElement | undefined;
@@ -47,6 +53,7 @@
 	let srvBind = $state(56000);
 	let srvSubnet = $state('10.77.66.1/24');
 	let srvAccessMode = $state<'full' | 'internet'>('full');
+	let srvRoutingPolicy = $state('');
 	let srvDefaultVkHash = $state('');
 	let srvAccIds = $state<string[]>([]);
 	let creating = $state(false);
@@ -65,6 +72,7 @@
 	let editBind = $state(56000);
 	let editSubnet = $state('10.77.66.1/24');
 	let editAccessMode = $state<'full' | 'internet'>('full');
+	let editRoutingPolicy = $state('');
 	let editDefaultVkHash = $state('');
 	let editAccIds = $state<string[]>([]);
 	let savingEdit = $state(false);
@@ -107,9 +115,10 @@
 	async function load() {
 		loading = true;
 		try {
-			const [all, accs] = await Promise.all([api.listInstances(), api.listAccounts()]);
+			const [all, accs, pols] = await Promise.all([api.listInstances(), api.listAccounts(), api.listPolicies()]);
 			servers = all.filter((x) => x.role === 'server');
 			accounts = accs;
+			policies = pols.policies ?? [];
 			if (logInstId) {
 				const cur = servers.find((s) => s.id === logInstId);
 				if (cur) {
@@ -234,6 +243,7 @@
 		addTab = 'main';
 		srvRawPortCustomized = false;
 		srvAccessMode = 'full';
+		srvRoutingPolicy = '';
 		srvDefaultVkHash = '';
 		hostInfo = null;
 		addDlg?.showModal();
@@ -259,7 +269,8 @@
 				externalHost: srvHost.trim(),
 				udpPort: Number(srvUdp),
 				subnet: srvSubnet.trim(),
-				accessMode: srvAccessMode
+				accessMode: srvAccessMode,
+				routingPolicy: srvRoutingPolicy
 			};
 			if (srvEngine === 'mrtt') {
 				cfg.bindPort = Number(srvBind);
@@ -299,6 +310,7 @@
 		editBind = Number(s.config?.bindPort ?? editUdp);
 		editSubnet = String(s.config?.subnet ?? '10.77.66.1/24');
 		editAccessMode = s.config?.accessMode === 'internet' ? 'internet' : 'full';
+		editRoutingPolicy = String(s.config?.routingPolicy ?? '');
 		editDefaultVkHash = String(s.config?.defaultVkHash ?? '');
 		editAccIds = [...(s.accountIds ?? [])];
 		hostInfo = null;
@@ -313,7 +325,8 @@
 				externalHost: editHost.trim(),
 				udpPort: Number(editUdp),
 				subnet: editSubnet.trim(),
-				accessMode: editAccessMode
+				accessMode: editAccessMode,
+				routingPolicy: editRoutingPolicy
 			};
 			if (editEngine === 'mrtt') {
 				cfg.bindPort = Number(editBind);
@@ -588,13 +601,13 @@
 						<span class="kl-spec-v mono">{s.ndmsIface || s.kernelIface || '—'} · {String(s.config?.subnet ?? '')}</span>
 					</div>
 					<div class="kl-spec-cell">
-						<span class="kl-spec-k">{s.accountIds?.length ? 'Доступ · Пул' : 'Доступ клиентов'}</span>
+						<span class="kl-spec-k">{s.config?.routingPolicy ? 'Доступ · Политика' : s.accountIds?.length ? 'Доступ · Пул' : 'Доступ клиентов'}</span>
 						<span
 							class="kl-spec-v"
 							style={s.config?.accessMode === 'internet' ? 'color: var(--warn); font-weight: 600;' : ''}
 							title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
 						>
-							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
+							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
 						</span>
 					</div>
 				</div>
@@ -731,15 +744,29 @@
 						</select>
 					</div>
 				</div>
-				<div class="flex flex-col gap-1.5">
-					<div class="kl-label-row">
-						<label for="srvAccessMode" class="kl-label">Доступ клиентов сервера</label>
-						<InfoTip text="«Только интернет» блокирует доступ клиентов сервера к домашней сети LAN и сервисам роутера." />
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+					<div class="flex flex-col gap-1.5">
+						<div class="kl-label-row">
+							<label for="srvAccessMode" class="kl-label">Доступ клиентов сервера</label>
+							<InfoTip text="«Только интернет» блокирует доступ клиентов сервера к домашней сети LAN и сервисам роутера." />
+						</div>
+						<select id="srvAccessMode" name="srvAccessMode" class="kl-select" bind:value={srvAccessMode}>
+							<option value="full">Полный доступ (Интернет + LAN)</option>
+							<option value="internet">Только интернет (изоляция LAN)</option>
+						</select>
 					</div>
-					<select id="srvAccessMode" name="srvAccessMode" class="kl-select" bind:value={srvAccessMode}>
-						<option value="full">Полный доступ (Интернет + домашняя сеть LAN)</option>
-						<option value="internet">Только интернет (изоляция LAN и сервисов роутера)</option>
-					</select>
+					<div class="flex flex-col gap-1.5">
+						<div class="kl-label-row">
+							<label for="srvRoutingPolicy" class="kl-label">Политика маршрутизации</label>
+							<InfoTip text="Привязывает серверный интерфейс OpkgTun к политике доступа Keenetic (ip hotspot policy), чтобы клиенты сервера шли через правила sing-box или выбранный выход." />
+						</div>
+						<select id="srvRoutingPolicy" name="srvRoutingPolicy" class="kl-select" bind:value={srvRoutingPolicy}>
+							<option value="">По умолчанию (системная)</option>
+							{#each policies as p}
+								<option value={p.id}>{p.description ? `${p.description} (${p.id})` : p.id}</option>
+							{/each}
+						</select>
+					</div>
 				</div>
 			</div>
 
@@ -980,6 +1007,18 @@
 							<option value="internet">Только интернет</option>
 						</select>
 					</div>
+				</div>
+				<div class="flex flex-col gap-1.5">
+					<div class="kl-label-row">
+						<label for="editSrvRoutingPolicy" class="kl-label">Политика маршрутизации Keenetic</label>
+						<InfoTip text="Привязывает серверный интерфейс OpkgTun к политике доступа Keenetic (ip hotspot policy), чтобы трафик клиентов сервера шёл через выбранную политику / правила sing-box." />
+					</div>
+					<select id="editSrvRoutingPolicy" name="editSrvRoutingPolicy" class="kl-select" bind:value={editRoutingPolicy}>
+						<option value="">По умолчанию (системная)</option>
+						{#each policies as p}
+							<option value={p.id}>{p.description ? `${p.description} (${p.id})` : p.id}</option>
+						{/each}
+					</select>
 				</div>
 			</div>
 

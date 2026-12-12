@@ -43,8 +43,9 @@ type ServerConfig struct {
 	BindPort       int    `json:"bindPort"`
 	Subnet         string `json:"subnet"`      // "10.77.66.1/24"
 	DNS            string `json:"dns"`         // "8.8.8.8"
-	NATOutIface    string `json:"natOutIface"` // "" = auto
-	AccessMode     string `json:"accessMode,omitempty"` // "full" | "internet"
+	NATOutIface    string `json:"natOutIface"`            // "" = auto
+	AccessMode     string `json:"accessMode,omitempty"`   // "full" | "internet"
+	RoutingPolicy  string `json:"routingPolicy,omitempty"` // "" = системная, либо "Policy0", "Policy1", ...
 	DefaultWorkers int    `json:"defaultWorkers,omitempty"`
 }
 

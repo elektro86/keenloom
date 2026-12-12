@@ -51,8 +51,9 @@ type ServerConfig struct {
 	RawPort        int    `json:"rawPort,omitempty"`
 	Subnet         string `json:"subnet"`      // "10.77.66.1/24"
 	DNS            string `json:"dns"`         // "8.8.8.8"
-	NATOutIface    string `json:"natOutIface"` // "" = auto
-	AccessMode     string `json:"accessMode,omitempty"` // "full" | "internet"
+	NATOutIface    string `json:"natOutIface"`             // "" = auto
+	AccessMode     string `json:"accessMode,omitempty"`    // "full" | "internet"
+	RoutingPolicy  string `json:"routingPolicy,omitempty"` // "" = системная, либо "Policy0", "Policy1", ...
 	DefaultHash    string `json:"defaultVkHash,omitempty"`
 	DefaultWorkers int    `json:"defaultWorkers,omitempty"`
 }

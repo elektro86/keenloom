@@ -363,6 +363,20 @@ type UserPatch struct {
 	Enabled    *bool   `json:"enabled,omitempty"`
 }
 
+func parseServerRoutingPolicy(raw json.RawMessage) string {
+	var cfg struct {
+		RoutingPolicy string `json:"routingPolicy"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return ""
+	}
+	p := strings.TrimSpace(cfg.RoutingPolicy)
+	if strings.EqualFold(p, "default") || strings.EqualFold(p, "none") {
+		return ""
+	}
+	return p
+}
+
 func hasActiveUsers(inst engines.Instance) bool {
 	for _, u := range inst.Users {
 		if u.Enabled {
@@ -625,14 +639,15 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 				ip, mask, cidrErr := ndms.CIDRToIPMask(fw.Subnet)
 				if cidrErr == nil {
 					_ = m.opkgTun.EnsureUp(ctx, ndms.OpkgTunSpec{
-						Name:        inst.NDMSIface,
-						Description: "kl // " + inst.Name,
-						IP:          ip,
-						Mask:        mask,
-						MTU:         1300,
-						Public:      false,
-						PermitAll:   true,
-						EnableNAT:   true,
+						Name:          inst.NDMSIface,
+						Description:   "kl // " + inst.Name,
+						IP:            ip,
+						Mask:          mask,
+						MTU:           1300,
+						Public:        false,
+						PermitAll:     true,
+						EnableNAT:     true,
+						HotspotPolicy: parseServerRoutingPolicy(inst.Config),
 					})
 				}
 			}

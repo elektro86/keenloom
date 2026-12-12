@@ -152,6 +152,13 @@ func TestOpkgTunAllocateAndLifecycle(t *testing.T) {
 		t.Fatalf("expected OpkgTun5 up=false after SetDown, got %+v", ifaces["OpkgTun5"])
 	}
 
+	if err := mgr.SetHotspotPolicy(context.Background(), "OpkgTun5", "Policy1"); err != nil {
+		t.Fatalf("SetHotspotPolicy: %v", err)
+	}
+	if err := mgr.ClearHotspotPolicy(context.Background(), "OpkgTun5"); err != nil {
+		t.Fatalf("ClearHotspotPolicy: %v", err)
+	}
+
 	if err := mgr.SafeDelete(context.Background(), "OpkgTun5"); err != nil {
 		t.Fatalf("SafeDelete: %v", err)
 	}

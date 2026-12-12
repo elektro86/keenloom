@@ -38,9 +38,10 @@ type OpkgTunSpec struct {
 	MTU         int      // 1300
 	Public      bool     // true = выход в политиках Keenetic
 	IPGlobal    bool     // true = ip global auto
-	PermitAll   bool     // true = ACL _WEBADMIN_<Name>
-	EnableNAT   bool     // true = ip nat <Name> (для серверных интерфейсов)
-	Policies    []string // ["Policy0", ...]
+	PermitAll     bool     // true = ACL _WEBADMIN_<Name>
+	EnableNAT     bool     // true = ip nat <Name> (для серверных интерфейсов)
+	HotspotPolicy string   // политика маршрутизации для серверного интерфейса (ip hotspot policy <Name> <Policy>)
+	Policies      []string // ["Policy0", ...]
 }
 
 // MaxOpkgTunIndex возвращает аппаратный потолок индексов OpkgTun на KeeneticOS 5.x.
@@ -197,6 +198,16 @@ func (m *OpkgTunManager) EnsureUp(ctx context.Context, spec OpkgTunSpec) error {
 				},
 			},
 		}, nil)
+		// Для серверного интерфейса применяем (или сбрасываем) нативную политику маршрутизации ip hotspot policy.
+		if pol := strings.TrimSpace(spec.HotspotPolicy); pol != "" && !strings.EqualFold(pol, "default") && !strings.EqualFold(pol, "none") {
+			if err := m.SetHotspotPolicy(ctx, spec.Name, pol); err != nil {
+				log.Printf("[ndms] SetHotspotPolicy(%s, %s): %v", spec.Name, pol, err)
+			}
+		} else {
+			if err := m.ClearHotspotPolicy(ctx, spec.Name); err != nil {
+				log.Printf("[ndms] ClearHotspotPolicy(%s): %v", spec.Name, err)
+			}
+		}
 	}
 
 	for _, pol := range spec.Policies {
@@ -291,12 +302,59 @@ func (m *OpkgTunManager) ClearIPGlobal(ctx context.Context, name string) error {
 	return nil
 }
 
+// SetHotspotPolicy привязывает интерфейс (например серверный OpkgTunN) к политике маршрутизации Keenetic
+// (CLI: `ip hotspot policy <Name> <Policy>`).
+func (m *OpkgTunManager) SetHotspotPolicy(ctx context.Context, ifaceName, policy string) error {
+	ifaceName = strings.TrimSpace(ifaceName)
+	policy = strings.TrimSpace(policy)
+	if ifaceName == "" || policy == "" {
+		return nil
+	}
+	err := m.rci.Post(ctx, map[string]any{
+		"ip": map[string]any{
+			"hotspot": map[string]any{
+				"policy": map[string]any{
+					"interface": ifaceName,
+					"policy":    policy,
+				},
+			},
+		},
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("hotspot policy %s -> %s: %w", ifaceName, policy, err)
+	}
+	return nil
+}
+
+// ClearHotspotPolicy снимает привязку интерфейса к политике маршрутизации (`ip hotspot no policy <Name>`).
+func (m *OpkgTunManager) ClearHotspotPolicy(ctx context.Context, ifaceName string) error {
+	ifaceName = strings.TrimSpace(ifaceName)
+	if ifaceName == "" {
+		return nil
+	}
+	err := m.rci.Post(ctx, map[string]any{
+		"ip": map[string]any{
+			"hotspot": map[string]any{
+				"policy": map[string]any{
+					"interface": ifaceName,
+					"no":        true,
+				},
+			},
+		},
+	}, nil)
+	if err != nil && !IsToleratedDeleteError(err) {
+		return fmt.Errorf("clear hotspot policy %s: %w", ifaceName, err)
+	}
+	return nil
+}
+
 // SafeDelete выполняет безопасное удаление OpkgTun без C-ошибок в журнале NDM.
 func (m *OpkgTunManager) SafeDelete(ctx context.Context, name string) error {
-	// 1. Admin down
+	// 1. Admin down & clear hotspot policy
 	_ = m.rci.Post(ctx, map[string]any{
 		"interface": map[string]any{name: map[string]any{"up": false}},
 	}, nil)
+	_ = m.ClearHotspotPolicy(ctx, name)
 	// 2. Clear default route, ip global & ip nat
 	_ = m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("no ip route default %s", name)}, nil)
 	_ = m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("interface %s no ip global", name)}, nil)
