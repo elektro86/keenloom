@@ -145,6 +145,13 @@ func TestOpkgTunAllocateAndLifecycle(t *testing.T) {
 		t.Fatalf("EnsureUp hidden: %v", err)
 	}
 
+	if err := mgr.SetDown(context.Background(), "OpkgTun5"); err != nil {
+		t.Fatalf("SetDown: %v", err)
+	}
+	if up, _ := ifaces["OpkgTun5"]["up"].(bool); up {
+		t.Fatalf("expected OpkgTun5 up=false after SetDown, got %+v", ifaces["OpkgTun5"])
+	}
+
 	if err := mgr.SafeDelete(context.Background(), "OpkgTun5"); err != nil {
 		t.Fatalf("SafeDelete: %v", err)
 	}

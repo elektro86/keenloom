@@ -275,21 +275,28 @@ func (m *Manager) Update(ctx context.Context, id string, patch InstancePatch) (e
 	}
 
 	// Снимаем интерфейс из политик Keenetic, которые были убраны при редактировании.
-	if saved.NDMSIface != "" && m.opkgTun != nil && len(prevPolicies) > 0 {
-		newSet := map[string]bool{}
-		if saved.IsExposedInNDMS() {
-			for _, p := range saved.Policies {
-				newSet[p] = true
+	if saved.NDMSIface != "" && m.opkgTun != nil {
+		if len(prevPolicies) > 0 {
+			newSet := map[string]bool{}
+			if saved.IsExposedInNDMS() {
+				for _, p := range saved.Policies {
+					newSet[p] = true
+				}
+			}
+			var removed []string
+			for _, p := range prevPolicies {
+				if !newSet[p] || (prevExpose && !saved.IsExposedInNDMS()) {
+					removed = append(removed, p)
+				}
+			}
+			if len(removed) > 0 {
+				m.opkgTun.RemoveFromPolicies(ctx, saved.NDMSIface, removed)
 			}
 		}
-		var removed []string
-		for _, p := range prevPolicies {
-			if !newSet[p] || (prevExpose && !saved.IsExposedInNDMS()) {
-				removed = append(removed, p)
+		if saved.Role == engines.RoleClient && prevExpose && !saved.IsExposedInNDMS() {
+			if err := m.opkgTun.ClearIPGlobal(ctx, saved.NDMSIface); err != nil {
+				log.Printf("[keenloom] ClearIPGlobal(%s): %v", saved.NDMSIface, err)
 			}
-		}
-		if len(removed) > 0 {
-			m.opkgTun.RemoveFromPolicies(ctx, saved.NDMSIface, removed)
 		}
 	}
 
@@ -679,6 +686,13 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		if m.exits != nil {
 			m.exits.Remove(id)
 		}
+		// При обрыве/падении клиентского туннеля переводим OpkgTun в down,
+		// чтобы интерфейс с ip global не удерживал статус «в сети» и не мешал модему/WAN восстановиться.
+		if inst.Role == engines.RoleClient && inst.NDMSIface != "" && m.opkgTun != nil {
+			if derr := m.opkgTun.SetDown(context.Background(), inst.NDMSIface); derr != nil {
+				log.Printf("[keenloom] OpkgTun SetDown(%s) on exit: %v", inst.NDMSIface, derr)
+			}
+		}
 		m.emitState(stCopy)
 
 		if willRestart {
@@ -773,7 +787,27 @@ func (m *Manager) Stop(ctx context.Context, id string) {
 	if m.exits != nil {
 		m.exits.Remove(id)
 	}
+	// Переводим клиентский OpkgTun в down, чтобы выключенный туннель не удерживал статус «в сети».
+	if inst, exists := m.store.Get(id); exists && inst.Role == engines.RoleClient && inst.NDMSIface != "" && m.opkgTun != nil {
+		if derr := m.opkgTun.SetDown(ctx, inst.NDMSIface); derr != nil {
+			log.Printf("[keenloom] OpkgTun SetDown(%s) on stop: %v", inst.NDMSIface, derr)
+		}
+	}
 	m.emitState(engines.RuntimeStatus{ID: id, State: "stopped"})
+}
+
+// SetDownIdleClientInterfaces переводит в down клиентские OpkgTun для выключенных инстансов при старте демона.
+func (m *Manager) SetDownIdleClientInterfaces(ctx context.Context) {
+	if m.opkgTun == nil {
+		return
+	}
+	for _, inst := range m.store.List() {
+		if inst.Role == engines.RoleClient && !inst.Enabled && inst.NDMSIface != "" {
+			if err := m.opkgTun.SetDown(ctx, inst.NDMSIface); err != nil {
+				log.Printf("[keenloom] SetDown idle %s: %v", inst.NDMSIface, err)
+			}
+		}
+	}
 }
 
 func (m *Manager) Shutdown(ctx context.Context) {

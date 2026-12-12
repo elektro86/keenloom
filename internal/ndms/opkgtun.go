@@ -3,6 +3,7 @@ package ndms
 import (
 	"context"
 	"fmt"
+	"log"
 	"net"
 	"strings"
 	"time"
@@ -177,8 +178,9 @@ func (m *OpkgTunManager) EnsureUp(ctx context.Context, spec OpkgTunSpec) error {
 			return fmt.Errorf("default route %s: %w", spec.Name, err)
 		}
 	} else {
-		_ = m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("no ip route default %s", spec.Name)}, nil)
-		_ = m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("interface %s no ip global", spec.Name)}, nil)
+		if err := m.ClearIPGlobal(ctx, spec.Name); err != nil {
+			log.Printf("[ndms] ClearIPGlobal(%s): %v", spec.Name, err)
+		}
 	}
 
 	if spec.PermitAll {
@@ -255,6 +257,36 @@ func (m *OpkgTunManager) ensurePermitAllACL(ctx context.Context, ifaceName strin
 		if err := m.rci.Post(ctx, map[string]any{"parse": cmd}, nil); err != nil && !IsToleratedDeleteError(err) {
 			return fmt.Errorf("acl %s (%s): %w", ifaceName, cmd, err)
 		}
+	}
+	return nil
+}
+
+// SetDown переводит интерфейс OpkgTunN в состояние down (up: false), чтобы остановленный
+// или потерявший связь туннель не удерживал статус «в сети» в KeeneticOS и не мешал модему/WAN.
+func (m *OpkgTunManager) SetDown(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	err := m.rci.Post(ctx, map[string]any{
+		"interface": map[string]any{name: map[string]any{"up": false}},
+	}, nil)
+	if err != nil && !IsToleratedDeleteError(err) {
+		return fmt.Errorf("down %s: %w", name, err)
+	}
+	return nil
+}
+
+// ClearIPGlobal снимает глобальный приоритет и маршрут по умолчанию с интерфейса OpkgTunN.
+func (m *OpkgTunManager) ClearIPGlobal(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	_ = m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("no ip route default %s", name)}, nil)
+	err := m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("interface %s no ip global", name)}, nil)
+	if err != nil && !IsToleratedDeleteError(err) {
+		return fmt.Errorf("no ip global %s: %w", name, err)
 	}
 	return nil
 }

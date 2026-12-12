@@ -106,6 +106,7 @@ func (m *Module) Start(ctx context.Context) error {
 	if instMgr == nil {
 		return nil
 	}
+	instMgr.SetDownIdleClientInterfaces(ctx)
 	for _, it := range instMgr.Store().List() {
 		if it.Enabled {
 			if err := instMgr.Start(ctx, it.ID); err != nil {
