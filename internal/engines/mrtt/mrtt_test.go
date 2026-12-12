@@ -1,6 +1,8 @@
 package mrtt
 
 import (
+	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -61,4 +63,32 @@ func FuzzDecodeMRTTLink(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		_, _ = DecodeLink(s)
 	})
+}
+
+func TestCSQTTLinkRoundTripAndKeyVector(t *testing.T) {
+	// Ключ обязан совпадать с CsqttLinkCipher.kt (YPtun) и Csqtt25Link.swift (vk-turn-proxy-ios).
+	const wantKeyHex = "e0570f20d1d8806d842bd3839967ff7f316168ce787d6149781808a39b56c0a8"
+	if got := hex.EncodeToString(csqttKey()); got != wantKeyHex {
+		t.Fatalf("csqttKey() = %s, want %s", got, wantKeyHex)
+	}
+
+	orig := LinkPayload{
+		Host:     "home.keenetic.link",
+		PeerPort: 56000,
+		Password: "secret-ios-user-pw",
+	}
+	enc, err := EncodeCSQTTLink(orig)
+	if err != nil {
+		t.Fatalf("EncodeCSQTTLink: %v", err)
+	}
+	if !strings.HasPrefix(enc, "csqtt://") {
+		t.Fatalf("expected csqtt:// prefix, got %q", enc)
+	}
+	dec, err := DecodeCSQTTLink(enc)
+	if err != nil {
+		t.Fatalf("DecodeCSQTTLink: %v", err)
+	}
+	if dec.Host != orig.Host || dec.PeerPort != orig.PeerPort || dec.Password != orig.Password {
+		t.Fatalf("round-trip mismatch: got %+v, want %+v", dec, orig)
+	}
 }

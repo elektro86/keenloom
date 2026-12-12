@@ -99,8 +99,14 @@
 	let activeLinkTitle = $state('');
 	let activeLink = $state('');
 	let activeLinkQR = $state('');
+	let activeIosLink = $state('');
+	let activeIosLinkQR = $state('');
+	let activeLinkFormat = $state<'primary' | 'ios'>('primary');
 	let linkCopied = $state(false);
 	let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const displayedLink = $derived(activeLinkFormat === 'ios' && activeIosLink ? activeIosLink : activeLink);
+	const displayedLinkQR = $derived(activeLinkFormat === 'ios' && activeIosLinkQR ? activeIosLinkQR : activeLinkQR);
 
 	const upServers = $derived(servers.filter((s) => s.runtime.state === 'up').length);
 	const totalUsers = $derived(servers.reduce((acc, s) => acc + (s.users?.length ?? 0), 0));
@@ -426,6 +432,9 @@
 				activeLinkTitle = `${srv.name} · ${u.name} (новый ключ)`;
 				activeLink = res.link;
 				activeLinkQR = res.qrDataUrl ?? '';
+				activeIosLink = res.iosLink ?? '';
+				activeIosLinkQR = res.iosQrDataUrl ?? '';
+				activeLinkFormat = 'primary';
 				linkCopied = false;
 				linkDlg?.showModal();
 			}
@@ -470,6 +479,9 @@
 			activeLinkTitle = `${srv.name} · ${uname}`;
 			activeLink = res.link;
 			activeLinkQR = res.qrDataUrl ?? '';
+			activeIosLink = res.iosLink ?? '';
+			activeIosLinkQR = res.iosQrDataUrl ?? '';
+			activeLinkFormat = 'primary';
 			linkCopied = false;
 			linkDlg?.showModal();
 		} catch (e) {
@@ -478,7 +490,7 @@
 	}
 
 	async function copyLink() {
-		const ok = await copyText(activeLink, linkDlg);
+		const ok = await copyText(displayedLink, linkDlg);
 		if (ok) {
 			linkCopied = true;
 			app.notify('Ссылка скопирована');
@@ -1295,19 +1307,41 @@
 		<button type="button" class="kl-icon-btn" onclick={() => linkDlg?.close()} aria-label="Закрыть">✕</button>
 	</div>
 	<div class="p-5 flex flex-col gap-3.5">
-		{#if activeLinkQR}
+		{#if activeIosLink}
+			<div class="flex gap-1.5 p-1 rounded-lg border" style="background: var(--bg-subpanel); border-color: var(--border);">
+				<button
+					type="button"
+					class="kl-btn kl-btn-sm flex-1"
+					style={activeLinkFormat === 'primary' ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);' : 'background: transparent; border-color: transparent;'}
+					onclick={() => { activeLinkFormat = 'primary'; linkCopied = false; }}
+				>MRTT (основная)</button>
+				<button
+					type="button"
+					class="kl-btn kl-btn-sm flex-1"
+					style={activeLinkFormat === 'ios' ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);' : 'background: transparent; border-color: transparent;'}
+					onclick={() => { activeLinkFormat = 'ios'; linkCopied = false; }}
+				>iOS · csqtt://</button>
+			</div>
+		{/if}
+		{#if displayedLinkQR}
 			<div class="flex flex-col items-center gap-2">
 				<div class="p-3 rounded-lg bg-white border" style="border-color: var(--border);">
-					<img src={activeLinkQR} alt="QR-код ссылки подключения" class="w-[220px] h-[220px] block" />
+					<img src={displayedLinkQR} alt="QR-код ссылки подключения" class="w-[220px] h-[220px] block" />
 				</div>
-				<span class="kl-hint">Отсканируйте камерой в Rawline / qWDTT / MRTT</span>
+				<span class="kl-hint">
+					{#if activeLinkFormat === 'ios' && activeIosLink}
+						Формат <span class="mono">csqtt://</span> для iOS-клиентов (<span class="mono">vk-turn-proxy-ios</span>, <span class="mono">YPtun</span>)
+					{:else}
+						Отсканируйте камерой в Rawline / qWDTT / MRTT
+					{/if}
+				</span>
 			</div>
 		{/if}
 		<textarea
 			readonly
 			rows="3"
 			class="kl-input mono break-all resize-none"
-			value={activeLink}
+			value={displayedLink}
 			onclick={(e) => (e.currentTarget as HTMLTextAreaElement).select()}
 		></textarea>
 		<div class="flex justify-end gap-2">

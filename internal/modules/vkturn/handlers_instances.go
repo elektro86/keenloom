@@ -190,6 +190,12 @@ func (h *instanceHandlers) RotateUserKey(w http.ResponseWriter, r *http.Request)
 			resp["qrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
 		}
 	}
+	if iosLink, ok := h.mgr.UserCSQTTLink(id, uid); ok {
+		resp["iosLink"] = iosLink
+		if png, qErr := qrcode.Encode(iosLink, qrcode.Medium, 256); qErr == nil {
+			resp["iosQrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -214,6 +220,12 @@ func (h *instanceHandlers) UserLink(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{"link": link}
 	if png, qErr := qrcode.Encode(link, qrcode.Medium, 256); qErr == nil {
 		resp["qrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	}
+	if iosLink, ok := h.mgr.UserCSQTTLink(id, uid); ok {
+		resp["iosLink"] = iosLink
+		if png, qErr := qrcode.Encode(iosLink, qrcode.Medium, 256); qErr == nil {
+			resp["iosQrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

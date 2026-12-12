@@ -146,6 +146,20 @@ func (a *Adapter) EncodeUserLink(inst *engines.Instance, user *engines.ServerUse
 	return EncodeLink(payload)
 }
 
+// EncodeCSQTTUserLink формирует iOS-совместимую csqtt:// ссылку (vk-turn-proxy-ios, YPtun) для MRTT-сервера.
+func (a *Adapter) EncodeCSQTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error) {
+	var cfg ServerConfig
+	if err := json.Unmarshal(inst.Config, &cfg); err != nil {
+		return "", err
+	}
+	return EncodeCSQTTLink(LinkPayload{
+		Name:     user.Name,
+		Host:     cfg.ExternalHost,
+		PeerPort: cfg.UDPPort,
+		Password: user.Password,
+	})
+}
+
 func (a *Adapter) BuildClientSpec(
 	ctx context.Context,
 	inst *engines.Instance,

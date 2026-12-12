@@ -530,6 +530,35 @@ func (m *Manager) UserLink(id, uid string) (string, error) {
 	return adapter.EncodeUserLink(&inst, target, stateDir)
 }
 
+// UserCSQTTLink возвращает csqtt:// ссылку (для iOS-клиентов vk-turn-proxy-ios / YPtun), если движок её поддерживает.
+func (m *Manager) UserCSQTTLink(id, uid string) (string, bool) {
+	inst, ok := m.store.Get(id)
+	if !ok {
+		return "", false
+	}
+	adapter, ok := m.registry.Get(inst.Engine)
+	if !ok {
+		return "", false
+	}
+	type csqttEncoder interface {
+		EncodeCSQTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error)
+	}
+	enc, ok := adapter.(csqttEncoder)
+	if !ok {
+		return "", false
+	}
+	for i := range inst.Users {
+		if inst.Users[i].ID == uid {
+			link, err := enc.EncodeCSQTTUserLink(&inst, &inst.Users[i])
+			if err != nil || link == "" {
+				return "", false
+			}
+			return link, true
+		}
+	}
+	return "", false
+}
+
 func (m *Manager) Start(ctx context.Context, id string) error {
 	return m.startWithBackoff(ctx, id, nil)
 }
