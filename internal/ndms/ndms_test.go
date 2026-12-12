@@ -192,3 +192,62 @@ func TestSpoolReaderDrainAndRotate(t *testing.T) {
 		t.Fatalf("expected rotated spool file %s.1: %v", path, err)
 	}
 }
+
+func TestGetKeenDNSFullDomain(t *testing.T) {
+	cases := []struct {
+		name     string
+		ndnsJSON string
+		rcLines  []string
+		want     string
+	}{
+		{
+			name:     "netcraze name + 2nd-level domain",
+			ndnsJSON: `{"name":"myrouter","domain":"crazedns.ru"}`,
+			want:     "myrouter.crazedns.ru",
+		},
+		{
+			name:     "fqdn preferred over 2nd-level domain",
+			ndnsJSON: `{"domain":"crazedns.ru","fqdn":"home.crazedns.ru","name":"home"}`,
+			want:     "home.crazedns.ru",
+		},
+		{
+			name:     "bare 2nd-level domain ignored, fallback to running-config",
+			ndnsJSON: `{"domain":"crazedns.ru"}`,
+			rcLines:  []string{"ndns name dacha", "ndns domain crazedns.ru"},
+			want:     "dacha.crazedns.ru",
+		},
+		{
+			name:     "running-config full domain in ndns domain",
+			ndnsJSON: `{}`,
+			rcLines:  []string{"ndns domain office.keenetic.pro"},
+			want:     "office.keenetic.pro",
+		},
+		{
+			name:     "bare 2nd-level domain alone returns empty",
+			ndnsJSON: `{"domain":"crazedns.ru"}`,
+			rcLines:  []string{"ndns domain crazedns.ru"},
+			want:     "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/rci/show/ndns":
+					_, _ = w.Write([]byte(tc.ndnsJSON))
+				case "/rci/show/running-config":
+					_ = json.NewEncoder(w).Encode(map[string]any{"message": tc.rcLines})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			mgr := NewOpkgTunManager(NewClient(ClientOptions{BaseURL: srv.URL + "/rci"}), nil)
+			if got := mgr.GetKeenDNS(context.Background()); got != tc.want {
+				t.Fatalf("GetKeenDNS() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
