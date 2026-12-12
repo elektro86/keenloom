@@ -33,6 +33,21 @@ func TestQWDTTLinkCanonicalQueryRoundTrip(t *testing.T) {
 		len(dec.VKHashes) != 1 || dec.VKHashes[0] != "AbCdEf123" {
 		t.Fatalf("unexpected canonical roundtrip: %+v", dec)
 	}
+
+	// Без явного RawPort должен подставляться канонический peer + 3 (56003).
+	encDef, err := EncodeLink(LinkPayload{
+		Scheme:   "qwdtt",
+		Host:     "1.2.3.4",
+		DTLSPort: 56000,
+		Mode:     "raw",
+		Password: "secret",
+	})
+	if err != nil {
+		t.Fatalf("EncodeLink default raw: %v", err)
+	}
+	if !strings.Contains(encDef, "raw=56003") {
+		t.Fatalf("expected default raw=56003 (peer+3), got %q", encDef)
+	}
 }
 
 func TestQWDTTLinkColonAndJSONRoundTrip(t *testing.T) {

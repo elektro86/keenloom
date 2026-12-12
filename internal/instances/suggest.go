@@ -9,17 +9,22 @@ import (
 	"strings"
 
 	"github.com/nikpsov/keenloom/internal/engines"
+	"github.com/nikpsov/keenloom/internal/engines/qwdtt"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
 )
+
+const defaultServerPortStart = 56000
 
 // ServerSuggestion — гарантированно свободные параметры для создания нового сервера.
 type ServerSuggestion struct {
 	Name           string `json:"name"`
 	Engine         string `json:"engine"`
 	UDPPort        int    `json:"udpPort"`
-	RawPort        int    `json:"rawPort,omitempty"`  // для qwdtt: UDPPort + 1
-	BindPort       int    `json:"bindPort,omitempty"` // для mrtt: по умолчанию = UDPPort (если свободен по TCP)
+	WGPort         int    `json:"wgPort,omitempty"`     // для qwdtt: UDPPort + 1 (резерв под WG)
+	DirectPort     int    `json:"directPort,omitempty"` // для qwdtt: UDPPort + 2 (резерв под Direct/-notls)
+	RawPort        int    `json:"rawPort,omitempty"`    // для qwdtt: UDPPort + 3 (активный RAW)
+	BindPort       int    `json:"bindPort,omitempty"`   // для mrtt: по умолчанию = UDPPort (если свободен по TCP)
 	Subnet         string `json:"subnet"`
 	DefaultWorkers int    `json:"defaultWorkers"`
 	ExternalHost   string `json:"externalHost,omitempty"`
@@ -37,11 +42,7 @@ func parseServerNetCfg(inst engines.Instance) parsedServerNetCfg {
 	var cfg parsedServerNetCfg
 	_ = json.Unmarshal(inst.Config, &cfg)
 	if cfg.UDPPort == 0 {
-		if inst.Engine == "qwdtt" {
-			cfg.UDPPort = 56100
-		} else {
-			cfg.UDPPort = 56000
-		}
+		cfg.UDPPort = defaultServerPortStart
 	}
 	return cfg
 }
@@ -56,8 +57,8 @@ func serverPorts(inst engines.Instance) (udpPorts []int, tcpPorts []int) {
 		udpPorts = append(udpPorts, cfg.UDPPort)
 		if inst.Engine == "qwdtt" {
 			rawPort := cfg.RawPort
-			if rawPort <= 0 && cfg.UDPPort < 65535 {
-				rawPort = cfg.UDPPort + 1
+			if rawPort <= 0 && cfg.UDPPort <= 65535-qwdtt.OffsetRawPort {
+				rawPort = cfg.UDPPort + qwdtt.OffsetRawPort
 			}
 			if rawPort > 0 && rawPort != cfg.UDPPort {
 				udpPorts = append(udpPorts, rawPort)
@@ -152,28 +153,35 @@ func (m *Manager) Suggest(ctx context.Context, engine string) ServerSuggestion {
 		name = fmt.Sprintf("%s-%d", baseName, i)
 	}
 
-	// 2. Свободные порты (стартуем с 56100, чтобы минимизировать пересечения с дефолтами 56000-56003 awg-manager).
+	// 2. Свободные порты (стартуем с 56000 с проверкой занятости в системе и среди серверов keenloom).
 	udpPort := 0
+	wgPort := 0
+	directPort := 0
 	bindPort := 0
 	rawPort := 0
 	if engine == "qwdtt" {
-		// Нужна свободная смежная пара UDP: p (DTLS/ping) и p+1 (RAW).
-		udpPort = findFreeUDPBlock(usedUDP, 56100, 2, 10)
+		// Канонический 4-портовый блок qWDTT: p (DTLS), p+1 (WG, резерв), p+2 (Direct, резерв), p+3 (RAW).
+		udpPort = findFreeUDPBlock(usedUDP, defaultServerPortStart, 4, 10)
 		if udpPort == 0 {
-			udpPort = findFreeUDPBlock(usedUDP, 56100, 2, 1)
+			udpPort = findFreeUDPBlock(usedUDP, defaultServerPortStart, 4, 1)
 		}
 		if udpPort == 0 {
-			udpPort = 56100
+			udpPort = findFreeUDPPairOffset(usedUDP, defaultServerPortStart, qwdtt.OffsetRawPort, 1)
 		}
-		rawPort = udpPort + 1
+		if udpPort == 0 {
+			udpPort = defaultServerPortStart
+		}
+		wgPort = udpPort + qwdtt.OffsetWGPort
+		directPort = udpPort + qwdtt.OffsetDirect
+		rawPort = udpPort + qwdtt.OffsetRawPort
 	} else {
-		// Для MRTT: ищем порт, свободный по UDP (желательно сразу свободный и по TCP, чтобы UDP == TCP).
-		udpPort = findFreeMRTTPort(usedUDP, usedTCP, 56100, 10)
+		// Для MRTT: оставляем текущую схему — ищем порт, свободный по UDP (желательно сразу и по TCP, чтобы UDP == TCP).
+		udpPort = findFreeMRTTPort(usedUDP, usedTCP, defaultServerPortStart, 10)
 		if udpPort == 0 {
-			udpPort = findFreeUDPBlock(usedUDP, 56100, 1, 1)
+			udpPort = findFreeUDPBlock(usedUDP, defaultServerPortStart, 1, 1)
 		}
 		if udpPort == 0 {
-			udpPort = 56100
+			udpPort = defaultServerPortStart
 		}
 		if !usedTCP[udpPort] {
 			bindPort = udpPort
@@ -211,12 +219,23 @@ func (m *Manager) Suggest(ctx context.Context, engine string) ServerSuggestion {
 		Name:           name,
 		Engine:         engine,
 		UDPPort:        udpPort,
+		WGPort:         wgPort,
+		DirectPort:     directPort,
 		RawPort:        rawPort,
 		BindPort:       bindPort,
 		Subnet:         subnet,
 		DefaultWorkers: engines.DefaultWorkers(arch),
 		ExternalHost:   reusedHost,
 	}
+}
+
+func findFreeUDPPairOffset(used map[int]bool, start, offset, step int) int {
+	for p := start; p <= 65000-offset; p += step {
+		if !used[p] && !used[p+offset] {
+			return p
+		}
+	}
+	return 0
 }
 
 func findFreeUDPBlock(used map[int]bool, start, width, step int) int {
@@ -285,8 +304,8 @@ func (m *Manager) validateInstance(ctx context.Context, inst engines.Instance, e
 		return fmt.Errorf("UDP порт должен быть в диапазоне 1..65535 (указано %d)", cfg.UDPPort)
 	}
 	if inst.Engine == "qwdtt" {
-		if cfg.RawPort == 0 && cfg.UDPPort >= 65535 {
-			return errors.New("для qWDTT основной UDP порт должен быть не выше 65534 (порт +1 используется для RAW)")
+		if cfg.RawPort == 0 && cfg.UDPPort > 65535-qwdtt.OffsetRawPort {
+			return errors.New("для qWDTT основной UDP порт должен быть не выше 65532 (порт +3 используется для RAW)")
 		}
 		if cfg.RawPort < 0 || cfg.RawPort > 65535 {
 			return fmt.Errorf("RAW порт должен быть в диапазоне 1..65535 (указано %d)", cfg.RawPort)
@@ -362,7 +381,7 @@ func (m *Manager) validateInstance(ctx context.Context, inst engines.Instance, e
 	for idx, wp := range wantUDP {
 		if sysPorts.UDP[wp] && !ownRunningUDP[wp] {
 			if inst.Engine == "qwdtt" && idx == 1 {
-				return fmt.Errorf("UDP порт %d (RAW-порт = основной + 1) уже занят другим процессом на роутере", wp)
+				return fmt.Errorf("UDP порт %d (RAW-порт = основной + %d) уже занят другим процессом на роутере", wp, qwdtt.OffsetRawPort)
 			}
 			return fmt.Errorf("UDP порт %d уже занят другим процессом на роутере", wp)
 		}

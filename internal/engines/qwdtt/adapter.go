@@ -18,6 +18,18 @@ import (
 	"github.com/nikpsov/keenloom/internal/runtime"
 )
 
+// Каноническая 4-портовая схема qWDTT (соответствует SpaceNeuroX/proxy-turn-vk-android):
+//   - DTLS   = peer + 0 (56000): ping/diag сервера и WG-over-DTLS
+//   - WG     = peer + 1 (56001): внутренний UDP-порт WireGuard (резерв под будущий режим WG)
+//   - Direct = peer + 2 (56002): UDP-порт без DTLS / -notls (резерв под будущий режим WG)
+//   - RAW    = peer + 3 (56003): активный UDP-порт RAW-IP туннеля (-raw-only / -mode rawtun)
+const (
+	DefaultPeerPort = 56000
+	OffsetWGPort    = 1
+	OffsetDirect    = 2
+	OffsetRawPort   = 3
+)
+
 type ClientConfig struct {
 	Host            string   `json:"host"`
 	PeerPort        int      `json:"peerPort"`
@@ -113,11 +125,11 @@ func (a *Adapter) EncodeUserLink(inst *engines.Instance, user *engines.ServerUse
 	workers = engines.NormalizeWorkers(workers, goRuntime.GOARCH)
 	dtlsPort := cfg.UDPPort
 	if dtlsPort <= 0 {
-		dtlsPort = 56100
+		dtlsPort = DefaultPeerPort
 	}
 	rawPort := cfg.RawPort
 	if rawPort <= 0 {
-		rawPort = dtlsPort + 1
+		rawPort = dtlsPort + OffsetRawPort
 	}
 	return EncodeLink(LinkPayload{
 		Scheme:     "qwdtt",
@@ -148,7 +160,7 @@ func (a *Adapter) BuildClientSpec(
 		return nil, errors.New("qwdtt client: не заданы host или password")
 	}
 	if cfg.PeerPort == 0 {
-		cfg.PeerPort = 56100
+		cfg.PeerPort = DefaultPeerPort + OffsetRawPort
 	}
 	cfg.Workers = engines.NormalizeWorkers(cfg.Workers, goRuntime.GOARCH)
 
@@ -229,7 +241,7 @@ func (a *Adapter) BuildServerSpec(
 		return nil, engines.ServerFirewallPorts{}, fmt.Errorf("parse qwdtt server config: %w", err)
 	}
 	if cfg.UDPPort == 0 {
-		cfg.UDPPort = 56100
+		cfg.UDPPort = DefaultPeerPort
 	}
 	if cfg.Subnet == "" {
 		cfg.Subnet = "10.73.0.1/24"
@@ -248,7 +260,7 @@ func (a *Adapter) BuildServerSpec(
 
 	rawPort := cfg.RawPort
 	if rawPort <= 0 {
-		rawPort = cfg.UDPPort + 1
+		rawPort = cfg.UDPPort + OffsetRawPort
 	}
 	bin := bins("qwdtt", "qwdtt-server")
 	args := []string{

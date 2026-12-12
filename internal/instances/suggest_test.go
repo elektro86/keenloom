@@ -30,12 +30,12 @@ func newTestManager(t *testing.T, sysPorts netctrl.UsedPorts, routerSubnets []nd
 }
 
 func TestSuggestAvoidsSystemAndExistingConflicts(t *testing.T) {
-	// Имитируем занятые порты (например awg-manager на 56002/56003 и сторонний процесс на 56100/56101)
+	// Имитируем занятые порты (например сторонний процесс на 56002/56003)
 	// и занятую подсеть роутера 10.77.66.0/24.
 	m := newTestManager(t,
 		netctrl.UsedPorts{
-			UDP: map[int]bool{56002: true, 56003: true, 56100: true, 56101: true},
-			TCP: map[int]bool{56110: true},
+			UDP: map[int]bool{56002: true, 56003: true},
+			TCP: map[int]bool{56010: true},
 		},
 		[]ndms.IfaceSubnet{
 			{Name: "Bridge0", Description: "Home", CIDR: "192.168.1.0/24"},
@@ -43,9 +43,9 @@ func TestSuggestAvoidsSystemAndExistingConflicts(t *testing.T) {
 		},
 	)
 
-	// 1. Подбор для qwdtt: 56100 занят -> должен выбрать 56110 (и rawPort=56111), подсеть 10.77.67.1/24.
+	// 1. Подбор для qwdtt: блок 56000..56003 занят (56002/56003) -> должен выбрать 56010 (wg=56011, direct=56012, raw=56013), подсеть 10.77.67.1/24.
 	s1 := m.Suggest(context.Background(), "qwdtt")
-	if s1.Name != "server-qwdtt" || s1.UDPPort != 56110 || s1.RawPort != 56111 || s1.Subnet != "10.77.67.1/24" {
+	if s1.Name != "server-qwdtt" || s1.UDPPort != 56010 || s1.WGPort != 56011 || s1.DirectPort != 56012 || s1.RawPort != 56013 || s1.Subnet != "10.77.67.1/24" {
 		t.Fatalf("unexpected qwdtt suggestion #1: %+v", s1)
 	}
 
@@ -65,15 +65,15 @@ func TestSuggestAvoidsSystemAndExistingConflicts(t *testing.T) {
 		t.Fatalf("Create server #1: %v", err)
 	}
 
-	// 2. Повторный подбор для qwdtt: имя -> server-qwdtt-2, порт -> 56120/56121, подсеть -> 10.77.68.1/24, хост переиспользован.
+	// 2. Повторный подбор для qwdtt: имя -> server-qwdtt-2, порт -> 56020..56023, подсеть -> 10.77.68.1/24, хост переиспользован.
 	s2 := m.Suggest(context.Background(), "qwdtt")
-	if s2.Name != "server-qwdtt-2" || s2.UDPPort != 56120 || s2.RawPort != 56121 || s2.Subnet != "10.77.68.1/24" || s2.ExternalHost != "109.106.138.237" {
+	if s2.Name != "server-qwdtt-2" || s2.UDPPort != 56020 || s2.WGPort != 56021 || s2.DirectPort != 56022 || s2.RawPort != 56023 || s2.Subnet != "10.77.68.1/24" || s2.ExternalHost != "109.106.138.237" {
 		t.Fatalf("unexpected qwdtt suggestion #2: %+v", s2)
 	}
 
-	// 3. Подбор для mrtt: UDP 56120 свободен, TCP 56120 свободен -> bindPort == udpPort == 56120!
+	// 3. Подбор для mrtt: UDP 56000 и TCP 56000 свободны -> bindPort == udpPort == 56000!
 	sM := m.Suggest(context.Background(), "mrtt")
-	if sM.Name != "server-mrtt" || sM.UDPPort != 56120 || sM.BindPort != 56120 || sM.Subnet != "10.77.68.1/24" {
+	if sM.Name != "server-mrtt" || sM.UDPPort != 56000 || sM.BindPort != 56000 || sM.Subnet != "10.77.68.1/24" {
 		t.Fatalf("unexpected mrtt suggestion: %+v", sM)
 	}
 }
@@ -113,16 +113,16 @@ func TestValidateRejectsDuplicateNamePortsAndSubnets(t *testing.T) {
 		t.Fatalf("expected duplicate name error, got: %v", err)
 	}
 
-	// Конфликт с RAW-портом qWDTT (56201 = 56200+1)
-	cfgRawConflict, _ := json.Marshal(map[string]any{"udpPort": 56201, "subnet": "10.77.71.1/24"})
+	// Конфликт с RAW-портом qWDTT (56203 = 56200+3)
+	cfgRawConflict, _ := json.Marshal(map[string]any{"udpPort": 56203, "subnet": "10.77.71.1/24"})
 	if _, err := m.Create(context.Background(), engines.Instance{
 		Name: "srv-mrtt", Role: engines.RoleServer, Engine: "mrtt", Config: cfgRawConflict,
-	}); err == nil || !strings.Contains(err.Error(), "56201") {
-		t.Fatalf("expected RAW port 56201 conflict, got: %v", err)
+	}); err == nil || !strings.Contains(err.Error(), "56203") {
+		t.Fatalf("expected RAW port 56203 conflict, got: %v", err)
 	}
 
-	// Конфликт с системным UDP портом (56003 — как у awg-manager)
-	cfgSysPort, _ := json.Marshal(map[string]any{"udpPort": 56002, "subnet": "10.77.71.1/24"})
+	// Конфликт с системным UDP портом (56003 = 56000+3)
+	cfgSysPort, _ := json.Marshal(map[string]any{"udpPort": 56000, "subnet": "10.77.71.1/24"})
 	if _, err := m.Create(context.Background(), engines.Instance{
 		Name: "srv-qwdtt-2", Role: engines.RoleServer, Engine: "qwdtt", Config: cfgSysPort,
 	}); err == nil || !strings.Contains(err.Error(), "56003") {

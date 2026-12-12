@@ -50,10 +50,10 @@ func EncodeLink(p LinkPayload) (string, error) {
 		scheme = "qwdtt"
 	}
 	if p.DTLSPort <= 0 {
-		p.DTLSPort = 56100
+		p.DTLSPort = DefaultPeerPort
 	}
 	if p.WGPort <= 0 {
-		p.WGPort = p.DTLSPort + 1
+		p.WGPort = p.DTLSPort + OffsetWGPort
 	}
 	if p.ClientPort <= 0 {
 		p.ClientPort = 9000
@@ -91,10 +91,10 @@ func EncodeLink(p LinkPayload) (string, error) {
 		if dk := strings.TrimSpace(p.DiagKey); dk != "" {
 			q.Set("dk", dk)
 		}
-		// Явный &raw=<port> — Rawline и qWDTT Android подставляют Raw-порт прямо из ссылки вместо дефолтного 56003.
+		// Явный &raw=<port> — Rawline и qWDTT Android подставляют Raw-порт прямо из ссылки (канонически peer + 3).
 		rawPort := p.RawPort
 		if rawPort <= 0 && mode == "raw" {
-			rawPort = p.DTLSPort
+			rawPort = p.DTLSPort + OffsetRawPort
 		}
 		if rawPort > 0 {
 			q.Set("raw", strconv.Itoa(rawPort))
@@ -155,7 +155,7 @@ func DecodeLink(raw string) (LinkPayload, error) {
 			return LinkPayload{}, errors.New("в ссылке qwdtt:// отсутствуют peer или pass")
 		}
 		host, portStr, splitErr := net.SplitHostPort(peer)
-		dtlsPort := 56100
+		dtlsPort := DefaultPeerPort
 		if splitErr == nil {
 			if p, err := strconv.Atoi(portStr); err == nil && p > 0 {
 				dtlsPort = p
@@ -185,7 +185,7 @@ func DecodeLink(raw string) (LinkPayload, error) {
 			DTLSPort:   dtlsPort,
 			RawPort:    rawPort,
 			DirectPort: directPort,
-			WGPort:     dtlsPort + 1,
+			WGPort:     dtlsPort + OffsetWGPort,
 			ClientPort: defaultInt(cliPort, 9000),
 			Workers:    workers,
 			Mode:       mode,
@@ -234,8 +234,8 @@ func DecodeLink(raw string) (LinkPayload, error) {
 					Scheme:     scheme,
 					Name:       name,
 					Host:       obj.Host,
-					DTLSPort:   defaultInt(obj.DTLS, 56100),
-					WGPort:     defaultInt(obj.WG, 56101),
+					DTLSPort:   defaultInt(obj.DTLS, DefaultPeerPort),
+					WGPort:     defaultInt(obj.WG, defaultInt(obj.DTLS, DefaultPeerPort)+OffsetWGPort),
 					ClientPort: defaultInt(obj.Client, 9000),
 					Workers:    obj.Workers,
 					Password:   obj.Password,
@@ -266,7 +266,7 @@ func DecodeLink(raw string) (LinkPayload, error) {
 		Name:       fragName,
 		Host:       strings.TrimSpace(parts[0]),
 		DTLSPort:   dtlsPort,
-		WGPort:     defaultInt(wgPort, dtlsPort+1),
+		WGPort:     defaultInt(wgPort, dtlsPort+OffsetWGPort),
 		ClientPort: defaultInt(cliPort, 9000),
 		Password:   strings.TrimSpace(parts[4]),
 		VKHashes:   hashes,

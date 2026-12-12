@@ -220,6 +220,8 @@ export interface ServerSuggestion {
 	name: string;
 	engine: 'mrtt' | 'qwdtt';
 	udpPort: number;
+	wgPort?: number;
+	directPort?: number;
 	rawPort?: number;
 	bindPort?: number;
 	subnet: string;

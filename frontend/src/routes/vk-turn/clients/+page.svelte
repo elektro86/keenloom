@@ -996,21 +996,21 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="editCliPort" class="kl-label">Порт RAW</label>
-								<InfoTip text="Активный UDP-порт. Сейчас KeenLoom работает через него в режиме rawtun." />
+								<InfoTip text="Активный UDP-порт (канонически peer + 3, например 56003). Сейчас KeenLoom работает через него в режиме rawtun." />
 							</div>
 							<input id="editCliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editPort} oninput={() => (editRawPortExplicit = true)} required />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="editCliDtls" class="kl-label">Порт DTLS</label>
-								<InfoTip text="Порт сервера / DTLS (UDP). Сохраняется из ссылки для будущего режима WireGuard." />
+								<InfoTip text="Базовый UDP-порт сервера (peer + 0, например 56000): ping/диагностика и будущий режим WireGuard." />
 							</div>
 							<input id="editCliDtls" class="kl-input mono" type="number" min="0" max="65535" bind:value={editDtlsPort} />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="editCliDirect" class="kl-label">Порт Direct</label>
-								<InfoTip text="Прямой UDP-порт без DTLS. Сохраняется из ссылки для будущего режима WireGuard." />
+								<InfoTip text="Прямой UDP-порт без DTLS / -notls (канонически peer + 2, например 56002). Зарезервирован для будущего режима WireGuard." />
 							</div>
 							<input id="editCliDirect" class="kl-input mono" type="number" min="0" max="65535" bind:value={editDirectPort} />
 						</div>

@@ -40,10 +40,10 @@
 	let srvName = $state('server-qwdtt');
 	let srvEngine = $state('qwdtt');
 	let srvHost = $state('');
-	let srvUdp = $state(56100);
-	let srvRawPort = $state(56101);
+	let srvUdp = $state(56000);
+	let srvRawPort = $state(56003);
 	let srvRawPortCustomized = $state(false);
-	let srvBind = $state(56100);
+	let srvBind = $state(56000);
 	let srvSubnet = $state('10.77.66.1/24');
 	let srvAccessMode = $state<'full' | 'internet'>('full');
 	let srvDefaultVkHash = $state('');
@@ -59,9 +59,9 @@
 	let editEngine = $state('mrtt');
 	let editName = $state('');
 	let editHost = $state('');
-	let editUdp = $state(56100);
-	let editRawPort = $state(56101);
-	let editBind = $state(56100);
+	let editUdp = $state(56000);
+	let editRawPort = $state(56003);
+	let editBind = $state(56000);
 	let editSubnet = $state('10.77.66.1/24');
 	let editAccessMode = $state<'full' | 'internet'>('full');
 	let editDefaultVkHash = $state('');
@@ -187,7 +187,7 @@
 			const s = await api.suggestServer(engine);
 			srvName = s.name;
 			srvUdp = s.udpPort;
-			srvRawPort = s.rawPort || s.udpPort + 1;
+			srvRawPort = s.rawPort || s.udpPort + 3;
 			srvRawPortCustomized = false;
 			if (engine === 'mrtt' && s.bindPort) {
 				srvBind = s.bindPort;
@@ -292,8 +292,8 @@
 		editEngine = s.engine;
 		editName = s.name;
 		editHost = String(s.config?.externalHost ?? '');
-		editUdp = Number(s.config?.udpPort ?? (s.engine === 'qwdtt' ? 56100 : 56000));
-		editRawPort = Number(s.config?.rawPort || editUdp + 1);
+		editUdp = Number(s.config?.udpPort ?? 56000);
+		editRawPort = Number(s.config?.rawPort || editUdp + 3);
 		editBind = Number(s.config?.bindPort ?? editUdp);
 		editSubnet = String(s.config?.subnet ?? '10.77.66.1/24');
 		editAccessMode = s.config?.accessMode === 'internet' ? 'internet' : 'full';
@@ -811,7 +811,7 @@
 							bind:value={srvUdp}
 							oninput={() => {
 								if (srvEngine === 'qwdtt' && !srvRawPortCustomized) {
-									srvRawPort = Math.min(65535, Number(srvUdp) + 1);
+									srvRawPort = Math.min(65535, Number(srvUdp) + 3);
 								}
 							}}
 							required
@@ -997,29 +997,44 @@
 						</select>
 					</div>
 
-					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+					<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
-								<label for="editSrvRawPort" class="kl-label">Порт RAW</label>
-								<InfoTip text="Активный UDP-порт для RAW-трафика." />
+								<label for="editSrvUdp" class="kl-label">DTLS</label>
+								<InfoTip text="Базовый UDP-порт сервера (peer + 0): ping/диагностика и WG-over-DTLS." />
 							</div>
-							<input id="editSrvRawPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editRawPort} required />
+							<input id="editSrvUdp" class="kl-input mono kl-port-active" type="number" min="1" max="65532" bind:value={editUdp} required />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
-								<label for="editSrvUdp" class="kl-label">Порт DTLS</label>
-								<InfoTip text="UDP-порт сервера / DTLS (пинг и будущий режим WireGuard)." />
+								<label for="editSrvWgPort" class="kl-label">WG</label>
+								<InfoTip text="Канонический порт WireGuard (peer + 1). Зарезервирован под будущий режим WG, в RAW-режиме не открывается." />
 							</div>
-							<input id="editSrvUdp" class="kl-input mono" type="number" min="1" max="65535" bind:value={editUdp} required />
+							<input id="editSrvWgPort" class="kl-input mono" type="number" value={Math.min(65535, Number(editUdp) + 1)} disabled />
+						</div>
+						<div class="flex flex-col gap-1.5 kl-field-dim">
+							<div class="kl-label-row">
+								<label for="editSrvDirectPort" class="kl-label">Direct</label>
+								<InfoTip text="Канонический порт Direct / -notls (peer + 2). Зарезервирован под будущий режим WG, в RAW-режиме не открывается." />
+							</div>
+							<input id="editSrvDirectPort" class="kl-input mono" type="number" value={Math.min(65535, Number(editUdp) + 2)} disabled />
 						</div>
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
-								<label for="editSrvSubnet" class="kl-label">Подсеть (CIDR)</label>
-								<InfoTip text="Внутренняя подсеть туннеля для клиентов сервера." />
+								<span class="kl-active-dot"></span>
+								<label for="editSrvRawPort" class="kl-label">RAW</label>
+								<InfoTip text="Активный UDP-порт RAW-туннеля (канонически peer + 3)." />
 							</div>
-							<input id="editSrvSubnet" class="kl-input mono" type="text" bind:value={editSubnet} required />
+							<input id="editSrvRawPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editRawPort} required />
 						</div>
+					</div>
+					<div class="flex flex-col gap-1.5">
+						<div class="kl-label-row">
+							<label for="editSrvSubnet" class="kl-label">Подсеть (CIDR)</label>
+							<InfoTip text="Внутренняя подсеть туннеля для клиентов сервера." />
+						</div>
+						<input id="editSrvSubnet" class="kl-input mono" type="text" bind:value={editSubnet} required />
 					</div>
 				{:else}
 					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
