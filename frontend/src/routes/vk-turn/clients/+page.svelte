@@ -31,6 +31,7 @@
 	// 2-Step Add Client Wizard
 	let addDlg: HTMLDialogElement | undefined;
 	let addStep = $state<1 | 2>(1);
+	let addTab = $state<EditTab>('main');
 	let rawLink = $state('');
 	let decoded = $state<DecodedLink | null>(null);
 	let decodeErr = $state('');
@@ -157,6 +158,7 @@
 
 	function openAdd() {
 		addStep = 1;
+		addTab = 'main';
 		rawLink = '';
 		decoded = null;
 		decodeErr = '';
@@ -239,6 +241,7 @@
 				cliAuthMode = res.suggestedAuthMode;
 			}
 			if (autoAdvance) {
+				addTab = 'main';
 				addStep = 2;
 			}
 		} catch (e) {
@@ -278,6 +281,8 @@
 			if (decoded.engine === 'qwdtt') {
 				cfg.goDns = cliGoDns;
 				cfg.rawPortExplicit = cliRawPortExplicit;
+				if (cliDtlsPort > 0) cfg.dtlsPort = Number(cliDtlsPort);
+				if (cliDirectPort > 0) cfg.directPort = Number(cliDirectPort);
 			}
 			if (decoded.engine === 'mrtt') {
 				cfg.nativeSrtp = cliNativeSrtp;
@@ -654,124 +659,110 @@
 			</div>
 		</div>
 	{:else if decoded}
-		<form onsubmit={createClient} class="p-5 flex flex-col gap-3.5 overflow-y-auto max-h-[calc(100dvh-160px)]">
-			<div
-				class="px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap"
-				style="background: var(--accent-soft); border-color: var(--accent-border);"
-			>
-				<div>
-					<div class="font-semibold text-[14px] mono">{decoded.engine.toUpperCase()} · {decoded.host}:{decoded.peerPort}</div>
-					<div class="text-[13px]" style="color: var(--text-muted);">
-						{decoded.hasServerBinding ? 'Поддерживает авторизацию ключом сервера' : 'Поддерживает VK Teams (без аккаунта) или ваш аккаунт VK/MAX'}
+		<div class="kl-tablist px-5 !mb-0" role="tablist" aria-label="Разделы создания клиента">
+			<button type="button" role="tab" class="kl-tab" aria-selected={addTab === 'main'} onclick={() => (addTab = 'main')}>Основные</button>
+			<button type="button" role="tab" class="kl-tab" aria-selected={addTab === 'server'} onclick={() => (addTab = 'server')}>Сервер и порты</button>
+			<button type="button" role="tab" class="kl-tab" aria-selected={addTab === 'tuning'} onclick={() => (addTab = 'tuning')}>Тюнинг</button>
+		</div>
+
+		<form onsubmit={createClient} class="p-5 flex flex-col gap-3.5 overflow-y-auto max-h-[calc(100dvh-215px)]">
+			{#if addTab === 'main'}
+				<div
+					class="px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap"
+					style="background: var(--accent-soft); border-color: var(--accent-border);"
+				>
+					<div>
+						<div class="font-semibold text-[14px] mono">{decoded.engine.toUpperCase()} · {cliHost || decoded.host}:{cliPort}</div>
+						<div class="text-[13px]" style="color: var(--text-muted);">
+							{decoded.hasServerBinding ? 'Поддерживает авторизацию ключом сервера' : 'Поддерживает VK Teams (без аккаунта) или ваш аккаунт VK/MAX'}
+						</div>
 					</div>
+					<button type="button" class="kl-btn kl-btn-sm" onclick={() => (addStep = 1)}>Другая ссылка</button>
 				</div>
-				<button type="button" class="kl-btn kl-btn-sm" onclick={() => (addStep = 1)}>Другая ссылка</button>
-			</div>
 
-			<div class="flex flex-col gap-1.5">
-				<label for="cliName" class="kl-label">Название туннеля</label>
-				<input id="cliName" class="kl-input" type="text" bind:value={cliName} required />
-			</div>
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title">Профиль</span>
+					</div>
+					<div class="flex flex-col gap-1.5">
+						<label for="cliName" class="kl-label">Название туннеля</label>
+						<input id="cliName" class="kl-input" type="text" bind:value={cliName} required />
+					</div>
 
-			<div class="flex flex-col gap-1.5">
-				<label for="cliAuthMode" class="kl-label">Способ авторизации</label>
-				<div class="flex gap-2">
-					<select id="cliAuthMode" name="cliAuthMode" class="kl-select flex-1" bind:value={cliAuthMode}>
-						{#if decoded.hasServerBinding}
-							<option value="server_binding">Ключ сервера (без вашего аккаунта)</option>
+					<div class="flex flex-col gap-1.5">
+						<div class="kl-label-row">
+							<label for="cliAuthMode" class="kl-label">Способ авторизации</label>
+							<InfoTip text="Определяет, как клиент получает доступ к TURN-серверам VK или MAX." />
+						</div>
+						<div class="flex gap-2">
+							<select id="cliAuthMode" name="cliAuthMode" class="kl-select flex-1" bind:value={cliAuthMode}>
+								{#if decoded.hasServerBinding}
+									<option value="server_binding">Ключ сервера (без вашего аккаунта)</option>
+								{/if}
+								<option value="vk_teams">VK Teams (анонимно, без аккаунта VK)</option>
+								<option value="local_account" disabled={accounts.length === 0}>
+									Мой аккаунт VK / MAX{accounts.length === 0 ? ' (нет аккаунтов)' : ''}
+								</option>
+							</select>
+							{#if cliAuthMode === 'vk_teams'}
+								<button type="button" class="kl-btn whitespace-nowrap" disabled={testingTeams} onclick={runVKTeamsTest}>
+									{testingTeams ? 'Проверка…' : 'Проверить'}
+								</button>
+							{/if}
+						</div>
+						{#if cliAuthMode === 'vk_teams'}
+							<span class="kl-hint" style={teamsTestOk === true ? 'color: var(--ok);' : teamsTestOk === false ? 'color: var(--err);' : ''}>
+								{teamsTestMsg || 'Гостевой звонок VK Teams (~8 ч), не требует аккаунта VK.'}
+							</span>
 						{/if}
-						<option value="vk_teams">VK Teams (анонимно, без аккаунта VK)</option>
-						<option value="local_account" disabled={accounts.length === 0}>
-							Мой аккаунт VK / MAX{accounts.length === 0 ? ' (нет аккаунтов)' : ''}
-						</option>
-					</select>
-					{#if cliAuthMode === 'vk_teams'}
-						<button type="button" class="kl-btn whitespace-nowrap" disabled={testingTeams} onclick={runVKTeamsTest}>
-							{testingTeams ? 'Проверка…' : 'Проверить'}
-						</button>
+					</div>
+
+					{#if cliAuthMode === 'local_account'}
+						<div class="flex flex-col gap-1.5">
+							<label for="cliAcc" class="kl-label">Мой аккаунт VK / MAX</label>
+							<select id="cliAcc" name="cliAcc" class="kl-select" bind:value={selectedAccId} required>
+								{#each accounts as a}
+									<option value={a.id}>{a.label} ({a.id}, {a.provider.toUpperCase()})</option>
+								{/each}
+							</select>
+						</div>
 					{/if}
 				</div>
-				{#if cliAuthMode === 'vk_teams'}
-					<span class="kl-hint" style={teamsTestOk === true ? 'color: var(--ok);' : teamsTestOk === false ? 'color: var(--err);' : ''}>
-						{teamsTestMsg || 'Гостевой звонок VK Teams (~8 ч), не требует аккаунта VK.'}
-					</span>
-				{/if}
-			</div>
 
-			{#if cliAuthMode === 'local_account'}
-				<div class="flex flex-col gap-1.5">
-					<label for="cliAcc" class="kl-label">Мой аккаунт VK / MAX</label>
-					<select id="cliAcc" name="cliAcc" class="kl-select" bind:value={selectedAccId} required>
-						{#each accounts as a}
-							<option value={a.id}>{a.label} ({a.id}, {a.provider.toUpperCase()})</option>
-						{/each}
-					</select>
-				</div>
-			{/if}
-
-			<div class="flex flex-col gap-1.5">
-				<label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border cursor-pointer" style="border-color: var(--border-strong); background: var(--bg-input);">
-					<span class="flex flex-col gap-0.5">
-						<span class="text-[14px] font-medium">Показывать в «Приоритетах подключений» Keenetic</span>
-						<span class="text-[12px]" style="color: var(--text-muted);">
-							{cliExposeInNdms
-								? 'Туннель виден в «Приоритетах подключений» Keenetic — его можно назначить устройствам.'
-								: 'Туннель скрыт из меню Keenetic и используется только для внутренней маршрутизации.'}
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title flex items-center gap-1.5">
+							Keenetic
+							<InfoTip text="Управляет отображением интерфейса OpkgTun в «Приоритетах подключений» роутера и автоматическим добавлением в политики." />
 						</span>
-					</span>
-					<input type="checkbox" switch bind:checked={cliExposeInNdms} aria-label="Показывать в Keenetic" />
-				</label>
-			</div>
-
-			{#if cliExposeInNdms && policies.length > 0}
-				<div class="flex flex-col gap-1.5">
-					<span class="kl-label">Политики Keenetic</span>
-					<div class="flex flex-wrap gap-2">
-						{#each policies as p}
-							<label title={p.id} class="text-[13px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border cursor-pointer" style="border-color: var(--border-strong); background: var(--bg-input);">
-								<input type="checkbox" checked={selectedPolicies.includes(p.id)} onchange={() => togglePolicy(p.id)} />
-								{p.description || p.id}
-							</label>
-						{/each}
+						<input type="checkbox" switch bind:checked={cliExposeInNdms} aria-label="Показывать в Keenetic" />
 					</div>
-				</div>
-			{/if}
-
-			<details class="kl-adv">
-				<summary>
-					<span>Параметры сервера и транспорта</span>
-					<span class="ml-auto mono text-xs" style="color: var(--text-faint);">
-						{cliWorkers} пот. · {cliTransport.toUpperCase()} · {cliObfs === 'video' ? 'видео' : 'аудио'}
+					<span class="kl-hint">
+						{cliExposeInNdms
+							? 'Туннель виден в «Приоритетах подключений» Keenetic — его можно назначить устройствам.'
+							: 'Туннель скрыт из меню Keenetic и используется только для внутренней маршрутизации.'}
 					</span>
-				</summary>
-				<div class="kl-adv-body">
+					{#if cliExposeInNdms && policies.length > 0}
+						<div class="flex flex-wrap gap-2">
+							{#each policies as p}
+								<label title={p.id} class="text-[13px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border cursor-pointer" style="border-color: var(--border-strong); background: var(--bg-input);">
+									<input type="checkbox" checked={selectedPolicies.includes(p.id)} onchange={() => togglePolicy(p.id)} />
+									{p.description || p.id}
+								</label>
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{:else if addTab === 'server'}
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title">Подключение</span>
+					</div>
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<div class="flex flex-col gap-1.5">
 							<label for="cliHost" class="kl-label">Адрес сервера</label>
 							<input id="cliHost" class="kl-input mono" type="text" bind:value={cliHost} required />
 						</div>
-						<div class="flex flex-col gap-1.5">
-							<label for="cliPort" class="kl-label">{decoded.engine === 'qwdtt' ? 'Порт RAW (UDP)' : 'Порт сервера (UDP)'}</label>
-							<input id="cliPort" class="kl-input mono" type="number" min="1" max="65535" bind:value={cliPort} oninput={() => (cliRawPortExplicit = true)} required />
-						</div>
-					</div>
-					{#if decoded.engine === 'qwdtt' && !cliRawPortExplicit}
-						<div class="text-[12px] px-3 py-2 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
-							В ссылке не указан отдельный <span class="mono">&amp;raw=</span> порт — при необходимости укажите RAW-порт сервера вручную (часто <span class="mono">56003</span> или порт сервера +3).
-						</div>
-					{/if}
-
-					{#if decoded.engine === 'qwdtt'}
-						<div class="flex flex-col gap-1.5">
-							<label for="cliQwdttMode" class="kl-label">Режим работы</label>
-							<select id="cliQwdttMode" class="kl-select" value="raw">
-								<option value="raw">RAW (встроенный TUN)</option>
-								<option value="wg" disabled>WireGuard (скоро)</option>
-							</select>
-						</div>
-					{/if}
-
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<div class="flex flex-col gap-1.5">
 							<label for="cliPass" class="kl-label">Пароль профиля</label>
 							<div class="flex gap-1.5">
@@ -781,37 +772,137 @@
 								</button>
 							</div>
 						</div>
-						{#if decoded.engine === 'mrtt' && decoded.hasServerBinding}
+					</div>
+					{#if decoded.engine === 'qwdtt'}
+						<div class="flex flex-col gap-1.5">
+							<div class="kl-label-row">
+								<label for="cliQwdttMode" class="kl-label">Режим работы</label>
+								<InfoTip text="Сейчас активен RAW (встроенный TUN). Режим WireGuard появится в следующих версиях." />
+							</div>
+							<select id="cliQwdttMode" class="kl-select" value="raw">
+								<option value="raw">RAW (встроенный TUN)</option>
+								<option value="wg" disabled>WireGuard (скоро)</option>
+							</select>
+						</div>
+					{/if}
+				</div>
+
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title">Порты ({decoded.engine === 'mrtt' ? 'UDP / TCP' : 'UDP'})</span>
+						<span class="kl-mini-pill kl-mini-pill-ok">{decoded.engine === 'mrtt' ? 'UDP активен' : 'RAW активен'}</span>
+					</div>
+					{#if decoded.engine === 'qwdtt'}
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
 							<div class="flex flex-col gap-1.5">
-								<label for="cliBindPort" class="kl-label">Порт привязки (TCP)</label>
-								<input id="cliBindPort" class="kl-input mono" type="number" min="1" max="65535" bind:value={cliBindPort} />
+								<div class="kl-label-row">
+									<span class="kl-active-dot"></span>
+									<label for="cliPort" class="kl-label">Порт RAW</label>
+									<InfoTip text="Активный UDP-порт (канонически peer + 3, например 56003). Сейчас KeenLoom работает через него в режиме rawtun." />
+								</div>
+								<input id="cliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={cliPort} oninput={() => (cliRawPortExplicit = true)} required />
+							</div>
+							<div class="flex flex-col gap-1.5 kl-field-dim">
+								<div class="kl-label-row">
+									<label for="cliDtls" class="kl-label">Порт DTLS</label>
+									<InfoTip text="Базовый UDP-порт сервера (peer + 0, например 56000): ping/диагностика и будущий режим WireGuard." />
+								</div>
+								<input id="cliDtls" class="kl-input mono" type="number" min="0" max="65535" bind:value={cliDtlsPort} />
+							</div>
+							<div class="flex flex-col gap-1.5 kl-field-dim">
+								<div class="kl-label-row">
+									<label for="cliDirect" class="kl-label">Порт Direct</label>
+									<InfoTip text="Прямой UDP-порт без DTLS / -notls (канонически peer + 2, например 56002). Зарезервирован для будущего режима WireGuard." />
+								</div>
+								<input id="cliDirect" class="kl-input mono" type="number" min="0" max="65535" bind:value={cliDirectPort} />
+							</div>
+						</div>
+						{#if !cliRawPortExplicit}
+							<div class="text-[12px] px-3 py-2 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
+								В ссылке не указан отдельный <span class="mono">&amp;raw=</span> порт — при необходимости укажите RAW-порт сервера вручную (часто <span class="mono">56003</span> или порт сервера +3).
 							</div>
 						{/if}
+					{:else}
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+							<div class="flex flex-col gap-1.5">
+								<div class="kl-label-row">
+									<span class="kl-active-dot"></span>
+									<label for="cliPort" class="kl-label">Порт сервера (UDP)</label>
+									<InfoTip text="Основной UDP-порт сервера MRTT для туннельного трафика." />
+								</div>
+								<input id="cliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={cliPort} required />
+							</div>
+							{#if decoded.hasServerBinding}
+								<div class="flex flex-col gap-1.5">
+									<div class="kl-label-row">
+										<label for="cliBindPort" class="kl-label">Порт привязки (TCP)</label>
+										<InfoTip text="TCP-порт Server-Binding API. Может совпадать с UDP-портом." />
+									</div>
+									<input id="cliBindPort" class="kl-input mono" type="number" min="1" max="65535" bind:value={cliBindPort} />
+								</div>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{:else}
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title">Транспорт и маскировка</span>
 					</div>
-
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
 						<div class="flex flex-col gap-1.5">
-							<label for="cliTransport" class="kl-label">Транспорт TURN</label>
+							<div class="kl-label-row">
+								<label for="cliWorkers" class="kl-label">Потоки (-n)</label>
+								<InfoTip text="Количество параллельных TURN-потоков (кратно 9). Больше — выше скорость и нагрузка на CPU." />
+							</div>
+							<input id="cliWorkers" class="kl-input mono" type="number" min="9" max="72" step="9" bind:value={cliWorkers} />
+						</div>
+						<div class="flex flex-col gap-1.5">
+							<div class="kl-label-row">
+								<label for="cliTransport" class="kl-label">Транспорт</label>
+								<InfoTip text="UDP быстрее; TCP помогает, если провайдер блокирует UDP 19302." />
+							</div>
 							<select id="cliTransport" class="kl-select" bind:value={cliTransport}>
-								<option value="udp">UDP (быстрее)</option>
-								<option value="tcp">TCP (при блокировке UDP)</option>
+								<option value="udp">UDP</option>
+								<option value="tcp">TCP</option>
 							</select>
 						</div>
 						<div class="flex flex-col gap-1.5">
-							<label for="cliObfs" class="kl-label">Маскировка (obfs)</label>
+							<div class="kl-label-row">
+								<label for="cliObfs" class="kl-label">Маскировка</label>
+								<InfoTip text={decoded.engine === 'qwdtt' ? 'Имитация медиа-трафика звонка: микс (аудио + видео, рекомендуется), аудио или видео.' : 'Имитация медиа-трафика звонка: аудио (audio) или видео (video).'} />
+							</div>
 							<select id="cliObfs" class="kl-select" bind:value={cliObfs}>
 								{#if decoded.engine === 'qwdtt'}
 									<option value="unified">Микс (аудио + видео)</option>
 								{/if}
-								<option value="audio">Аудио (audio)</option>
-								<option value="video">Видео (video)</option>
+								<option value="audio">Аудио</option>
+								<option value="video">Видео</option>
 							</select>
 						</div>
 					</div>
+					<div class="flex gap-1.5 items-center flex-wrap">
+						{#each WORKER_PRESETS as n}
+							<button
+								type="button"
+								class="kl-btn kl-btn-sm mono"
+								style={cliWorkers === n ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent);' : ''}
+								onclick={() => (cliWorkers = n)}
+							>{n} пот.</button>
+						{/each}
+					</div>
+				</div>
 
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title">Дополнительно</span>
+					</div>
 					{#if decoded.engine === 'mrtt'}
 						<div class="flex flex-col gap-1.5">
-							<label for="cliNativeSrtp" class="kl-label">Режим SRTP</label>
+							<div class="kl-label-row">
+								<label for="cliNativeSrtp" class="kl-label">Режим SRTP</label>
+								<InfoTip text="DTLS-SRTP маскируется под WebRTC-звонок (требуется MRTT 1.8+ на сервере); «Авто» откатится на WRAP при ошибке." />
+							</div>
 							<select id="cliNativeSrtp" class="kl-select" bind:value={cliNativeSrtp}>
 								<option value="">По умолчанию (WRAP)</option>
 								<option value="auto">Авто (DTLS → WRAP)</option>
@@ -819,40 +910,29 @@
 								<option value="wrap">WRAP-SRTP</option>
 							</select>
 						</div>
-					{/if}
-
-					{#if decoded.engine === 'qwdtt'}
+					{:else}
 						<div class="flex flex-col gap-1.5">
-							<label for="cliGoDns" class="kl-label">DNS для VK</label>
+							<div class="kl-label-row">
+								<label for="cliGoDns" class="kl-label">DNS для VK</label>
+								<InfoTip text="DNS-резолвер, через который qWDTT обращается к серверам VK Calls." />
+							</div>
 							<select id="cliGoDns" class="kl-select mono" bind:value={cliGoDns}>
 								<option value="yandex">yandex</option>
 								<option value="cloudflare">cloudflare</option>
 								<option value="google">google</option>
 								<option value="doh-yandex">doh-yandex (DoH)</option>
-								<option value="operator">operator (DNS роутера)</option>
+								<option value="operator">operator (роутер)</option>
 							</select>
 						</div>
 					{/if}
-
-					<div class="flex flex-col gap-1.5">
-						<label for="cliWorkers" class="kl-label">Потоки TURN (-n, кратно 9)</label>
-						<div class="flex gap-1.5 items-center flex-wrap">
-							<input id="cliWorkers" class="kl-input mono w-24" type="number" min="9" max="72" step="9" bind:value={cliWorkers} />
-							{#each WORKER_PRESETS as n}
-								<button
-									type="button"
-									class="kl-btn kl-btn-sm mono"
-									style={cliWorkers === n ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent);' : ''}
-									onclick={() => (cliWorkers = n)}
-								>{n}</button>
-							{/each}
-						</div>
-					</div>
 				</div>
-			</details>
+			{/if}
 
-			<div class="flex justify-between items-center pt-2 border-t" style="border-color: var(--border);">
+			<div class="flex justify-between items-center pt-2 border-t gap-2 flex-wrap" style="border-color: var(--border);">
 				<button type="button" class="kl-btn" onclick={() => (addStep = 1)}>← Назад</button>
+				<span class="mono text-[12px]" style="color: var(--text-faint);">
+					{cliWorkers} пот. · {cliTransport.toUpperCase()} · {cliObfs === 'unified' ? 'микс' : cliObfs === 'video' ? 'видео' : 'аудио'}
+				</span>
 				<button type="submit" class="kl-btn kl-btn-primary" disabled={creating}>
 					{creating ? 'Подключение…' : 'Подключить'}
 				</button>
