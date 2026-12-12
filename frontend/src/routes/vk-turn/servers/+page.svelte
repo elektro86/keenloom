@@ -365,9 +365,14 @@
 	}
 
 	async function toggleUserEnabled(srv: InstanceView, u: { id: string; name: string; enabled: boolean }) {
+		const activeOthers = (srv.users ?? []).filter((x) => x.id !== u.id && x.enabled).length;
 		try {
 			await api.updateServerUser(srv.id, u.id, { enabled: !u.enabled });
-			app.notify(u.enabled ? `Пользователь «${u.name}» отключён` : `Пользователь «${u.name}» включён`);
+			if (u.enabled && srv.enabled && activeOthers === 0) {
+				app.notify(`Сервер «${srv.name}» остановлен: отключён последний активный пользователь`, 'warn');
+			} else {
+				app.notify(u.enabled ? `Пользователь «${u.name}» отключён` : `Пользователь «${u.name}» включён`);
+			}
 			await load();
 		} catch (e) {
 			app.notifyError(e instanceof APIError ? e.message : 'Ошибка переключения пользователя');

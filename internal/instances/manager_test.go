@@ -95,3 +95,67 @@ func TestInstanceManagerServerUsersAndMRTTLink(t *testing.T) {
 		t.Fatalf("expected rotated password to differ from old %q, got %q", user.Password, rotated.Password)
 	}
 }
+
+func TestServerRequiresActiveUsersBeforeStart(t *testing.T) {
+	dir := t.TempDir()
+	paths := config.Paths{DataDir: filepath.Join(dir, "etc"), RunDir: filepath.Join(dir, "run")}
+	_ = paths.EnsureDirs()
+
+	modDir := paths.ModuleDir("vk-turn")
+	st, err := NewStore(filepath.Join(modDir, "instances.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, _ := accounts.NewVault(filepath.Join(modDir, "accounts"), filepath.Join(modDir, "vault.key"))
+	broker := turnbroker.NewBroker(vault, nil, nil)
+	reg := engines.NewRegistry(mrtt.NewAdapter())
+	coreMgr := cores.NewManager(filepath.Join(dir, "cores"), "aarch64-3.10", "", nil)
+	// Создаём фейковый бинарник ядра, чтобы проверка дошла до валидации активных пользователей.
+	binPath := coreMgr.BinaryPath("mrtt", "mrtt-server")
+	if err := config.WriteFileAtomic(binPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(paths, st, reg, coreMgr, nil, vault, broker, exitreg.NewRegistry(nil), nil)
+
+	srvCfg, _ := json.Marshal(mrtt.ServerConfig{
+		ExternalHost: "home.keenetic.link",
+		UDPPort:      56000,
+		BindPort:     56002,
+		Subnet:       "10.77.66.1/24",
+	})
+	inst, err := mgr.Create(context.Background(), engines.Instance{
+		Name:   "no-users-srv",
+		Role:   engines.RoleServer,
+		Engine: "mrtt",
+		Config: srvCfg,
+	})
+	if err != nil {
+		t.Fatalf("Create server: %v", err)
+	}
+
+	// Без пользователей запуск должен сразу вернуть ошибку без входа в цикл перезапусков.
+	if err := mgr.Start(context.Background(), inst.ID); err == nil || !strings.Contains(err.Error(), "нет активных пользователей") {
+		t.Fatalf("expected no active users error, got: %v", err)
+	}
+
+	// Добавляем пользователя, включаем флаг Enabled и отключаем последнего пользователя: сервер должен отключиться.
+	u, err := mgr.AddUser(context.Background(), inst.ID, engines.ServerUser{Name: "u1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := st.Get(inst.ID)
+	stored.Enabled = true
+	_, _ = st.Save(stored)
+
+	disabled := false
+	if _, err := mgr.UpdateUser(context.Background(), inst.ID, u.ID, UserPatch{Enabled: &disabled}); err != nil {
+		t.Fatalf("UpdateUser disable: %v", err)
+	}
+	after, _ := st.Get(inst.ID)
+	if after.Enabled {
+		t.Fatalf("expected server Enabled=false after disabling last active user")
+	}
+	if err := mgr.Start(context.Background(), inst.ID); err == nil || !strings.Contains(err.Error(), "нет активных пользователей") {
+		t.Fatalf("expected no active users error when all users disabled, got: %v", err)
+	}
+}

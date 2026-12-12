@@ -363,6 +363,15 @@ type UserPatch struct {
 	Enabled    *bool   `json:"enabled,omitempty"`
 }
 
+func hasActiveUsers(inst engines.Instance) bool {
+	for _, u := range inst.Users {
+		if u.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Manager) UpdateUser(ctx context.Context, id, uid string, patch UserPatch) (engines.ServerUser, error) {
 	inst, ok := m.store.Get(id)
 	if !ok {
@@ -390,10 +399,22 @@ func (m *Manager) UpdateUser(ctx context.Context, id, uid string, patch UserPatc
 	if patch.Enabled != nil {
 		inst.Users[idx].Enabled = *patch.Enabled
 	}
+	wasEnabled := inst.Enabled
+	stoppedNoUsers := wasEnabled && !hasActiveUsers(inst)
+	if stoppedNoUsers {
+		inst.Enabled = false
+	}
 	if _, err := m.store.Save(inst); err != nil {
 		return engines.ServerUser{}, err
 	}
-	if inst.Enabled {
+	if stoppedNoUsers {
+		m.Stop(ctx, inst.ID)
+		m.setStatus(inst.ID, engines.RuntimeStatus{
+			ID:        inst.ID,
+			State:     "stopped",
+			LastError: "сервер остановлен: нет активных пользователей",
+		})
+	} else if inst.Enabled {
 		_ = m.Start(ctx, inst.ID)
 	}
 	return inst.Users[idx], nil
@@ -418,10 +439,22 @@ func (m *Manager) RotateUserKey(ctx context.Context, id, uid string) (engines.Se
 		return engines.ServerUser{}, errors.New("пользователь не найден")
 	}
 	inst.Users[idx].Password = NewRandomPassword(12)
+	wasEnabled := inst.Enabled
+	stoppedNoUsers := wasEnabled && !hasActiveUsers(inst)
+	if stoppedNoUsers {
+		inst.Enabled = false
+	}
 	if _, err := m.store.Save(inst); err != nil {
 		return engines.ServerUser{}, err
 	}
-	if inst.Enabled {
+	if stoppedNoUsers {
+		m.Stop(ctx, inst.ID)
+		m.setStatus(inst.ID, engines.RuntimeStatus{
+			ID:        inst.ID,
+			State:     "stopped",
+			LastError: "сервер остановлен: нет активных пользователей",
+		})
+	} else if inst.Enabled {
 		_ = m.Start(ctx, inst.ID)
 	}
 	return inst.Users[idx], nil
@@ -439,10 +472,22 @@ func (m *Manager) DeleteUser(ctx context.Context, id, uid string) error {
 		}
 	}
 	inst.Users = next
+	wasEnabled := inst.Enabled
+	stoppedNoUsers := wasEnabled && !hasActiveUsers(inst)
+	if stoppedNoUsers {
+		inst.Enabled = false
+	}
 	if _, err := m.store.Save(inst); err != nil {
 		return err
 	}
-	if inst.Enabled {
+	if stoppedNoUsers {
+		m.Stop(ctx, inst.ID)
+		m.setStatus(inst.ID, engines.RuntimeStatus{
+			ID:        inst.ID,
+			State:     "stopped",
+			LastError: "сервер остановлен: нет активных пользователей",
+		})
+	} else if inst.Enabled {
 		_ = m.Start(ctx, inst.ID)
 	}
 	return nil
@@ -492,6 +537,15 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 			m.setStatus(id, engines.RuntimeStatus{ID: id, State: "error", LastError: err.Error()})
 			return err
 		}
+	}
+
+	// Серверные ядра (mrtt-server / qwdtt-server) не могут работать без активных пользователей —
+	// останавливаемся сразу вместо входа в бесконечный цикл перезапусков с backoff.
+	if inst.Role == engines.RoleServer && !hasActiveUsers(inst) {
+		m.Stop(ctx, id)
+		err := errors.New("невозможно запустить сервер: нет активных пользователей")
+		m.setStatus(id, engines.RuntimeStatus{ID: id, State: "stopped", LastError: err.Error()})
+		return err
 	}
 
 	m.Stop(ctx, id)
@@ -656,7 +710,7 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		}
 
 		stored, exists := m.store.Get(id)
-		willRestart := exists && stored.Enabled
+		willRestart := exists && stored.Enabled && (stored.Role != engines.RoleServer || hasActiveUsers(stored))
 		var (
 			delay  time.Duration
 			stopCh chan struct{}
