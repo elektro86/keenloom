@@ -10,6 +10,7 @@
 	let { children } = $props();
 
 	let mobileOpen = $state(false);
+	let toastHost = $state<HTMLDivElement | undefined>(undefined);
 	let loginUser = $state('admin');
 	let loginPass = $state('');
 	let loginBusy = $state(false);
@@ -56,6 +57,31 @@
 			stopTheme();
 			app.disconnectSSE();
 		};
+	});
+
+	$effect(() => {
+		const count = app.toasts.length;
+		const lastId = count > 0 ? app.toasts[count - 1].id : 0;
+		const el = toastHost;
+		if (!el || typeof el.showPopover !== 'function') return;
+		if (count > 0 && lastId >= 0) {
+			try {
+				if (el.matches(':popover-open')) {
+					el.hidePopover();
+				}
+				el.showPopover();
+			} catch {
+				// ignore if detached or unsupported
+			}
+		} else {
+			try {
+				if (el.matches(':popover-open')) {
+					el.hidePopover();
+				}
+			} catch {
+				// ignore
+			}
+		}
 	});
 
 	async function handleLogin(e: SubmitEvent) {
@@ -392,7 +418,7 @@
 		</main>
 	</div>
 
-	<div class="fixed right-5 bottom-5 z-50 flex flex-col gap-2.5 pointer-events-none max-w-[calc(100vw-2.5rem)]" aria-live="polite">
+	<div bind:this={toastHost} popover="manual" class="kl-toast-host" aria-live="polite">
 		{#each app.toasts as t (t.id)}
 			{@const isErr = t.kind === 'error'}
 			{@const isOk = t.kind === 'success'}

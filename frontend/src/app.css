@@ -1055,3 +1055,23 @@ dialog.kl-dialog::backdrop {
 .kl-float-tip.is-open {
 	opacity: 1;
 }
+
+/* Top-Layer Toast Container (renders above open <dialog> & ::backdrop) */
+.kl-toast-host {
+	position: fixed;
+	inset: auto 20px 20px auto;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	overflow: visible;
+	z-index: 9999;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	pointer-events: none;
+	max-width: calc(100vw - 2.5rem);
+}
+.kl-toast-host[popover]:not(:popover-open) {
+	display: none;
+}
