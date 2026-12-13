@@ -410,6 +410,7 @@ export interface HubDecodedInvite {
 	conflictingCidrs?: string[];
 	hasWireGuard: boolean;
 	suggestedSubnets?: string[];
+	suggestedVirtualSubnet?: string;
 }
 
 export class APIError extends Error {

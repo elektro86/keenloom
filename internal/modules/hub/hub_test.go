@@ -2,8 +2,13 @@ package hub
 
 import (
 	"context"
+	"encoding/binary"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/nikpsov/keenloom/internal/components"
@@ -215,5 +220,120 @@ func TestHubMultiTransportAndVKTurnFiles(t *testing.T) {
 		{ID: vtNode.ID, Name: vtNode.Name, TunnelIP: vtNode.TunnelIP, Password: vtNode.Password, ApprovedSubnets: []string{"192.168.9.0/24"}},
 	}); err != nil {
 		t.Fatalf("writeHubVKTurnFiles: %v", err)
+	}
+}
+
+func TestPrefixTranslatorRoundTripAndChecksum(t *testing.T) {
+	tr, err := NewPrefixTranslator("192.168.1.0/24", "192.168.109.0/24")
+	if err != nil {
+		t.Fatalf("NewPrefixTranslator: %v", err)
+	}
+
+	// Собираем минимальный IPv4 + UDP пакет (20 + 8 байт): src=192.168.1.80 -> dst=192.168.10.20.
+	pkt := make([]byte, 28)
+	pkt[0] = 0x45
+	binary.BigEndian.PutUint16(pkt[2:4], 28)
+	pkt[8] = 64
+	pkt[9] = 17 // UDP
+	copy(pkt[12:16], []byte{192, 168, 1, 80})
+	copy(pkt[16:20], []byte{192, 168, 10, 20})
+	binary.BigEndian.PutUint16(pkt[10:12], ipHeaderChecksum(pkt[:20]))
+	// UDP header
+	binary.BigEndian.PutUint16(pkt[20:22], 554)
+	binary.BigEndian.PutUint16(pkt[22:24], 50000)
+	binary.BigEndian.PutUint16(pkt[24:26], 8)
+	binary.BigEndian.PutUint16(pkt[26:28], 0x1234)
+
+	origIPSum := binary.BigEndian.Uint16(pkt[10:12])
+	origUDPSum := binary.BigEndian.Uint16(pkt[26:28])
+
+	if !tr.TranslateOutbound(pkt) {
+		t.Fatal("expected outbound translation")
+	}
+	if got := net.IPv4(pkt[12], pkt[13], pkt[14], pkt[15]).String(); got != "192.168.109.80" {
+		t.Fatalf("outbound src = %s, want 192.168.109.80", got)
+	}
+	if want := ipHeaderChecksum(pkt[:20]); binary.BigEndian.Uint16(pkt[10:12]) != want {
+		t.Fatalf("IPv4 checksum mismatch after outbound: got 0x%x want 0x%x", binary.BigEndian.Uint16(pkt[10:12]), want)
+	}
+
+	// Обратный пакет: dst=192.168.109.80 -> должен стать 192.168.1.80.
+	copy(pkt[16:20], pkt[12:16])
+	copy(pkt[12:16], []byte{192, 168, 10, 20})
+	binary.BigEndian.PutUint16(pkt[10:12], ipHeaderChecksum(pkt[:20]))
+	if !tr.TranslateInbound(pkt) {
+		t.Fatal("expected inbound translation")
+	}
+	if got := net.IPv4(pkt[16], pkt[17], pkt[18], pkt[19]).String(); got != "192.168.1.80" {
+		t.Fatalf("inbound dst = %s, want 192.168.1.80", got)
+	}
+	if want := ipHeaderChecksum(pkt[:20]); binary.BigEndian.Uint16(pkt[10:12]) != want {
+		t.Fatalf("IPv4 checksum mismatch after inbound")
+	}
+	_ = origIPSum
+	_ = origUDPSum
+
+	if sug := SuggestVirtualSubnet([]string{"192.168.109.0/24"}); sug != "192.168.110.0/24" {
+		t.Fatalf("SuggestVirtualSubnet = %s, want 192.168.110.0/24", sug)
+	}
+}
+
+func ipHeaderChecksum(hdr []byte) uint16 {
+	var sum uint32
+	for i := 0; i < len(hdr); i += 2 {
+		if i == 10 {
+			continue
+		}
+		sum += uint32(binary.BigEndian.Uint16(hdr[i : i+2]))
+	}
+	for (sum >> 16) != 0 {
+		sum = (sum & 0xffff) + (sum >> 16)
+	}
+	return ^uint16(sum)
+}
+
+func TestHubNodeReverseProxy(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("proxied:" + r.URL.Path))
+	}))
+	defer backend.Close()
+	u, _ := url.Parse(backend.URL)
+	host, portStr, _ := net.SplitHostPort(u.Host)
+	port, _ := strconv.Atoi(portStr)
+
+	tmp := t.TempDir()
+	store, err := NewStore(filepath.Join(tmp, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Save(Config{
+		Role: RoleHub,
+		Hub: &HubConfig{
+			Name: "Дом",
+			Nodes: []HubNode{
+				{
+					ID:       "n-1",
+					Name:     "Дача",
+					Enabled:  true,
+					TunnelIP: host,
+					Meta:     &NodeMeta{KeenloomPort: port, RemoteAdmin: true},
+				},
+			},
+		},
+	})
+
+	mgr := NewManager(components.PlatformContext{}, store, filepath.Join(tmp, "state"))
+	h := newAPIHandlers(mgr)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/nodes/{id}/proxy/{target}/{rest...}", h.ProxyNode)
+
+	req := httptest.NewRequest(http.MethodGet, "/nodes/n-1/proxy/keenloom/api/status", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK || rec.Body.String() != "proxied:/api/status" {
+		t.Fatalf("unexpected proxy response: code=%d body=%q", rec.Code, rec.Body.String())
 	}
 }

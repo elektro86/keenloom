@@ -577,10 +577,29 @@
 						</div>
 
 						{#if decoded.conflictingCidrs && decoded.conflictingCidrs.length > 0}
-							<div class="text-xs px-3 py-2.5 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
-								<strong>Обнаружено совпадение подсетей:</strong> <code>{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
-								Для прямого доступа смените LAN-подсеть на одном из роутеров (например на <code>192.168.9.1/24</code>),
-								либо оставьте только удалённое администрирование по <code>{decoded.invite.nodeTunIp}</code>.
+							<div class="text-xs px-3 py-2.5 rounded-md flex flex-col gap-2" style="background: var(--warn-soft); color: var(--warn);">
+								<div>
+									<strong>Обнаружено совпадение подсетей:</strong> <code>{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
+									Для прямого доступа смените LAN-подсеть на одном из роутеров (например на <code>192.168.9.1/24</code>),
+									оставьте только администрирование по <code>{decoded.invite.nodeTunIp}</code>, либо задайте виртуальную подсеть 1:1.
+								</div>
+								{#if decoded.suggestedVirtualSubnet}
+									<div class="flex flex-wrap items-center gap-2">
+										<input
+											class="kl-input font-mono text-xs w-44"
+											type="text"
+											placeholder={decoded.suggestedVirtualSubnet}
+											bind:value={spokeVirtualSubnet}
+										/>
+										<button
+											type="button"
+											class="kl-btn kl-btn-sm"
+											onclick={() => (spokeVirtualSubnet = decoded?.suggestedVirtualSubnet || '')}
+										>
+											Подставить {decoded.suggestedVirtualSubnet}
+										</button>
+									</div>
+								{/if}
 							</div>
 						{/if}
 
@@ -797,9 +816,18 @@
 										href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 9000}"
 										target="_blank"
 										rel="noopener noreferrer"
-										title="Открыть панель KeenLoom на удалённом роутере"
+										title="Прямой доступ к KeenLoom из LAN Хаба"
 									>
 										KeenLoom ↗
+									</a>
+									<a
+										class="kl-btn kl-btn-sm"
+										href="/api/modules/hub/nodes/{encodeURIComponent(node.id)}/proxy/keenloom/"
+										target="_blank"
+										rel="noopener noreferrer"
+										title="Открыть KeenLoom через встроенный прокси Хаба (работает и при удалённом входе)"
+									>
+										Прокси ↗
 									</a>
 									<a
 										class="kl-btn kl-btn-sm"

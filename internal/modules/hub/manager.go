@@ -540,11 +540,12 @@ func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
 // --- Подключение узла (Spoke) ---
 
 type DecodedInviteCheck struct {
-	Invite            *InvitePayload     `json:"invite"`
-	LocalSubnets      []ndms.IfaceSubnet `json:"localSubnets"`
-	ConflictingCIDRs  []string           `json:"conflictingCidrs,omitempty"`
-	HasWireGuard      bool               `json:"hasWireGuard"`
-	SuggestedSubnets  []string           `json:"suggestedSubnets,omitempty"`
+	Invite                 *InvitePayload     `json:"invite"`
+	LocalSubnets           []ndms.IfaceSubnet `json:"localSubnets"`
+	ConflictingCIDRs       []string           `json:"conflictingCidrs,omitempty"`
+	HasWireGuard           bool               `json:"hasWireGuard"`
+	SuggestedSubnets       []string           `json:"suggestedSubnets,omitempty"`
+	SuggestedVirtualSubnet string             `json:"suggestedVirtualSubnet,omitempty"`
 }
 
 func (m *Manager) DecodeInviteWithCheck(ctx context.Context, raw string) (*DecodedInviteCheck, error) {
@@ -556,10 +557,13 @@ func (m *Manager) DecodeInviteWithCheck(ctx context.Context, raw string) (*Decod
 		Invite:       inv,
 		HasWireGuard: true,
 	}
+	var allUsed []string
+	allUsed = append(allUsed, inv.HubSubnets...)
 	if m.pctx.OpkgTun != nil {
 		res.HasWireGuard = m.pctx.OpkgTun.HasWireGuardComponent(ctx)
 		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
 			for _, s := range subs {
+				allUsed = append(allUsed, s.CIDR)
 				if isLANInterface(s.Name) {
 					res.LocalSubnets = append(res.LocalSubnets, s)
 					conflict := false
@@ -576,6 +580,9 @@ func (m *Manager) DecodeInviteWithCheck(ctx context.Context, raw string) (*Decod
 				}
 			}
 		}
+	}
+	if len(res.ConflictingCIDRs) > 0 {
+		res.SuggestedVirtualSubnet = SuggestVirtualSubnet(allUsed)
 	}
 	return res, nil
 }

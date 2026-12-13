@@ -166,6 +166,12 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /hub/nodes/{id}/invite", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.NodeInvite(w, r) })
 	})
+	mux.HandleFunc("/nodes/{id}/proxy/{target}", func(w http.ResponseWriter, r *http.Request) {
+		m.withAPI(w, func(h *apiHandlers) { h.ProxyNode(w, r) })
+	})
+	mux.HandleFunc("/nodes/{id}/proxy/{target}/{rest...}", func(w http.ResponseWriter, r *http.Request) {
+		m.withAPI(w, func(h *apiHandlers) { h.ProxyNode(w, r) })
+	})
 	mux.HandleFunc("POST /invite/decode", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.DecodeInvite(w, r) })
 	})
