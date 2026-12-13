@@ -1718,10 +1718,14 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 		align-items: center;
 		gap: 6px;
 	}
+	.kl-hub-only-desktop {
+		display: none !important;
+	}
 }
 @media (min-width: 721px) {
-	.kl-hub-node-links-mobile {
-		display: none;
+	.kl-hub-node-links-mobile,
+	.kl-hub-only-mobile {
+		display: none !important;
 	}
 }
 @media (max-width: 640px) {

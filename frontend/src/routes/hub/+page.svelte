@@ -842,14 +842,14 @@
 									<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
 									<strong class="text-[14px] leading-none truncate">{node.name}</strong>
 									<span class="kl-num-inline">{node.tunnelIp}</span>
-									<span class="kl-badge hidden sm:inline-flex">{profileLabels[node.profile] ?? node.profile}</span>
+									<span class="kl-badge kl-hub-only-desktop">{profileLabels[node.profile] ?? node.profile}</span>
 									{#if node.meta?.model}
-										<span class="kl-num-inline hidden sm:inline" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
+										<span class="kl-num-inline kl-hub-only-desktop" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
 											{node.meta.model}
 										</span>
 									{/if}
 									{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-										<span class="kl-num-inline hidden sm:inline">
+										<span class="kl-num-inline kl-hub-only-desktop">
 											↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}
 										</span>
 									{/if}
@@ -930,14 +930,14 @@
 
 								<div class="kl-hub-node-meta">
 									<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-										<span class="kl-badge sm:hidden">{profileLabels[node.profile] ?? node.profile}</span>
+										<span class="kl-badge kl-hub-only-mobile">{profileLabels[node.profile] ?? node.profile}</span>
 										{#if node.meta?.model}
-											<span class="kl-num-inline sm:hidden" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
+											<span class="kl-num-inline kl-hub-only-mobile" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
 												{node.meta.model}
 											</span>
 										{/if}
 										{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-											<span class="kl-num-inline sm:hidden">
+											<span class="kl-num-inline kl-hub-only-mobile">
 												↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}
 											</span>
 										{/if}
@@ -1158,7 +1158,7 @@
 							<span class="kl-num-inline">{sp.hubTunIp}</span>
 							<span class="kl-badge kl-badge-accent">Хаб</span>
 							{#if sp.hubModel}
-								<span class="kl-num-inline hidden sm:inline" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
+								<span class="kl-num-inline kl-hub-only-desktop" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
 									{sp.hubModel}
 								</span>
 							{/if}
@@ -1194,7 +1194,7 @@
 						<div class="kl-hub-node-meta">
 							<div class="flex flex-wrap items-center gap-1.5 min-w-0">
 								{#if sp.hubModel}
-									<span class="kl-num-inline sm:hidden" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
+									<span class="kl-num-inline kl-hub-only-mobile" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
 										{sp.hubModel}
 									</span>
 								{/if}
@@ -1250,7 +1250,7 @@
 								<span class="kl-num-inline">{rp.tunnelIp}</span>
 								<span class="kl-badge">Узел</span>
 								{#if rp.model}
-									<span class="kl-num-inline hidden sm:inline" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
+									<span class="kl-num-inline kl-hub-only-desktop" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
 										{rp.model}
 									</span>
 								{/if}
@@ -1286,7 +1286,7 @@
 							<div class="kl-hub-node-meta">
 								<div class="flex flex-wrap items-center gap-1.5 min-w-0">
 									{#if rp.model}
-										<span class="kl-num-inline sm:hidden" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
+										<span class="kl-num-inline kl-hub-only-mobile" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
 											{rp.model}
 										</span>
 									{/if}
