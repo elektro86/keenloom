@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/components"
+	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
 	"github.com/nikpsov/keenloom/internal/version"
@@ -29,7 +30,6 @@ type Manager struct {
 	stateDir string
 
 	ctrlSrv          *controlServer
-	vkRuntime        *vkTurnRuntime
 	spokeCancel      context.CancelFunc
 	lastSpokeCheckin time.Time
 	lastSpokeErr     string
@@ -68,7 +68,6 @@ func (m *Manager) Stop(ctx context.Context) error {
 		m.ctrlSrv.Close()
 		m.ctrlSrv = nil
 	}
-	m.stopVKTurnLocked()
 	m.mu.Unlock()
 
 	if m.pctx.Firewall != nil {
@@ -86,17 +85,14 @@ func (m *Manager) PurgeAll(ctx context.Context) {
 				_ = m.pctx.OpkgTun.SyncRoutes(ctx, cfg.Hub.WG.NDMSIface, nil, cfg.Hub.AppliedRoutes[cfg.Hub.WG.NDMSIface])
 				_ = m.pctx.OpkgTun.SafeDeleteWireGuard(ctx, cfg.Hub.WG.NDMSIface)
 			}
-			if cfg.Hub.VKTurn != nil && cfg.Hub.VKTurn.NDMSIface != "" {
-				_ = m.pctx.OpkgTun.SyncRoutes(ctx, cfg.Hub.VKTurn.NDMSIface, nil, cfg.Hub.AppliedRoutes[cfg.Hub.VKTurn.NDMSIface])
-				_ = m.pctx.OpkgTun.SafeDelete(ctx, cfg.Hub.VKTurn.NDMSIface)
-			}
 		}
-		if cfg.Spoke != nil && cfg.Spoke.NDMSIface != "" {
-			_ = m.pctx.OpkgTun.SyncRoutes(ctx, cfg.Spoke.NDMSIface, nil, cfg.Spoke.AppliedRoutes)
-			if cfg.Spoke.Transport == TransportNDMSWG {
+		if cfg.Spoke != nil {
+			if cfg.Spoke.ViaExitIface != "" && cfg.Spoke.ViaEndpointRoute != "" {
+				_ = m.pctx.OpkgTun.RemoveRoute(ctx, cfg.Spoke.ViaEndpointRoute, cfg.Spoke.ViaExitIface)
+			}
+			if cfg.Spoke.NDMSIface != "" {
+				_ = m.pctx.OpkgTun.SyncRoutes(ctx, cfg.Spoke.NDMSIface, nil, cfg.Spoke.AppliedRoutes)
 				_ = m.pctx.OpkgTun.SafeDeleteWireGuard(ctx, cfg.Spoke.NDMSIface)
-			} else {
-				_ = m.pctx.OpkgTun.SafeDelete(ctx, cfg.Spoke.NDMSIface)
 			}
 		}
 	}
@@ -113,13 +109,8 @@ type CreateHubRequest struct {
 	LocalSubnets       []string           `json:"localSubnets,omitempty"`
 	AutoApproveSubnets *bool              `json:"autoApproveSubnets,omitempty"`
 	AllowSpokeToSpoke  bool               `json:"allowSpokeToSpoke"`
-	EnableWG           bool               `json:"enableWg"`
 	WGListenPort       int                `json:"wgListenPort,omitempty"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
-	EnableVKTurn       bool               `json:"enableVkTurn"`
-	VKTurnEngine       string             `json:"vkTurnEngine,omitempty"` // "qwdtt" | "mrtt"
-	VKTurnUDPPort      int                `json:"vkTurnUdpPort,omitempty"`
-	VKTurnSubnet       string             `json:"vkTurnSubnet,omitempty"`
 }
 
 func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
@@ -129,13 +120,10 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 	}
 	host := strings.TrimSpace(req.ExternalHost)
 	if host == "" {
-		return errors.New("укажите внешний адрес или домен KeenDNS для Хаба")
+		return errors.New("укажите внешний хост (IP или KeenDNS / Netcraze) для Хаба")
 	}
-	if !req.EnableWG && !req.EnableVKTurn {
-		return errors.New("включите хотя бы один транспорт Хаба (WireGuard KeeneticOS или VK TURN)")
-	}
-	if req.EnableWG && m.pctx.OpkgTun != nil && !m.pctx.OpkgTun.HasWireGuardComponent(ctx) {
-		return errors.New("в прошивке KeeneticOS не установлен системный компонент «WireGuard VPN» — установите его в веб-интерфейсе Keenetic или используйте VK TURN")
+	if m.pctx.OpkgTun != nil && !m.pctx.OpkgTun.HasWireGuardComponent(ctx) {
+		return errors.New("в прошивке KeeneticOS не установлен системный компонент «WireGuard VPN» — установите его в веб-интерфейсе Keenetic")
 	}
 
 	subnet := strings.TrimSpace(req.HubSubnet)
@@ -143,74 +131,42 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 		subnet = DefaultHubSubnet
 	}
 	if _, _, err := ndms.CIDRToIPMask(subnet); err != nil {
-		return fmt.Errorf("некорректная подсеть Хаба: %w", err)
+		return fmt.Errorf("некорректная подсеть туннеля: %w", err)
 	}
 	ctrlPort := req.ControlPort
 	if ctrlPort <= 0 {
-		ctrlPort = DefaultControlPort
+		ctrlPort = pickFreeTCPPort(DefaultControlPort)
 	}
 	autoApprove := true
 	if req.AutoApproveSubnets != nil {
 		autoApprove = *req.AutoApproveSubnets
 	}
 
-	var wgCfg *HubWGConfig
-	if req.EnableWG {
-		priv, pub, err := GenerateWGKeyPair()
-		if err != nil {
-			return fmt.Errorf("генерация ключей WireGuard: %w", err)
-		}
-		wgPort := req.WGListenPort
-		if wgPort <= 0 {
-			wgPort = DefaultWGPort
-		}
-		var ndmsIface, kernelIface string
-		if m.pctx.OpkgTun != nil {
-			iface, err := m.pctx.OpkgTun.AllocateFreeWireGuard(ctx, nil)
-			if err != nil {
-				return err
-			}
-			ndmsIface = iface
-			kernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, iface)
-		}
-		wgCfg = &HubWGConfig{
-			Enabled:     true,
-			NDMSIface:   ndmsIface,
-			KernelIface: kernelIface,
-			ListenPort:  wgPort,
-			PrivateKey:  priv,
-			PublicKey:   pub,
-			ASC:         req.WGASC,
-		}
+	priv, pub, err := GenerateWGKeyPair()
+	if err != nil {
+		return fmt.Errorf("генерация ключей WireGuard: %w", err)
 	}
-
-	var vkCfg *HubVKTurnConfig
-	if req.EnableVKTurn {
-		eng := normalizeVKTurnEngine(req.VKTurnEngine)
-		vtPort := req.VKTurnUDPPort
-		if vtPort <= 0 {
-			vtPort = DefaultHubVKTurnUDPPort
+	wgPort := req.WGListenPort
+	if wgPort <= 0 {
+		wgPort = pickFreeUDPPort(DefaultWGPort)
+	}
+	var ndmsIface, kernelIface string
+	if m.pctx.OpkgTun != nil {
+		iface, err := m.pctx.OpkgTun.AllocateFreeWireGuard(ctx, nil)
+		if err != nil {
+			return err
 		}
-		vtSub := strings.TrimSpace(req.VKTurnSubnet)
-		if vtSub == "" {
-			if req.EnableWG {
-				vtSub = DefaultHubVKTurnSubnet
-			} else {
-				vtSub = subnet
-			}
-		}
-		if _, _, err := ndms.CIDRToIPMask(vtSub); err != nil {
-			return fmt.Errorf("некорректная подсеть VK TURN Хаба: %w", err)
-		}
-		vkCfg = &HubVKTurnConfig{
-			Enabled: true,
-			Engine:  eng,
-			Subnet:  vtSub,
-			UDPPort: vtPort,
-			RawPort: vtPort + 3,
-			BindPort: vtPort + 2,
-			AuthMode: "vk_teams",
-		}
+		ndmsIface = iface
+		kernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, iface)
+	}
+	wgCfg := &HubWGConfig{
+		Enabled:     true,
+		NDMSIface:   ndmsIface,
+		KernelIface: kernelIface,
+		ListenPort:  wgPort,
+		PrivateKey:  priv,
+		PublicKey:   pub,
+		ASC:         req.WGASC,
 	}
 
 	// Очищаем старую конфигурацию, если была.
@@ -227,7 +183,6 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 			AutoApproveSubnets: autoApprove,
 			AllowSpokeToSpoke:  req.AllowSpokeToSpoke,
 			WG:                 wgCfg,
-			VKTurn:             vkCfg,
 			AppliedRoutes:      map[string][]string{},
 		},
 	}
@@ -314,28 +269,15 @@ func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, str
 	if name == "" {
 		return HubNode{}, "", errors.New("укажите имя узла")
 	}
-	transport := strings.TrimSpace(req.Transport)
-	if transport == "" {
-		if cfg.Hub.WG != nil && cfg.Hub.WG.Enabled {
-			transport = TransportNDMSWG
-		} else if cfg.Hub.VKTurn != nil && cfg.Hub.VKTurn.Enabled {
-			transport = normalizeVKTurnEngine(cfg.Hub.VKTurn.Engine)
-		} else {
-			transport = TransportNDMSWG
-		}
+	if cfg.Hub.WG == nil || !cfg.Hub.WG.Enabled {
+		return HubNode{}, "", errors.New("интерфейс WireGuard Хаба не инициализирован")
 	}
-	if transport == TransportNDMSWG && (cfg.Hub.WG == nil || !cfg.Hub.WG.Enabled) {
-		return HubNode{}, "", errors.New("транспорт WireGuard не включён на Хабе")
-	}
-	if (transport == TransportQWDTT || transport == TransportMRTT) && (cfg.Hub.VKTurn == nil || !cfg.Hub.VKTurn.Enabled) {
-		return HubNode{}, "", errors.New("транспорт VK TURN не включён на Хабе")
+	tunIP, err := allocateNextNodeIP(cfg.Hub.HubSubnet, cfg.Hub.Nodes)
+	if err != nil {
+		return HubNode{}, "", err
 	}
 
-	targetSubnet := cfg.Hub.HubSubnet
-	if (transport == TransportQWDTT || transport == TransportMRTT) && cfg.Hub.VKTurn != nil && cfg.Hub.VKTurn.Subnet != "" {
-		targetSubnet = cfg.Hub.VKTurn.Subnet
-	}
-	tunIP, err := allocateNextNodeIP(targetSubnet, cfg.Hub.Nodes)
+	priv, pub, err := GenerateWGKeyPair()
 	if err != nil {
 		return HubNode{}, "", err
 	}
@@ -344,21 +286,13 @@ func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, str
 		ID:                "n-" + randomHex(4),
 		Name:              name,
 		Enabled:           true,
-		Transport:         transport,
+		Transport:         TransportNDMSWG,
 		TunnelIP:          tunIP,
 		Profile:           normalizeProfile(req.Profile),
 		AllowSpokeToSpoke: req.AllowSpokeToSpoke,
 		Token:             randomToken(24),
-	}
-	if transport == TransportNDMSWG {
-		priv, pub, err := GenerateWGKeyPair()
-		if err != nil {
-			return HubNode{}, "", err
-		}
-		node.WGPrivateKey = priv
-		node.WGPublicKey = pub
-	} else {
-		node.Password = randomToken(12)
+		WGPrivateKey:      priv,
+		WGPublicKey:       pub,
 	}
 
 	cfg.Hub.Nodes = append(cfg.Hub.Nodes, node)
@@ -501,11 +435,16 @@ func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var hubLanIP string
+	if m.pctx.OpkgTun != nil {
+		hubLanIP = m.pctx.OpkgTun.GetHomeBridgeIP(context.Background())
+	}
 	p := InvitePayload{
 		HubName:    hubCfg.Name,
 		NodeName:   node.Name,
 		Host:       hubCfg.ExternalHost,
-		Transport:  node.Transport,
+		HubLanIP:   hubLanIP,
+		Transport:  TransportNDMSWG,
 		HubTunIP:   hubTunIP,
 		NodeTunIP:  node.TunnelIP + "/32",
 		CtrlPort:   hubCfg.ControlPort,
@@ -514,25 +453,11 @@ func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
 		HubSubnets: hubCfg.LocalSubnets,
 		Profile:    node.Profile,
 	}
-	if node.Transport == TransportNDMSWG && hubCfg.WG != nil {
+	if hubCfg.WG != nil {
 		p.Port = hubCfg.WG.ListenPort
 		p.WGPrivateKey = node.WGPrivateKey
 		p.WGHubPubKey = hubCfg.WG.PublicKey
 		p.ASC = hubCfg.WG.ASC
-	} else if (node.Transport == TransportQWDTT || node.Transport == TransportMRTT) && hubCfg.VKTurn != nil {
-		if hubCfg.VKTurn.Subnet != "" {
-			if vtIP, _, err := ndms.CIDRToIPMask(hubCfg.VKTurn.Subnet); err == nil {
-				p.HubTunIP = vtIP
-			}
-		}
-		p.Port = hubCfg.VKTurn.UDPPort
-		p.VKTurn = &SpokeVKTurnConfig{
-			Engine:   normalizeVKTurnEngine(hubCfg.VKTurn.Engine),
-			Password: node.Password,
-			RawPort:  hubCfg.VKTurn.RawPort,
-			BindPort: hubCfg.VKTurn.BindPort,
-			AuthMode: "vk_teams",
-		}
 	}
 	return EncodeInvite(p)
 }
@@ -540,12 +465,13 @@ func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
 // --- Подключение узла (Spoke) ---
 
 type DecodedInviteCheck struct {
-	Invite                 *InvitePayload     `json:"invite"`
-	LocalSubnets           []ndms.IfaceSubnet `json:"localSubnets"`
-	ConflictingCIDRs       []string           `json:"conflictingCidrs,omitempty"`
-	HasWireGuard           bool               `json:"hasWireGuard"`
-	SuggestedSubnets       []string           `json:"suggestedSubnets,omitempty"`
-	SuggestedVirtualSubnet string             `json:"suggestedVirtualSubnet,omitempty"`
+	Invite                 *InvitePayload           `json:"invite"`
+	LocalSubnets           []ndms.IfaceSubnet       `json:"localSubnets"`
+	ConflictingCIDRs       []string                 `json:"conflictingCidrs,omitempty"`
+	HasWireGuard           bool                     `json:"hasWireGuard"`
+	SuggestedSubnets       []string                 `json:"suggestedSubnets,omitempty"`
+	SuggestedVirtualSubnet string                   `json:"suggestedVirtualSubnet,omitempty"`
+	AvailableExits         []exitreg.ExitDescriptor `json:"availableExits,omitempty"`
 }
 
 func (m *Manager) DecodeInviteWithCheck(ctx context.Context, raw string) (*DecodedInviteCheck, error) {
@@ -556,6 +482,9 @@ func (m *Manager) DecodeInviteWithCheck(ctx context.Context, raw string) (*Decod
 	res := &DecodedInviteCheck{
 		Invite:       inv,
 		HasWireGuard: true,
+	}
+	if m.pctx.Exits != nil {
+		res.AvailableExits = m.pctx.Exits.List()
 	}
 	var allUsed []string
 	allUsed = append(allUsed, inv.HubSubnets...)
@@ -592,6 +521,9 @@ type ConnectSpokeRequest struct {
 	LocalSubnets     []string `json:"localSubnets,omitempty"`
 	AllowRemoteAdmin *bool    `json:"allowRemoteAdmin,omitempty"`
 	VirtualSubnet    string   `json:"virtualSubnet,omitempty"`
+	ViaExitIface     string   `json:"viaExitIface,omitempty"`     // опционально: имя OpkgTunN из VK TURN
+	ViaExitName      string   `json:"viaExitName,omitempty"`      // опционально: имя выбранного туннеля
+	EndpointOverride string   `json:"endpointOverride,omitempty"` // опционально: внутренний IP Хаба (10.77.66.1 или 192.168.10.1)
 }
 
 func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) error {
@@ -599,7 +531,7 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 	if err != nil {
 		return err
 	}
-	if inv.Transport == TransportNDMSWG && m.pctx.OpkgTun != nil && !m.pctx.OpkgTun.HasWireGuardComponent(ctx) {
+	if m.pctx.OpkgTun != nil && !m.pctx.OpkgTun.HasWireGuardComponent(ctx) {
 		return errors.New("в прошивке KeeneticOS не установлен системный компонент «WireGuard VPN» — установите его в веб-интерфейсе Keenetic")
 	}
 
@@ -608,10 +540,21 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 		allowAdmin = *req.AllowRemoteAdmin
 	}
 
+	viaIface := strings.TrimSpace(req.ViaExitIface)
+	viaName := strings.TrimSpace(req.ViaExitName)
+	epOverride := strings.TrimSpace(req.EndpointOverride)
+	if viaIface != "" && epOverride == "" {
+		if inv.HubLanIP != "" {
+			epOverride = inv.HubLanIP
+		} else {
+			return errors.New("укажите внутренний IP Хаба внутри туннеля (например, 10.77.66.1 или 192.168.10.1)")
+		}
+	}
+
 	m.PurgeAll(ctx)
 
 	var ndmsIface, kernelIface string
-	if m.pctx.OpkgTun != nil && inv.Transport == TransportNDMSWG {
+	if m.pctx.OpkgTun != nil {
 		iface, err := m.pctx.OpkgTun.AllocateFreeWireGuard(ctx, nil)
 		if err != nil {
 			return err
@@ -632,7 +575,11 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 		Spoke: &SpokeConfig{
 			HubName:          inv.HubName,
 			HubHost:          inv.Host,
-			Transport:        inv.Transport,
+			HubLanIP:         inv.HubLanIP,
+			ViaExitIface:     viaIface,
+			ViaExitName:      viaName,
+			EndpointOverride: epOverride,
+			Transport:        TransportNDMSWG,
 			Port:             inv.Port,
 			HubTunIP:         inv.HubTunIP,
 			NodeTunIP:        inv.NodeTunIP,
@@ -649,7 +596,6 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 			WGPrivateKey:     inv.WGPrivateKey,
 			WGHubPubKey:      inv.WGHubPubKey,
 			ASC:              inv.ASC,
-			VKTurn:           inv.VKTurn,
 		},
 	}
 	if err := m.store.Save(cfg); err != nil {
@@ -767,20 +713,6 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 		fwRules = append(fwRules, buildHubFirewallRule(hubCfg, "wg", hubCfg.WG.KernelIface, hubCfg.WG.ListenPort, nil, 0, TransportNDMSWG))
 	}
 
-	if hubCfg.VKTurn != nil && hubCfg.VKTurn.Enabled {
-		vtRule, err := m.syncHubVKTurn(ctx, hubCfg)
-		if err != nil {
-			log.Printf("[hub] syncHubVKTurn: %v", err)
-		}
-		if vtRule.ID != "" {
-			fwRules = append(fwRules, vtRule)
-		}
-	} else {
-		m.mu.Lock()
-		m.stopVKTurnLocked()
-		m.mu.Unlock()
-	}
-
 	_ = m.store.Save(cfg)
 
 	if m.pctx.Firewall != nil {
@@ -819,7 +751,24 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 		}
 	}
 
-	if sp.Transport == TransportNDMSWG && m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
+	if m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
+		endpointHost := sp.HubHost
+		mtu := 1360
+		if sp.ViaExitIface != "" && sp.EndpointOverride != "" {
+			endpointHost = sp.EndpointOverride
+			mtu = 1200 // безопасный MTU поверх VK TURN (1280/1300) без фрагментации
+			if parsed := net.ParseIP(sp.EndpointOverride).To4(); parsed != nil {
+				hostCIDR := parsed.String() + "/32"
+				if sp.ViaEndpointRoute != "" && sp.ViaEndpointRoute != hostCIDR {
+					_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
+				}
+				if err := m.pctx.OpkgTun.EnsureRoute(ctx, hostCIDR, sp.ViaExitIface); err != nil {
+					log.Printf("[hub] EnsureRoute via %s (%s): %v", sp.ViaExitIface, hostCIDR, err)
+				} else {
+					sp.ViaEndpointRoute = hostCIDR
+				}
+			}
+		}
 		allowed := append([]string(nil), desiredRoutes...)
 		if err := m.pctx.OpkgTun.EnsureWireGuardUp(ctx, ndms.WireGuardSpec{
 			Name:        sp.NDMSIface,
@@ -827,13 +776,13 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 			PrivateKey:  sp.WGPrivateKey,
 			IP:          nodeIP,
 			Mask:        "255.255.255.255",
-			MTU:         1360,
+			MTU:         mtu,
 			ASC:         sp.ASC,
 			Peers: []ndms.WireGuardPeerSpec{
 				{
 					PublicKey:   sp.WGHubPubKey,
 					Description: sp.HubName,
-					Endpoint:    fmt.Sprintf("%s:%d", sp.HubHost, sp.Port),
+					Endpoint:    fmt.Sprintf("%s:%d", endpointHost, sp.Port),
 					AllowedIPs:  allowed,
 					Keepalive:   25,
 				},
@@ -846,17 +795,6 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 			log.Printf("[hub] SyncRoutes spoke (%s): %v", sp.NDMSIface, err)
 		}
 		sp.AppliedRoutes = desiredRoutes
-		_ = m.store.Save(cfg)
-	} else if sp.Transport == TransportQWDTT || sp.Transport == TransportMRTT {
-		if err := m.startSpokeVKTurn(ctx, sp); err != nil {
-			log.Printf("[hub] startSpokeVKTurn: %v", err)
-		}
-		if m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
-			if err := m.pctx.OpkgTun.SyncRoutes(ctx, sp.NDMSIface, desiredRoutes, sp.AppliedRoutes); err != nil {
-				log.Printf("[hub] SyncRoutes spoke vkturn (%s): %v", sp.NDMSIface, err)
-			}
-			sp.AppliedRoutes = desiredRoutes
-		}
 		_ = m.store.Save(cfg)
 	}
 
@@ -1109,17 +1047,15 @@ type HubPublicView struct {
 	WGListenPort       int                `json:"wgListenPort,omitempty"`
 	WGPublicKey        string             `json:"wgPublicKey,omitempty"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
-	VKTurnEnabled      bool               `json:"vkTurnEnabled"`
-	VKTurnEngine       string             `json:"vkTurnEngine,omitempty"`
-	VKTurnIface        string             `json:"vkTurnIface,omitempty"`
-	VKTurnUDPPort      int                `json:"vkTurnUdpPort,omitempty"`
-	VKTurnSubnet       string             `json:"vkTurnSubnet,omitempty"`
 	Nodes              []NodeRuntimeView  `json:"nodes"`
 }
 
 type SpokePublicView struct {
 	HubName           string    `json:"hubName"`
 	HubHost           string    `json:"hubHost"`
+	ViaExitIface      string    `json:"viaExitIface,omitempty"`
+	ViaExitName       string    `json:"viaExitName,omitempty"`
+	EndpointOverride  string    `json:"endpointOverride,omitempty"`
 	Transport         string    `json:"transport"`
 	Port              int       `json:"port"`
 	HubTunIP          string    `json:"hubTunIp"`
@@ -1208,13 +1144,6 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			hp.WGPublicKey = h.WG.PublicKey
 			hp.WGASC = h.WG.ASC
 		}
-		if h.VKTurn != nil {
-			hp.VKTurnEnabled = h.VKTurn.Enabled
-			hp.VKTurnEngine = h.VKTurn.Engine
-			hp.VKTurnIface = h.VKTurn.NDMSIface
-			hp.VKTurnUDPPort = h.VKTurn.UDPPort
-			hp.VKTurnSubnet = h.VKTurn.Subnet
-		}
 		view.Hub = hp
 	} else if cfg.Role == RoleSpoke && cfg.Spoke != nil {
 		sp := cfg.Spoke
@@ -1232,6 +1161,9 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		view.Spoke = &SpokePublicView{
 			HubName:           sp.HubName,
 			HubHost:           sp.HubHost,
+			ViaExitIface:      sp.ViaExitIface,
+			ViaExitName:       sp.ViaExitName,
+			EndpointOverride:  sp.EndpointOverride,
 			Transport:         sp.Transport,
 			Port:              sp.Port,
 			HubTunIP:          sp.HubTunIP,
@@ -1264,8 +1196,8 @@ type SuggestView struct {
 func (m *Manager) Suggest(ctx context.Context) SuggestView {
 	res := SuggestView{
 		HubSubnet:    DefaultHubSubnet,
-		WGPort:       DefaultWGPort,
-		ControlPort:  DefaultControlPort,
+		WGPort:       pickFreeUDPPort(DefaultWGPort),
+		ControlPort:  pickFreeTCPPort(DefaultControlPort),
 		HasWireGuard: true,
 	}
 	if m.pctx.OpkgTun != nil {
@@ -1540,4 +1472,24 @@ func equalStringSlices(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func pickFreeUDPPort(start int) int {
+	used := netctrl.ScanSystemPorts()
+	for p := start; p < start+200 && p <= 65535; p++ {
+		if !used.UDP[p] {
+			return p
+		}
+	}
+	return start
+}
+
+func pickFreeTCPPort(start int) int {
+	used := netctrl.ScanSystemPorts()
+	for p := start; p < start+200 && p <= 65535; p++ {
+		if !used.TCP[p] {
+			return p
+		}
+	}
+	return start
 }

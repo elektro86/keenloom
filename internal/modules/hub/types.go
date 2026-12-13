@@ -19,8 +19,6 @@ const (
 	RoleSpoke = "spoke"
 
 	TransportNDMSWG = "ndms-wg"
-	TransportQWDTT  = "qwdtt"
-	TransportMRTT   = "mrtt"
 
 	ProfileAdminOnly     = "admin_only"
 	ProfileHubToSpoke    = "hub_to_spoke"
@@ -41,16 +39,15 @@ type Config struct {
 }
 
 type HubConfig struct {
-	Name               string            `json:"name"`
-	ExternalHost       string            `json:"externalHost"`
-	HubSubnet          string            `json:"hubSubnet"` // "10.188.0.1/24"
-	ControlPort        int               `json:"controlPort"`
-	LocalSubnets       []string          `json:"localSubnets,omitempty"`
-	AutoApproveSubnets bool              `json:"autoApproveSubnets"`
-	AllowSpokeToSpoke  bool              `json:"allowSpokeToSpoke"`
-	WG                 *HubWGConfig      `json:"wg,omitempty"`
-	VKTurn             *HubVKTurnConfig  `json:"vkTurn,omitempty"`
-	Nodes              []HubNode         `json:"nodes,omitempty"`
+	Name               string              `json:"name"`
+	ExternalHost       string              `json:"externalHost"`
+	HubSubnet          string              `json:"hubSubnet"` // "10.188.0.1/24"
+	ControlPort        int                 `json:"controlPort"`
+	LocalSubnets       []string            `json:"localSubnets,omitempty"`
+	AutoApproveSubnets bool                `json:"autoApproveSubnets"`
+	AllowSpokeToSpoke  bool                `json:"allowSpokeToSpoke"`
+	WG                 *HubWGConfig        `json:"wg,omitempty"`
+	Nodes              []HubNode           `json:"nodes,omitempty"`
 	AppliedRoutes      map[string][]string `json:"appliedRoutes,omitempty"` // iface -> cidrs
 }
 
@@ -64,32 +61,17 @@ type HubWGConfig struct {
 	ASC         *ndms.WireGuardASC `json:"asc,omitempty"`
 }
 
-type HubVKTurnConfig struct {
-	Enabled     bool     `json:"enabled"`
-	Engine      string   `json:"engine"` // "qwdtt" | "mrtt"
-	NDMSIface   string   `json:"ndmsIface,omitempty"`
-	KernelIface string   `json:"kernelIface,omitempty"`
-	Subnet      string   `json:"subnet,omitempty"` // отдельная подсеть, если включены оба транспорта, либо общая
-	UDPPort     int      `json:"udpPort"`
-	BindPort    int      `json:"bindPort,omitempty"`
-	RawPort     int      `json:"rawPort,omitempty"`
-	AuthMode    string   `json:"authMode,omitempty"` // "local_account" | "vk_teams"
-	AccountIDs  []string `json:"accountIds,omitempty"`
-	Provider    string   `json:"provider,omitempty"`
-}
-
 type HubNode struct {
 	ID                string    `json:"id"`
 	Name              string    `json:"name"`
 	Enabled           bool      `json:"enabled"`
-	Transport         string    `json:"transport"` // "ndms-wg" | "qwdtt" | "mrtt"
+	Transport         string    `json:"transport"` // "ndms-wg"
 	TunnelIP          string    `json:"tunnelIp"`  // статический IP, например "10.188.0.2"
 	Profile           string    `json:"profile"`   // "admin_only" | "hub_to_spoke" | "bidirectional"
 	AllowSpokeToSpoke bool      `json:"allowSpokeToSpoke"`
 	Token             string    `json:"token"`
 	WGPublicKey       string    `json:"wgPublicKey,omitempty"`
 	WGPrivateKey      string    `json:"wgPrivateKey,omitempty"` // хранится для повторной выдачи инвайта
-	Password          string    `json:"password,omitempty"`     // для VK TURN
 	ApprovedSubnets   []string  `json:"approvedSubnets,omitempty"`
 	PendingSubnets    []string  `json:"pendingSubnets,omitempty"`
 	VirtualSubnet     string    `json:"virtualSubnet,omitempty"` // 1:1 Prefix NAT при совпадении подсетей
@@ -109,7 +91,12 @@ type NodeMeta struct {
 type SpokeConfig struct {
 	HubName           string             `json:"hubName"`
 	HubHost           string             `json:"hubHost"`
-	Transport         string             `json:"transport"` // "ndms-wg" | "qwdtt" | "mrtt"
+	HubLanIP          string             `json:"hubLanIp,omitempty"`         // подсказка LAN IP Хаба (например 192.168.10.1) для режима «Через туннель»
+	ViaExitIface      string             `json:"viaExitIface,omitempty"`     // имя NDMS-интерфейса существующего туннеля (например "OpkgTun5")
+	ViaExitName       string             `json:"viaExitName,omitempty"`      // человекочитаемое имя выбранного туннеля
+	EndpointOverride  string             `json:"endpointOverride,omitempty"` // внутренний IP Хаба внутри туннеля (например 10.77.66.1 или 192.168.10.1)
+	ViaEndpointRoute  string             `json:"viaEndpointRoute,omitempty"` // применённый host-маршрут EndpointOverride/32 -> ViaExitIface
+	Transport         string             `json:"transport"`                  // "ndms-wg"
 	Port              int                `json:"port"`
 	HubTunIP          string             `json:"hubTunIp"`  // "10.188.0.1"
 	NodeTunIP         string             `json:"nodeTunIp"` // "10.188.0.2/32"
@@ -128,20 +115,7 @@ type SpokeConfig struct {
 	WGPrivateKey      string             `json:"wgPrivateKey,omitempty"`
 	WGHubPubKey       string             `json:"wgHubPubKey,omitempty"`
 	ASC               *ndms.WireGuardASC `json:"asc,omitempty"`
-	VKTurn            *SpokeVKTurnConfig `json:"vkTurn,omitempty"`
 	AppliedRoutes     []string           `json:"appliedRoutes,omitempty"`
-}
-
-type SpokeVKTurnConfig struct {
-	Engine     string   `json:"engine"` // "qwdtt" | "mrtt"
-	Password   string   `json:"password"`
-	RawPort    int      `json:"rawPort,omitempty"`
-	BindPort   int      `json:"bindPort,omitempty"`
-	BindPin    string   `json:"bindPin,omitempty"`
-	Provider   string   `json:"provider,omitempty"`
-	AuthMode   string   `json:"authMode,omitempty"` // "vk_teams" | "local_account" | "server_binding"
-	AccountIDs []string `json:"accountIds,omitempty"`
-	Workers    int      `json:"workers,omitempty"`
 }
 
 // InvitePayload — полезная нагрузка ссылки-приглашения `klhub://<base64url(json)>`.
@@ -150,6 +124,7 @@ type InvitePayload struct {
 	HubName      string             `json:"hubName"`
 	NodeName     string             `json:"nodeName"`
 	Host         string             `json:"host"`
+	HubLanIP     string             `json:"hubLanIp,omitempty"`
 	Transport    string             `json:"transport"`
 	Port         int                `json:"port"`
 	HubTunIP     string             `json:"hubTunIp"`
@@ -162,7 +137,6 @@ type InvitePayload struct {
 	WGPrivateKey string             `json:"wgPrivateKey,omitempty"`
 	WGHubPubKey  string             `json:"wgHubPubKey,omitempty"`
 	ASC          *ndms.WireGuardASC `json:"asc,omitempty"`
-	VKTurn       *SpokeVKTurnConfig `json:"vkTurn,omitempty"`
 }
 
 func EncodeInvite(p InvitePayload) (string, error) {

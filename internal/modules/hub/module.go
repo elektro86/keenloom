@@ -26,7 +26,7 @@ func (m *Module) Descriptor() components.Descriptor {
 	return components.Descriptor{
 		ID:              ModuleID,
 		Name:            "Хаб (Site-to-Site)",
-		Description:     "Объединение подсетей нескольких роутеров Keenetic и удалённое администрирование в 1 клик через нативный WireGuard KeeneticOS и VK TURN.",
+		Description:     "Объединение подсетей нескольких роутеров Keenetic и удалённое администрирование поверх нативного WireGuard KeeneticOS (напрямую или через любой туннель VK TURN).",
 		Category:        components.CategoryRouting,
 		Status:          "beta",
 		Badge:           "Site-to-Site",
@@ -109,30 +109,8 @@ func (m *Module) Summary() components.RuntimeSummary {
 }
 
 func (m *Module) RunningProcesses() []components.ProcessRef {
-	m.mu.RLock()
-	mgr := m.mgr
-	m.mu.RUnlock()
-	if mgr == nil {
-		return nil
-	}
-	mgr.mu.Lock()
-	vr := mgr.vkRuntime
-	mgr.mu.Unlock()
-	if vr == nil {
-		return nil
-	}
-	pid := vr.pid()
-	if pid <= 0 {
-		return nil
-	}
-	return []components.ProcessRef{
-		{
-			PID:       pid,
-			Component: ModuleID,
-			Role:      vr.role,
-			Name:      vr.name,
-		},
-	}
+	// Хаб работает поверх нативного ядерного WireGuard KeeneticOS и не запускает сторонних бинарников.
+	return nil
 }
 
 func (m *Module) MountAPI(mux *http.ServeMux) {

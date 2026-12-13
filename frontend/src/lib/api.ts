@@ -349,17 +349,15 @@ export interface HubPublicView {
 	wgListenPort?: number;
 	wgPublicKey?: string;
 	wgAsc?: HubWGASC;
-	vkTurnEnabled?: boolean;
-	vkTurnEngine?: string;
-	vkTurnIface?: string;
-	vkTurnUdpPort?: number;
-	vkTurnSubnet?: string;
 	nodes: HubNodeView[];
 }
 
 export interface HubSpokeView {
 	hubName: string;
 	hubHost: string;
+	viaExitIface?: string;
+	viaExitName?: string;
+	endpointOverride?: string;
 	transport: string;
 	port: number;
 	hubTunIp: string;
@@ -399,6 +397,7 @@ export interface HubDecodedInvite {
 		hubName: string;
 		nodeName: string;
 		host: string;
+		hubLanIp?: string;
 		transport: string;
 		port: number;
 		hubTunIp: string;
@@ -411,6 +410,7 @@ export interface HubDecodedInvite {
 	hasWireGuard: boolean;
 	suggestedSubnets?: string[];
 	suggestedVirtualSubnet?: string;
+	availableExits?: ExitDescriptor[];
 }
 
 export class APIError extends Error {
@@ -660,6 +660,9 @@ export const api = {
 		localSubnets?: string[];
 		allowRemoteAdmin?: boolean;
 		virtualSubnet?: string;
+		viaExitIface?: string;
+		viaExitName?: string;
+		endpointOverride?: string;
 	}) =>
 		request<HubStatusView>('/api/modules/hub/spoke/connect', {
 			method: 'POST',

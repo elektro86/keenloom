@@ -37,11 +37,7 @@
 	let hubName = $state('Основной хаб');
 	let hubHost = $state('');
 	let hubSubnet = $state('10.188.0.1/24');
-	let hubEnableWG = $state(true);
 	let hubWGPort = $state(51820);
-	let hubEnableVKTurn = $state(false);
-	let hubVKTurnEngine = $state<'qwdtt' | 'mrtt'>('qwdtt');
-	let hubVKTurnPort = $state(56100);
 	let hubCtrlPort = $state(9443);
 	let hubAutoApprove = $state(true);
 	let hubAllowS2S = $state(false);
@@ -53,10 +49,12 @@
 	let spokeSelectedSubnets = $state<string[]>([]);
 	let spokeAllowAdmin = $state(true);
 	let spokeVirtualSubnet = $state('');
+	let spokeRouteMode = $state<'direct' | 'tunnel'>('direct');
+	let spokeViaExitIface = $state('');
+	let spokeEndpointOverride = $state('');
 
 	// Форма добавления узла на Хабе
 	let newNodeName = $state('');
-	let newNodeTransport = $state('ndms-wg');
 	let newNodeProfile = $state<'admin_only' | 'hub_to_spoke' | 'bidirectional'>('bidirectional');
 	let newNodeS2S = $state(false);
 
@@ -194,10 +192,8 @@
 		if (suggest) {
 			hubHost = hubHost || suggest.externalHost || '';
 			hubSubnet = hubSubnet || suggest.hubSubnet || '10.188.0.1/24';
-			hubEnableWG = suggest.hasWireGuard;
-			if (!suggest.hasWireGuard) {
-				hubEnableVKTurn = true;
-			}
+			hubWGPort = suggest.wgPort || 51820;
+			hubCtrlPort = suggest.controlPort || 9443;
 		}
 		openDialog(createHubDlg);
 		if (!hostInfo) {
@@ -215,13 +211,13 @@
 
 	function openJoinHubModal() {
 		decoded = null;
+		spokeRouteMode = 'direct';
+		spokeViaExitIface = '';
+		spokeEndpointOverride = '';
 		openDialog(joinHubDlg);
 	}
 
 	function openAddNodeModal() {
-		if (status?.hub) {
-			newNodeTransport = status.hub.wgEnabled ? 'ndms-wg' : (status.hub.vkTurnEngine || 'qwdtt');
-		}
 		newNodeName = '';
 		newNodeProfile = 'bidirectional';
 		newNodeS2S = false;
@@ -240,11 +236,7 @@
 				localSubnets: hubSelectedSubnets,
 				autoApproveSubnets: hubAutoApprove,
 				allowSpokeToSpoke: hubAllowS2S,
-				enableWg: hubEnableWG,
-				wgListenPort: Number(hubWGPort),
-				enableVkTurn: hubEnableVKTurn,
-				vkTurnEngine: hubVKTurnEngine,
-				vkTurnUdpPort: Number(hubVKTurnPort)
+				wgListenPort: Number(hubWGPort)
 			});
 			closeDialog(createHubDlg);
 			app.notifySuccess('Хаб создан и запущен');
@@ -299,7 +291,6 @@
 		try {
 			const res = await api.hubAddNode({
 				name: newNodeName.trim(),
-				transport: newNodeTransport,
 				profile: newNodeProfile,
 				allowSpokeToSpoke: newNodeS2S
 			});
@@ -398,6 +389,10 @@
 			decoded = await api.hubDecodeInvite(inviteInput.trim());
 			spokeSelectedSubnets = [...(decoded.suggestedSubnets ?? [])];
 			spokeVirtualSubnet = '';
+			spokeEndpointOverride = decoded.invite.hubLanIp || '';
+			if (decoded.availableExits && decoded.availableExits.length > 0 && !spokeViaExitIface) {
+				spokeViaExitIface = decoded.availableExits[0].ndmsIface;
+			}
 		} catch (err) {
 			decoded = null;
 			app.notifyError(errMsg(err));
@@ -410,11 +405,15 @@
 		e.preventDefault();
 		busy = true;
 		try {
+			const selectedExit = decoded?.availableExits?.find((x) => x.ndmsIface === spokeViaExitIface);
 			status = await api.hubConnectSpoke({
 				invite: inviteInput.trim(),
 				localSubnets: spokeSelectedSubnets,
 				allowRemoteAdmin: spokeAllowAdmin,
-				virtualSubnet: spokeVirtualSubnet.trim() || undefined
+				virtualSubnet: spokeVirtualSubnet.trim() || undefined,
+				viaExitIface: spokeRouteMode === 'tunnel' ? spokeViaExitIface : undefined,
+				viaExitName: spokeRouteMode === 'tunnel' ? selectedExit?.name : undefined,
+				endpointOverride: spokeRouteMode === 'tunnel' ? spokeEndpointOverride.trim() : undefined
 			});
 			closeDialog(joinHubDlg);
 			decoded = null;
@@ -547,9 +546,6 @@
 						{#if hub.wgEnabled}
 							<span class="kl-badge mono">{hub.wgIface || 'WireGuard'} :{hub.wgListenPort}</span>
 						{/if}
-						{#if hub.vkTurnEnabled}
-							<span class="kl-badge mono">VK TURN ({(hub.vkTurnEngine || 'qwdtt').toUpperCase()}) :{hub.vkTurnUdpPort}</span>
-						{/if}
 					</div>
 					<p class="kl-hint m-0 mt-1">
 						Внешний хост: <code class="mono">{hub.externalHost}</code> · Подсеть туннеля: <code class="mono">{hub.hubSubnet}</code> · Домашние подсети:
@@ -678,7 +674,12 @@
 						<span class="kl-badge">{transportLabels[sp.transport] ?? sp.transport}</span>
 					</div>
 					<p class="kl-hint m-0 mt-1">
-						Внешний хост Хаба: <code class="mono">{sp.hubHost}:{sp.port}</code> · IP узла: <code class="mono">{sp.nodeTunIp}</code> · Интерфейс: <code class="mono">{sp.ndmsIface || '—'}</code> · Доступ: <strong>{profileLabels[sp.profile] ?? sp.profile}</strong>
+						{#if sp.viaExitIface && sp.endpointOverride}
+							Через туннель: <strong>{sp.viaExitName || sp.viaExitIface}</strong> (<code class="mono">{sp.endpointOverride}:{sp.port}</code>)
+						{:else}
+							Внешний хост Хаба: <code class="mono">{sp.hubHost}:{sp.port}</code>
+						{/if}
+						· IP узла: <code class="mono">{sp.nodeTunIp}</code> · Интерфейс: <code class="mono">{sp.ndmsIface || '—'}</code> · Доступ: <strong>{profileLabels[sp.profile] ?? sp.profile}</strong>
 					</p>
 				</div>
 				<div class="flex flex-wrap gap-2">
@@ -769,8 +770,7 @@
 				{#if status && !status.hasWireGuard}
 					<div class="text-sm px-3 py-2.5 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
 						В прошивке KeeneticOS не обнаружен системный компонент <strong>«WireGuard VPN»</strong>.
-						Установите его в веб-интерфейсе Keenetic («Параметры системы → Изменить набор компонентов»)
-						или выберите транспорт <strong>VK TURN</strong> на вкладке «Сеть и порты».
+						Установите его в веб-интерфейсе Keenetic («Параметры системы → Изменить набор компонентов»).
 					</div>
 				{/if}
 
@@ -866,62 +866,17 @@
 				<div class="kl-section">
 					<div class="kl-section-head">
 						<div class="kl-label-row">
-							<span class="kl-section-title">Транспорты</span>
-							<InfoTip text="Можно включить оба транспорта одновременно: обычные роутеры подключатся напрямую через ядерный WireGuard, а модем с белыми списками — через VK TURN." />
+							<span class="kl-section-title">Порты и подсеть (WireGuard KeeneticOS)</span>
+							<InfoTip text="Хаб использует нативный ядерный WireGuard прошивки KeeneticOS (0 лишних бинарников). Для дачных модемов с белыми списками узел просто подключается к Хабу поверх уже работающего туннеля VK TURN." />
 						</div>
-					</div>
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<div class="p-3.5 rounded-lg border flex flex-col gap-2" style="border-color: var(--border); background: var(--surface);">
-							<label class="flex items-center gap-2 kl-label cursor-pointer">
-								<input type="checkbox" bind:checked={hubEnableWG} />
-								<span>WireGuard (KeeneticOS)</span>
-								<InfoTip text="Нативный ядерный WireGuard прошивки KeeneticOS (поддерживает обфускацию ASC). 0 лишних бинарников и минимальная нагрузка на CPU." />
-							</label>
-							<p class="kl-hint m-0">Для обычных роутеров без белых списков.</p>
-							{#if hubEnableWG}
-								<label class="flex flex-col gap-1 kl-label">
-									UDP-порт
-									<input class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
-								</label>
-							{/if}
-						</div>
-						<div class="p-3.5 rounded-lg border flex flex-col gap-2" style="border-color: var(--border); background: var(--surface);">
-							<label class="flex items-center gap-2 kl-label cursor-pointer">
-								<input type="checkbox" bind:checked={hubEnableVKTurn} />
-								<span>VK TURN</span>
-								<InfoTip text="Обход мобильных белых списков и DPI через VK Teams. Переиспользует установленные ядра qWDTT / MRTT." />
-							</label>
-							<p class="kl-hint m-0">Для модемов, DPI и белых списков.</p>
-							{#if hubEnableVKTurn}
-								<div class="grid grid-cols-2 gap-2">
-									<label class="flex flex-col gap-1 kl-label">
-										Движок
-										<select class="kl-select" bind:value={hubVKTurnEngine}>
-											<option value="qwdtt">qWDTT / WDTT</option>
-											<option value="mrtt">MRTT</option>
-										</select>
-									</label>
-									<label class="flex flex-col gap-1 kl-label">
-										UDP-порт
-										<input class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubVKTurnPort} required />
-									</label>
-								</div>
-							{/if}
-						</div>
-					</div>
-				</div>
-
-				<div class="kl-section">
-					<div class="kl-section-head">
-						<span class="kl-section-title">Порты и подсеть</span>
 					</div>
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
-								<label for="createHubSubnet" class="kl-label">Подсеть туннеля</label>
-								<InfoTip text="Внутренняя подсеть туннеля для узлов Хаба. Хаб получает адрес .1, а каждый узел — постоянный IP (.2, .3…)." />
+								<label for="createHubWGPort" class="kl-label">UDP-порт WireGuard</label>
+								<InfoTip text="Подбирается автоматически среди свободных портов роутера, без конфликтов с серверами VK TURN." />
 							</div>
-							<input id="createHubSubnet" class="kl-input mono" type="text" bind:value={hubSubnet} required />
+							<input id="createHubWGPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
 						</div>
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
@@ -930,6 +885,13 @@
 							</div>
 							<input id="createHubCtrlPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubCtrlPort} required />
 						</div>
+					</div>
+					<div class="flex flex-col gap-1.5">
+						<div class="kl-label-row">
+							<label for="createHubSubnet" class="kl-label">Подсеть туннеля</label>
+							<InfoTip text="Внутренняя подсеть туннеля для узлов Хаба. Хаб получает адрес .1, а каждый узел — постоянный IP (.2, .3…)." />
+						</div>
+						<input id="createHubSubnet" class="kl-input mono" type="text" bind:value={hubSubnet} required />
 					</div>
 				</div>
 			{/if}
@@ -994,9 +956,56 @@
 					</div>
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
 						<div><span class="kl-hint">Хаб:</span> <strong>{decoded.invite.hubName}</strong> (<code class="mono">{decoded.invite.host}:{decoded.invite.port}</code>)</div>
-						<div><span class="kl-hint">Транспорт:</span> <strong>{transportLabels[decoded.invite.transport] ?? decoded.invite.transport}</strong></div>
 						<div><span class="kl-hint">IP узла:</span> <code class="mono">{decoded.invite.nodeTunIp}</code></div>
-						<div><span class="kl-hint">Доступ узла:</span> <strong>{profileLabels[decoded.invite.profile] ?? decoded.invite.profile}</strong></div>
+						<div class="sm:col-span-2"><span class="kl-hint">Доступ узла:</span> <strong>{profileLabels[decoded.invite.profile] ?? decoded.invite.profile}</strong></div>
+					</div>
+
+					<div class="flex flex-col gap-2 pt-2 border-t" style="border-color: var(--border);">
+						<div class="kl-label-row">
+							<span class="kl-label">Способ подключения к Хабу</span>
+							<InfoTip text="«Напрямую» — через обычный интернет. «Через туннель (VK TURN)» — если на этом роутере модем с белыми списками: трафик Хаба пойдёт поверх уже поднятого туннеля VK TURN." />
+						</div>
+						<select class="kl-select" bind:value={spokeRouteMode}>
+							<option value="direct">Напрямую (обычный интернет)</option>
+							<option value="tunnel">Через туннель (VK TURN / белые списки)</option>
+						</select>
+						{#if spokeRouteMode === 'tunnel'}
+							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+								<div class="flex flex-col gap-1.5">
+									<label for="spokeViaExit" class="kl-label">Клиентский туннель</label>
+									{#if decoded.availableExits && decoded.availableExits.length > 0}
+										<select id="spokeViaExit" class="kl-select" bind:value={spokeViaExitIface} required>
+											{#each decoded.availableExits as ex (ex.ndmsIface)}
+												<option value={ex.ndmsIface}>{ex.name} ({ex.ndmsIface})</option>
+											{/each}
+										</select>
+									{:else}
+										<input
+											id="spokeViaExit"
+											class="kl-input mono"
+											type="text"
+											placeholder="OpkgTun5"
+											bind:value={spokeViaExitIface}
+											required
+										/>
+									{/if}
+								</div>
+								<div class="flex flex-col gap-1.5">
+									<div class="kl-label-row">
+										<label for="spokeEpOv" class="kl-label">Внутренний IP Хаба</label>
+										<InfoTip text="Локальный IP роутера-Хаба, доступный внутри выбранного туннеля (например, его Bridge0 192.168.10.1 или шлюз VK TURN 10.77.66.1)." />
+									</div>
+									<input
+										id="spokeEpOv"
+										class="kl-input mono"
+										type="text"
+										placeholder="192.168.10.1 или 10.77.66.1"
+										bind:value={spokeEndpointOverride}
+										required
+									/>
+								</div>
+							</div>
+						{/if}
 					</div>
 
 					{#if decoded.conflictingCidrs && decoded.conflictingCidrs.length > 0}
@@ -1199,20 +1208,6 @@
 					Имя узла
 					<input class="kl-input" type="text" placeholder="Дача / Родители / Офис" bind:value={newNodeName} required />
 				</label>
-				<div class="flex flex-col gap-1.5">
-					<div class="kl-label-row">
-						<label for="newNodeTr" class="kl-label">Транспорт</label>
-						<InfoTip text="Выберите WireGuard для обычного провайдера или VK TURN для модема с белыми списками и DPI." />
-					</div>
-					<select id="newNodeTr" class="kl-select" bind:value={newNodeTransport}>
-						{#if status?.hub?.wgEnabled}
-							<option value="ndms-wg">WireGuard (KeeneticOS)</option>
-						{/if}
-						{#if status?.hub?.vkTurnEnabled}
-							<option value={status.hub.vkTurnEngine || 'qwdtt'}>VK TURN ({(status.hub.vkTurnEngine || 'qwdtt').toUpperCase()})</option>
-						{/if}
-					</select>
-				</div>
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
 						<label for="newNodeProf" class="kl-label">Доступ узла</label>
