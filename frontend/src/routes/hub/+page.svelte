@@ -25,6 +25,10 @@
 	let addNodeDlg = $state<HTMLDialogElement | undefined>(undefined);
 	let editNodeDlg = $state<HTMLDialogElement | undefined>(undefined);
 	let inviteDlg = $state<HTMLDialogElement | undefined>(undefined);
+	let logDlg = $state<HTMLDialogElement | undefined>(undefined);
+
+	let logLines = $state<string[]>([]);
+	let logLoading = $state(false);
 
 	// Табы модалок создания и редактирования Хаба
 	let createTab = $state<'main' | 'net'>('main');
@@ -481,10 +485,50 @@
 
 	async function copyText(text: string) {
 		try {
-			await navigator.clipboard.writeText(text);
-			app.notifySuccess('Скопировано в буфер обмена');
+			if (navigator.clipboard && window.isSecureContext) {
+				await navigator.clipboard.writeText(text);
+				app.notifySuccess('Скопировано в буфер обмена');
+				return;
+			}
 		} catch {
-			app.notifyError('Не удалось скопировать');
+			// fallback ниже для HTTP-сессий на роутере
+		}
+		try {
+			const ta = document.createElement('textarea');
+			ta.value = text;
+			ta.setAttribute('readonly', '');
+			ta.style.position = 'fixed';
+			ta.style.left = '-9999px';
+			ta.style.top = '0';
+			document.body.appendChild(ta);
+			ta.focus();
+			ta.select();
+			const ok = document.execCommand('copy');
+			document.body.removeChild(ta);
+			if (ok) {
+				app.notifySuccess('Скопировано в буфер обмена');
+				return;
+			}
+		} catch {
+			// ignore
+		}
+		app.notifyError('Не удалось скопировать — выделите текст вручную');
+	}
+
+	async function openLogsModal() {
+		openDialog(logDlg);
+		await refreshLogs();
+	}
+
+	async function refreshLogs() {
+		logLoading = true;
+		try {
+			const res = await api.hubLogs(250);
+			logLines = res.lines ?? [];
+		} catch (err) {
+			app.notifyError(errMsg(err));
+		} finally {
+			logLoading = false;
 		}
 	}
 </script>
@@ -572,6 +616,17 @@
 				</div>
 
 				<div class="kl-srv-actions">
+					<button
+						type="button"
+						class="kl-ghost-btn"
+						title="Логи Хаба"
+						aria-label="Логи Хаба"
+						onclick={() => void openLogsModal()}
+					>
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+						</svg>
+					</button>
 					<button
 						type="button"
 						class="kl-ghost-btn"
@@ -751,6 +806,17 @@
 					<span class="kl-badge">{profileLabels[sp.profile] ?? sp.profile}</span>
 				</div>
 				<div class="flex items-center gap-2">
+					<button
+						type="button"
+						class="kl-ghost-btn"
+						title="Логи узла"
+						aria-label="Логи узла"
+						onclick={() => void openLogsModal()}
+					>
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+						</svg>
+					</button>
 					<button type="button" class="kl-btn kl-btn-sm" onclick={handleSpokeCheckin} disabled={busy}>Синхронизировать</button>
 					<button type="button" class="kl-btn kl-btn-sm kl-btn-danger" onclick={handleDisconnectSpoke} disabled={busy}>Отключиться</button>
 				</div>
@@ -1113,16 +1179,21 @@
 						<div class="flex flex-wrap gap-2">
 							{#each decoded.localSubnets ?? [] as sub (sub.cidr)}
 								{@const isConflict = decoded.conflictingCidrs?.includes(sub.cidr) ?? false}
+								{@const mappedVirt = isConflict && spokeUseVirtual && spokeVirtualSubnet}
 								<label class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-md border cursor-pointer" style="border-color: var(--border);">
 									<input
 										type="checkbox"
 										disabled={isConflict}
-										checked={spokeSelectedSubnets.includes(sub.cidr)}
+										checked={mappedVirt ? true : spokeSelectedSubnets.includes(sub.cidr)}
 										onchange={() => (spokeSelectedSubnets = toggleSubnet(spokeSelectedSubnets, sub.cidr))}
 									/>
 									<span>{sub.name}</span>
 									<code class="mono">{sub.cidr}</code>
-									{#if isConflict}<span class="kl-badge kl-badge-warn">Конфликт</span>{/if}
+									{#if mappedVirt}
+										<span class="kl-badge kl-badge-ok mono">→ {spokeVirtualSubnet}</span>
+									{:else if isConflict}
+										<span class="kl-badge kl-badge-warn">Конфликт</span>
+									{/if}
 								</label>
 							{/each}
 						</div>
@@ -1394,5 +1465,37 @@
 		<button type="button" class="kl-btn kl-btn-primary" onclick={() => copyText(inviteModalText)}>
 			Копировать ссылку
 		</button>
+	</div>
+</dialog>
+
+<!-- Модалка: Логи Хаба / Узла -->
+<dialog
+	bind:this={logDlg}
+	aria-labelledby="hubLogTitle"
+	class="kl-dialog kl-dialog-top"
+	style="width: min(760px, calc(100vw - 24px));"
+	onclick={(e) => onBackdropClick(e, logDlg)}
+>
+	<div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border);">
+		<h2 id="hubLogTitle" class="text-[16px] font-bold m-0">Логи Хаба</h2>
+		<button type="button" class="kl-icon-btn" aria-label="Закрыть" onclick={() => closeDialog(logDlg)}>✕</button>
+	</div>
+	<div class="kl-dialog-body">
+		{#if logLoading && logLines.length === 0}
+			<div class="kl-hint">Загрузка логов…</div>
+		{:else if logLines.length === 0}
+			<div class="kl-hint">Записей пока нет.</div>
+		{:else}
+			<pre class="mono p-3 rounded-lg border overflow-x-auto m-0" style="background: var(--bg-code); border-color: var(--border); max-height: 55vh; white-space: pre-wrap; word-break: break-word;">{logLines.join('\n')}</pre>
+		{/if}
+	</div>
+	<div class="kl-dialog-footer">
+		<button type="button" class="kl-btn" onclick={() => closeDialog(logDlg)}>Закрыть</button>
+		<div class="flex gap-2">
+			<button type="button" class="kl-btn" disabled={logLoading} onclick={() => void refreshLogs()}>Обновить</button>
+			<button type="button" class="kl-btn kl-btn-primary" disabled={logLines.length === 0} onclick={() => copyText(logLines.join('\n'))}>
+				Копировать
+			</button>
+		</div>
 	</div>
 </dialog>

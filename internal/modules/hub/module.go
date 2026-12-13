@@ -117,6 +117,9 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.Status(w, r) })
 	})
+	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
+		m.withAPI(w, func(h *apiHandlers) { h.Logs(w, r) })
+	})
 	mux.HandleFunc("GET /suggest", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.Suggest(w, r) })
 	})

@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
+	klruntime "github.com/nikpsov/keenloom/internal/runtime"
 	"github.com/nikpsov/keenloom/internal/version"
 )
 
@@ -33,16 +35,37 @@ type Manager struct {
 
 	ctrlSrv          *controlServer
 	spokeCancel      context.CancelFunc
+	rlog             *klruntime.RingLog
 	lastSpokeCheckin time.Time
 	lastSpokeErr     string
 }
 
 func NewManager(pctx components.PlatformContext, store *Store, stateDir string) *Manager {
+	var rlog *klruntime.RingLog
+	if pctx.Paths.RunDir != "" {
+		rlog = klruntime.NewRingLog(filepath.Join(pctx.Paths.LogsDir(), "hub.log"), 256*1024, nil)
+	}
 	return &Manager{
 		pctx:     pctx,
 		store:    store,
 		stateDir: stateDir,
+		rlog:     rlog,
 	}
+}
+
+func (m *Manager) logf(format string, args ...any) {
+	msg := fmt.Sprintf("[hub] "+format, args...)
+	log.Print(msg)
+	if m.rlog != nil {
+		m.rlog.Append(msg)
+	}
+}
+
+func (m *Manager) Logs(tail int) []string {
+	if m.rlog == nil {
+		return nil
+	}
+	return m.rlog.Tail(tail)
 }
 
 func (m *Manager) Start(ctx context.Context) error {
@@ -716,14 +739,18 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 				ASC:         hubCfg.WG.ASC,
 				Peers:       peers,
 			}); err != nil {
-				log.Printf("[hub] EnsureWireGuardUp(%s): %v", hubCfg.WG.NDMSIface, err)
+				m.logf("EnsureWireGuardUp(%s) error: %v", hubCfg.WG.NDMSIface, err)
+			} else {
+				m.logf("Хаб %s (%s :%d, asc=%v, peers=%d) применён", hubCfg.Name, hubCfg.WG.NDMSIface, hubCfg.WG.ListenPort, hubCfg.WG.ASC.IsSet(), len(peers))
 			}
 			hubCfg.WG.KernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, hubCfg.WG.NDMSIface)
 
 			desiredRoutes := collectHubRoutesForTransport(hubCfg, TransportNDMSWG)
 			prevRoutes := hubCfg.AppliedRoutes[hubCfg.WG.NDMSIface]
 			if err := m.pctx.OpkgTun.SyncRoutes(ctx, hubCfg.WG.NDMSIface, desiredRoutes, prevRoutes); err != nil {
-				log.Printf("[hub] SyncRoutes(%s): %v", hubCfg.WG.NDMSIface, err)
+				m.logf("SyncRoutes(%s) error: %v", hubCfg.WG.NDMSIface, err)
+			} else if len(desiredRoutes) > 0 {
+				m.logf("Маршруты Хаба (%s): %s", hubCfg.WG.NDMSIface, strings.Join(desiredRoutes, ", "))
 			}
 			hubCfg.AppliedRoutes[hubCfg.WG.NDMSIface] = desiredRoutes
 		}
@@ -735,7 +762,7 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 
 	if m.pctx.Firewall != nil {
 		if err := m.pctx.Firewall.SetHubRules(ModuleID, fwRules); err != nil {
-			log.Printf("[hub] SetHubRules: %v", err)
+			m.logf("SetHubRules error: %v", err)
 		}
 	}
 	return nil
@@ -806,11 +833,13 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 				},
 			},
 		}); err != nil {
-			log.Printf("[hub] EnsureWireGuardUp spoke (%s): %v", sp.NDMSIface, err)
+			m.logf("EnsureWireGuardUp spoke (%s) error: %v", sp.NDMSIface, err)
+		} else {
+			m.logf("Узел %s (%s -> %s:%d, ip=%s, asc=%v) применён", sp.HubName, sp.NDMSIface, endpointHost, sp.Port, nodeIP, sp.ASC.IsSet())
 		}
 		sp.KernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, sp.NDMSIface)
 		if err := m.pctx.OpkgTun.SyncRoutes(ctx, sp.NDMSIface, desiredRoutes, sp.AppliedRoutes); err != nil {
-			log.Printf("[hub] SyncRoutes spoke (%s): %v", sp.NDMSIface, err)
+			m.logf("SyncRoutes spoke (%s) error: %v", sp.NDMSIface, err)
 		}
 		sp.AppliedRoutes = desiredRoutes
 		_ = m.store.Save(cfg)
@@ -841,22 +870,32 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 	var netmapReal, netmapVirt string
 	if sp.VirtualSubnet != "" {
 		netmapVirt = sp.VirtualSubnet
-		if len(sp.LocalSubnets) > 0 {
-			netmapReal = sp.LocalSubnets[0]
-		} else if m.pctx.OpkgTun != nil {
+		// Для 1:1 NETMAP берём именно конфликтующий с Хабом LAN-сегмент (обычно Bridge0 192.168.1.0/24).
+		if m.pctx.OpkgTun != nil {
 			if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
 				for _, s := range subs {
-					if s.Name == "Bridge0" {
+					if isLANInterface(s.Name) && overlapsAny(s.CIDR, sp.HubSubnets) {
 						netmapReal = s.CIDR
 						break
 					}
 				}
+				if netmapReal == "" {
+					for _, s := range subs {
+						if s.Name == "Bridge0" {
+							netmapReal = s.CIDR
+							break
+						}
+					}
+				}
 			}
 		}
+		if netmapReal == "" && len(sp.LocalSubnets) > 0 {
+			netmapReal = sp.LocalSubnets[0]
+		}
 	}
-	fwdLocal := sp.LocalSubnets
-	if len(fwdLocal) == 0 && netmapReal != "" {
-		fwdLocal = []string{netmapReal}
+	fwdLocal := append([]string(nil), sp.LocalSubnets...)
+	if netmapReal != "" && !toSet(fwdLocal)[netmapReal] {
+		fwdLocal = append(fwdLocal, netmapReal)
 	}
 
 	fwRule := netctrl.HubFirewallRule{
@@ -874,7 +913,7 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 	}
 	if m.pctx.Firewall != nil {
 		if err := m.pctx.Firewall.SetHubRules(ModuleID, []netctrl.HubFirewallRule{fwRule}); err != nil {
-			log.Printf("[hub] SetHubRules spoke: %v", err)
+			m.logf("SetHubRules spoke error: %v", err)
 		}
 	}
 
@@ -947,11 +986,13 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 	if err != nil {
 		m.lastSpokeErr = err.Error()
 		m.mu.Unlock()
+		m.logf("check-in -> %s:%d error: %v", sp.HubTunIP, sp.CtrlPort, err)
 		return err
 	}
 	m.lastSpokeCheckin = time.Now()
 	m.lastSpokeErr = ""
 	m.mu.Unlock()
+	m.logf("check-in -> %s:%d OK (profile=%s, hubSubnets=%v)", sp.HubTunIP, sp.CtrlPort, resp.Profile, resp.HubSubnets)
 
 	changed := false
 	if resp.Profile != "" && resp.Profile != sp.Profile {
@@ -1037,6 +1078,7 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 	}
 
 	_ = m.store.Save(cfg)
+	m.logf("входящий check-in от узла %s (%s): model=%s reported=%v virt=%s", n.Name, n.TunnelIP, req.Model, safeReported, n.VirtualSubnet)
 	if routesChanged {
 		if err := m.applyHubRuntime(ctx); err != nil {
 			log.Printf("[hub] applyHubRuntime after checkin(%s): %v", n.ID, err)
@@ -1425,10 +1467,18 @@ func buildHubFirewallRule(h *HubConfig, id, kernelIface string, udpPort int, ext
 }
 
 func effectiveNodeSubnets(n HubNode) []string {
-	if n.VirtualSubnet != "" {
-		return []string{n.VirtualSubnet}
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range n.ApprovedSubnets {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
 	}
-	return n.ApprovedSubnets
+	if n.VirtualSubnet != "" && !seen[n.VirtualSubnet] {
+		out = append(out, n.VirtualSubnet)
+	}
+	return out
 }
 
 func allocateNextNodeIP(hubSubnet string, nodes []HubNode) (string, error) {

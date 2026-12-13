@@ -146,7 +146,8 @@ func (m *OpkgTunManager) ResolveKernelName(ctx context.Context, ndmsName string)
 	return strings.ToLower(ndmsName)
 }
 
-// EnsureWireGuardUp создаёт (если отсутствует) и настраивает нативный интерфейс WireguardN в NDMS.
+// EnsureWireGuardUp создаёт (если отсутствует) и настраивает нативный интерфейс WireguardN в NDMS
+// через CLI-команды `parse`, совместимые со всеми версиями KeeneticOS 5.x.
 func (m *OpkgTunManager) EnsureWireGuardUp(ctx context.Context, spec WireGuardSpec) error {
 	if strings.TrimSpace(spec.Name) == "" {
 		return fmt.Errorf("не указано имя интерфейса Wireguard")
@@ -154,46 +155,41 @@ func (m *OpkgTunManager) EnsureWireGuardUp(ctx context.Context, spec WireGuardSp
 	if err := m.EnsureCreated(ctx, spec.Name); err != nil {
 		return err
 	}
-	desc := truncateUTF8(spec.Description, 256)
+	desc := truncateUTF8(strings.ReplaceAll(spec.Description, "\"", "'"), 256)
 	mtu := spec.MTU
 	if mtu <= 0 {
 		mtu = 1360
 	}
-	wgCfg := map[string]any{}
-	if strings.TrimSpace(spec.PrivateKey) != "" {
-		wgCfg["private-key"] = strings.TrimSpace(spec.PrivateKey)
+
+	cmds := []string{
+		fmt.Sprintf("interface %s description \"%s\"", spec.Name, desc),
+		fmt.Sprintf("interface %s security-level private", spec.Name),
+		fmt.Sprintf("interface %s ip address %s %s", spec.Name, spec.IP, spec.Mask),
+		fmt.Sprintf("interface %s ip mtu %d", spec.Name, mtu),
+		fmt.Sprintf("interface %s ip tcp adjust-mss pmtu", spec.Name),
+	}
+	if pk := strings.TrimSpace(spec.PrivateKey); pk != "" {
+		cmds = append(cmds, fmt.Sprintf("interface %s wireguard private-key %s", spec.Name, pk))
 	}
 	if spec.ListenPort > 0 {
-		wgCfg["listen-port"] = spec.ListenPort
+		cmds = append(cmds, fmt.Sprintf("interface %s wireguard listen-port %d", spec.Name, spec.ListenPort))
 	}
-	ifaceCfg := map[string]any{
-		"description":    desc,
-		"security-level": map[string]any{"private": true},
-		"ip": map[string]any{
-			"address": map[string]any{"address": spec.IP, "mask": spec.Mask},
-			"mtu":     mtu,
-			"tcp":     map[string]any{"adjust-mss": map[string]any{"pmtu": true}},
-		},
-		"up": true,
-	}
-	if len(wgCfg) > 0 {
-		ifaceCfg["wireguard"] = wgCfg
-	}
-	if err := m.rci.Post(ctx, map[string]any{
-		"interface": map[string]any{spec.Name: ifaceCfg},
-	}, nil); err != nil {
-		return fmt.Errorf("configure %s: %w", spec.Name, err)
-	}
-
 	if spec.ASC.IsSet() {
-		ascCmd := fmt.Sprintf("interface %s wireguard asc %d %d %d %d %d %d %d %d %d",
+		cmds = append(cmds, fmt.Sprintf("interface %s wireguard asc %d %d %d %d %d %d %d %d %d",
 			spec.Name,
 			spec.ASC.Jc, spec.ASC.Jmin, spec.ASC.Jmax,
 			spec.ASC.S1, spec.ASC.S2,
 			spec.ASC.H1, spec.ASC.H2, spec.ASC.H3, spec.ASC.H4,
-		)
-		if err := m.rci.Post(ctx, map[string]any{"parse": ascCmd}, nil); err != nil {
-			return fmt.Errorf("configure asc %s: %w", spec.Name, err)
+		))
+	} else {
+		// Сбрасываем старый ASC, если он был включён ранее.
+		_ = m.rci.Post(ctx, map[string]any{"parse": fmt.Sprintf("interface %s no wireguard asc", spec.Name)}, nil)
+	}
+	cmds = append(cmds, fmt.Sprintf("interface %s up", spec.Name))
+
+	for _, cmd := range cmds {
+		if err := m.rci.Post(ctx, map[string]any{"parse": cmd}, nil); err != nil {
+			return fmt.Errorf("configure %s (%s): %w", spec.Name, cmd, err)
 		}
 	}
 
@@ -231,46 +227,31 @@ func (m *OpkgTunManager) SyncWireGuardPeers(ctx context.Context, ifaceName strin
 		if pk == "" {
 			continue
 		}
-		// Пересоздаём allow-ips чисто через переинициализацию пира при изменении списка подсетей.
-		peerObj := map[string]any{
-			"key": pk,
-		}
-		if d := truncateUTF8(strings.TrimSpace(p.Description), 128); d != "" {
-			peerObj["comment"] = d
+		var cmds []string
+		cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s", ifaceName, pk))
+		if d := truncateUTF8(strings.ReplaceAll(strings.TrimSpace(p.Description), "\"", "'"), 128); d != "" {
+			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s comment \"%s\"", ifaceName, pk, d))
 		}
 		if ep := strings.TrimSpace(p.Endpoint); ep != "" {
-			peerObj["endpoint"] = map[string]any{"address": ep}
+			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s endpoint %s", ifaceName, pk, ep))
 		}
 		if p.Keepalive > 0 {
-			peerObj["keepalive-interval"] = map[string]any{"interval": p.Keepalive}
+			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s keepalive-interval %d", ifaceName, pk, p.Keepalive))
 		}
 		if psk := strings.TrimSpace(p.PresharedKey); psk != "" {
-			peerObj["preshared-key"] = psk
+			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s preshared-key %s", ifaceName, pk, psk))
 		}
-		var allowIPs []map[string]any
 		for _, rawCIDR := range p.AllowedIPs {
 			_, netIP, maskStr, err := NormalizeNetworkCIDR(rawCIDR)
 			if err != nil {
 				continue
 			}
-			allowIPs = append(allowIPs, map[string]any{
-				"address": netIP,
-				"mask":    maskStr,
-			})
+			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s allow-ips %s %s", ifaceName, pk, netIP, maskStr))
 		}
-		if len(allowIPs) > 0 {
-			peerObj["allow-ips"] = allowIPs
-		}
-		if err := m.rci.Post(ctx, map[string]any{
-			"interface": map[string]any{
-				ifaceName: map[string]any{
-					"wireguard": map[string]any{
-						"peer": []map[string]any{peerObj},
-					},
-				},
-			},
-		}, nil); err != nil {
-			return fmt.Errorf("sync wg peer %s on %s: %w", pk, ifaceName, err)
+		for _, cmd := range cmds {
+			if err := m.rci.Post(ctx, map[string]any{"parse": cmd}, nil); err != nil {
+				return fmt.Errorf("sync wg peer %s (%s): %w", pk, cmd, err)
+			}
 		}
 	}
 	return nil

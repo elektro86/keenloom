@@ -614,6 +614,7 @@ export const api = {
 	restartService: () =>
 		request<{ restarting: boolean; message: string }>('/api/system/restart', { method: 'POST' }),
 	hubStatus: () => request<HubStatusView>('/api/modules/hub/status'),
+	hubLogs: (tail = 200) => request<{ lines: string[] | null }>(`/api/modules/hub/logs?tail=${tail}`),
 	hubSuggest: () => request<HubSuggestView>('/api/modules/hub/suggest'),
 	hubCreate: (payload: Record<string, unknown>) =>
 		request<HubStatusView>('/api/modules/hub/hub', {

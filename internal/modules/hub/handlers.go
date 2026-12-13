@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 )
 
 type apiHandlers struct {
@@ -17,6 +18,16 @@ func newAPIHandlers(mgr *Manager) *apiHandlers {
 
 func (h *apiHandlers) Status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.mgr.GetStatus(r.Context()))
+}
+
+func (h *apiHandlers) Logs(w http.ResponseWriter, r *http.Request) {
+	tail := 200
+	if q := r.URL.Query().Get("tail"); q != "" {
+		if n, err := strconv.Atoi(q); err == nil && n > 0 && n <= 2000 {
+			tail = n
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lines": h.mgr.Logs(tail)})
 }
 
 func (h *apiHandlers) Suggest(w http.ResponseWriter, r *http.Request) {
