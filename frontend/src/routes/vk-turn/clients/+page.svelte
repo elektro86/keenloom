@@ -791,7 +791,7 @@
 					<div class="kl-section-head">
 						<span class="kl-section-title flex items-center gap-1.5">
 							Keenetic
-							<InfoTip text="Показывать туннель в «Приоритетах подключений» роутера и автоматически добавлять в выбранные политики." />
+							<InfoTip text="Показывает туннель в «Приоритетах подключений» Keenetic и добавляет его в отмеченные ниже политики. Если выключить — туннель будет скрыт из меню роутера." />
 						</span>
 						<input type="checkbox" switch bind:checked={cliExposeInNdms} aria-label="Показывать в Keenetic" />
 					</div>
@@ -1146,7 +1146,7 @@
 				<div class="kl-section-head">
 					<span class="kl-section-title flex items-center gap-1.5">
 						Интеграция с Keenetic
-						<InfoTip text="Если включено, туннель отображается в «Приоритетах подключений» Keenetic и его можно назначить политикам маршрутизации." />
+						<InfoTip text="Показывает туннель в «Приоритетах подключений» Keenetic и добавляет его в отмеченные ниже политики. Если выключить — туннель будет скрыт из меню роутера." />
 					</span>
 					<input type="checkbox" switch bind:checked={editExposeInNdms} aria-label="Показывать в Keenetic" />
 				</div>

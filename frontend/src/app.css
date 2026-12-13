@@ -1122,6 +1122,9 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	font-size: 12px;
 	font-weight: 400;
 	line-height: 1.4;
+	text-transform: none;
+	letter-spacing: normal;
+	text-align: left;
 	white-space: normal;
 	pointer-events: none;
 	opacity: 0;
