@@ -38,6 +38,11 @@ type Manager struct {
 	rlog             *klruntime.RingLog
 	lastSpokeCheckin time.Time
 	lastSpokeErr     string
+
+	cachedLANSubnets []ndms.IfaceSubnet
+	cachedLANAt      time.Time
+	cachedHTTPPort   int
+	cachedHTTPPortAt time.Time
 }
 
 func NewManager(pctx components.PlatformContext, store *Store, stateDir string) *Manager {
@@ -1099,11 +1104,11 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 
 	go func() {
 		// Быстрые ретраи при первичном поднятии туннеля (3s -> 5s -> 8s -> 15s),
-		// затем heartbeat раз в 30 секунд.
+		// затем спокойный heartbeat раз в 60 секунд (при штатном отключении статус сбрасывается мгновенно через goodbye).
 		backoff := []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 15 * time.Second}
 		attempt := 0
 		for {
-			wait := 30 * time.Second
+			wait := 60 * time.Second
 			if attempt < len(backoff) {
 				wait = backoff[attempt]
 			}
@@ -1113,7 +1118,7 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 			case <-time.After(wait):
 			}
 			if err := m.TriggerSpokeCheckin(loopCtx); err == nil {
-				attempt = len(backoff) // связь установлена -> переходим на 30s heartbeat
+				attempt = len(backoff) // связь установлена -> переходим на 60s heartbeat
 			} else if attempt < len(backoff)-1 {
 				attempt++
 			}
@@ -1141,35 +1146,30 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 	if m.pctx.Settings != nil {
 		req.KeenloomPort = m.pctx.Settings.Get().ListenPort
 	}
-	if m.pctx.OpkgTun != nil {
-		if hp, ok := m.pctx.OpkgTun.GetHTTPPort(ctx); ok {
-			req.NDMSHTTPPort = hp
+	if hp := m.cachedNDMSHTTPPort(ctx); hp > 0 {
+		req.NDMSHTTPPort = hp
+	}
+	if subs := m.cachedLAN(ctx); len(subs) > 0 {
+		names := map[string]string{}
+		for _, s := range subs {
+			names[s.CIDR] = s.Name
+			if sp.VirtualSubnet != "" && req.VirtualSourceBridge == "" && overlapsAny(s.CIDR, sp.HubSubnets) {
+				req.VirtualSourceBridge = s.Name
+			}
 		}
-		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
-			names := map[string]string{}
+		if sp.VirtualSubnet != "" && req.VirtualSourceBridge == "" {
 			for _, s := range subs {
-				if isLANInterface(s.Name) {
-					names[s.CIDR] = s.Name
-					if sp.VirtualSubnet != "" && req.VirtualSourceBridge == "" && overlapsAny(s.CIDR, sp.HubSubnets) {
-						req.VirtualSourceBridge = s.Name
-					}
+				if s.Name == "Bridge0" {
+					req.VirtualSourceBridge = s.Name
+					break
 				}
 			}
-			if sp.VirtualSubnet != "" && req.VirtualSourceBridge == "" {
-				for _, s := range subs {
-					if s.Name == "Bridge0" {
-						req.VirtualSourceBridge = s.Name
-						break
-					}
-				}
-			}
-			if len(names) > 0 {
-				req.SubnetNames = names
-			}
+		}
+		if len(names) > 0 {
+			req.SubnetNames = names
 		}
 	}
-	if m.pctx.NDMS != nil {
-		info := m.pctx.NDMS.DetectRouter(ctx)
+	if info := m.cachedRouterInfo(ctx); info.Model != "" || info.Release != "" {
 		req.Model = info.Model
 		req.OSVersion = info.Release
 	}
@@ -1355,8 +1355,7 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 	}
 
 	var hubModel, hubOS string
-	if m.pctx.NDMS != nil {
-		info := m.pctx.NDMS.DetectRouter(ctx)
+	if info := m.cachedRouterInfo(ctx); info.Model != "" || info.Release != "" {
 		hubModel = info.Model
 		hubOS = info.Release
 	}
@@ -1364,11 +1363,7 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 	if m.pctx.Settings != nil {
 		hubKLPort = m.pctx.Settings.Get().ListenPort
 	}
-	if m.pctx.OpkgTun != nil {
-		if hp, ok := m.pctx.OpkgTun.GetHTTPPort(ctx); ok {
-			hubNDMSPort = hp
-		}
-	}
+	hubNDMSPort = m.cachedNDMSHTTPPort(ctx)
 	hubVirt := ""
 	if m.resolvePrimaryHubLAN(ctx, cfg.Hub) != "" {
 		hubVirt = DeriveHubVirtualSubnet(cfg.Hub.HubSubnet)
@@ -1486,16 +1481,12 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		Role:         cfg.Role,
 		HasWireGuard: true,
 	}
-	if m.pctx.OpkgTun != nil {
+	// Проверяем наличие компонента WireGuard только до первичной настройки,
+	// а список LAN-подсетей берём из 5-минутного кэша (без лишних /show/interface в ndm).
+	if cfg.Role == RoleNone && m.pctx.OpkgTun != nil {
 		view.HasWireGuard = m.pctx.OpkgTun.HasWireGuardComponent(ctx)
-		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
-			for _, s := range subs {
-				if isLANInterface(s.Name) {
-					view.LocalSubnets = append(view.LocalSubnets, s)
-				}
-			}
-		}
 	}
+	view.LocalSubnets = m.cachedLAN(ctx)
 
 	if cfg.Role == RoleHub && cfg.Hub != nil {
 		h := cfg.Hub
@@ -1571,7 +1562,7 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 
 		online := false
 		if enabled {
-			online = !lastCheckin.IsZero() && time.Since(lastCheckin) < 90*time.Second
+			online = !lastCheckin.IsZero() && time.Since(lastCheckin) < 150*time.Second
 			if !online && sp.Transport == TransportNDMSWG && sp.NDMSIface != "" && m.pctx.OpkgTun != nil {
 				if stats, err := m.pctx.OpkgTun.GetWireGuardStatus(ctx, sp.NDMSIface); err == nil && len(stats) > 0 {
 					online = stats[0].Online
@@ -1706,7 +1697,7 @@ func (m *Manager) Summary() components.RuntimeSummary {
 	case RoleSpoke:
 		enabled := cfg.Spoke != nil && cfg.Spoke.IsEnabled()
 		m.mu.Lock()
-		ok := enabled && !m.lastSpokeCheckin.IsZero() && time.Since(m.lastSpokeCheckin) < 90*time.Second
+		ok := enabled && !m.lastSpokeCheckin.IsZero() && time.Since(m.lastSpokeCheckin) < 150*time.Second
 		hasErr := enabled && m.lastSpokeErr != ""
 		m.mu.Unlock()
 		health := "idle"
@@ -1992,22 +1983,80 @@ func randIntRange(minVal, maxVal int) int {
 	return minVal + int(n.Int64())
 }
 
-func (m *Manager) collectLANSubnetNames(ctx context.Context) map[string]string {
+const ndmsCacheTTL = 5 * time.Minute
+
+func (m *Manager) cachedRouterInfo(ctx context.Context) ndms.RouterInfo {
+	if m.pctx.NDMS == nil {
+		return ndms.RouterInfo{}
+	}
+	if cached, ok := m.pctx.NDMS.CachedInfo(); ok {
+		return cached
+	}
+	return m.pctx.NDMS.DetectRouter(ctx)
+}
+
+func (m *Manager) cachedLAN(ctx context.Context) []ndms.IfaceSubnet {
+	m.mu.Lock()
+	if !m.cachedLANAt.IsZero() && time.Since(m.cachedLANAt) < ndmsCacheTTL {
+		out := append([]ndms.IfaceSubnet(nil), m.cachedLANSubnets...)
+		m.mu.Unlock()
+		return out
+	}
+	m.mu.Unlock()
+
 	if m.pctx.OpkgTun == nil {
 		return nil
 	}
 	subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx)
-	if err != nil || len(subs) == 0 {
+	if err != nil {
+		m.mu.Lock()
+		out := append([]ndms.IfaceSubnet(nil), m.cachedLANSubnets...)
+		m.mu.Unlock()
+		return out
+	}
+	var lan []ndms.IfaceSubnet
+	for _, s := range subs {
+		if isLANInterface(s.Name) {
+			lan = append(lan, s)
+		}
+	}
+	m.mu.Lock()
+	m.cachedLANSubnets = lan
+	m.cachedLANAt = time.Now()
+	m.mu.Unlock()
+	return append([]ndms.IfaceSubnet(nil), lan...)
+}
+
+func (m *Manager) cachedNDMSHTTPPort(ctx context.Context) int {
+	m.mu.Lock()
+	if !m.cachedHTTPPortAt.IsZero() && time.Since(m.cachedHTTPPortAt) < ndmsCacheTTL {
+		p := m.cachedHTTPPort
+		m.mu.Unlock()
+		return p
+	}
+	m.mu.Unlock()
+
+	if m.pctx.OpkgTun == nil {
+		return 0
+	}
+	if hp, ok := m.pctx.OpkgTun.GetHTTPPort(ctx); ok && hp > 0 {
+		m.mu.Lock()
+		m.cachedHTTPPort = hp
+		m.cachedHTTPPortAt = time.Now()
+		m.mu.Unlock()
+		return hp
+	}
+	return 0
+}
+
+func (m *Manager) collectLANSubnetNames(ctx context.Context) map[string]string {
+	subs := m.cachedLAN(ctx)
+	if len(subs) == 0 {
 		return nil
 	}
 	out := make(map[string]string, len(subs))
 	for _, s := range subs {
-		if isLANInterface(s.Name) {
-			out[s.CIDR] = s.Name
-		}
-	}
-	if len(out) == 0 {
-		return nil
+		out[s.CIDR] = s.Name
 	}
 	return out
 }
@@ -2016,14 +2065,10 @@ func (m *Manager) resolvePrimaryHubLAN(ctx context.Context, h *HubConfig) string
 	if h == nil || len(h.LocalSubnets) == 0 {
 		return ""
 	}
-	if m.pctx.OpkgTun != nil {
-		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
-			locSet := toSet(h.LocalSubnets)
-			for _, s := range subs {
-				if s.Name == "Bridge0" && locSet[s.CIDR] {
-					return s.CIDR
-				}
-			}
+	locSet := toSet(h.LocalSubnets)
+	for _, s := range m.cachedLAN(ctx) {
+		if s.Name == "Bridge0" && locSet[s.CIDR] {
+			return s.CIDR
 		}
 	}
 	return h.LocalSubnets[0]
@@ -2036,7 +2081,7 @@ func isNodeMetaOnline(n HubNode) bool {
 	if !n.Meta.DisconnectedAt.IsZero() && n.Meta.LastCheckin.IsZero() {
 		return false
 	}
-	return !n.Meta.LastCheckin.IsZero() && time.Since(n.Meta.LastCheckin) < 90*time.Second
+	return !n.Meta.LastCheckin.IsZero() && time.Since(n.Meta.LastCheckin) < 150*time.Second
 }
 
 func equalStringMap(a, b map[string]string) bool {
