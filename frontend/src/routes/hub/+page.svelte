@@ -745,12 +745,12 @@
 					{/each}
 				</div>
 
-				<div class="kl-srv-inline-meta mono">
+				<div class="kl-srv-inline-meta">
 					<span title="UDP-порт WireGuard">:{hub.wgListenPort}</span>
+					<span class="kl-meta-sep" aria-hidden="true">·</span>
 					<span>{hub.wgIface || 'WireGuard'} ({hub.hubSubnet})</span>
-					<span style="font-family: inherit;">
-						{hub.allowSpokeToSpoke ? 'Spoke-to-Spoke вкл.' : 'Spoke-to-Spoke выкл.'}
-					</span>
+					<span class="kl-meta-sep" aria-hidden="true">·</span>
+					<span>{hub.allowSpokeToSpoke ? 'Spoke-to-Spoke вкл.' : 'Spoke-to-Spoke выкл.'}</span>
 				</div>
 
 				<div class="kl-srv-actions">
@@ -833,15 +833,15 @@
 									<div class="kl-hub-node-top">
 										<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
 										<strong class="text-[14px] leading-none truncate">{node.name}</strong>
-										<code class="mono leading-none" style="color: var(--text-muted);">{node.tunnelIp}</code>
+										<span class="kl-num-inline">{node.tunnelIp}</span>
 										<span class="kl-badge">{profileLabels[node.profile] ?? node.profile}</span>
 										{#if node.meta?.model}
-											<span class="text-[13px] leading-none" style="color: var(--text-muted);" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
+											<span class="kl-num-inline" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
 												{node.meta.model}
 											</span>
 										{/if}
 										{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-											<span class="mono text-[13px] leading-none" style="color: var(--text-muted);">
+											<span class="kl-num-inline">
 												↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}
 											</span>
 										{/if}
@@ -985,7 +985,7 @@
 					{/if}
 				</div>
 
-				<div class="kl-srv-inline-meta mono">
+				<div class="kl-srv-inline-meta">
 					<span>
 						{#if sp.viaExitIface && sp.endpointOverride}
 							{sp.endpointOverride}:{sp.port}
@@ -993,10 +993,10 @@
 							{sp.hubHost}:{sp.port}
 						{/if}
 					</span>
+					<span class="kl-meta-sep" aria-hidden="true">·</span>
 					<span>{sp.ndmsIface || 'WireGuard'} ({sp.nodeTunIp})</span>
-					<span style="font-family: inherit;">
-						Удалённое админ.: {sp.allowRemoteAdmin ? 'вкл' : 'выкл'}
-					</span>
+					<span class="kl-meta-sep" aria-hidden="true">·</span>
+					<span>Удалённое админ.: {sp.allowRemoteAdmin ? 'вкл' : 'выкл'}</span>
 				</div>
 
 				<div class="kl-srv-actions">
@@ -1107,10 +1107,10 @@
 							<div class="kl-hub-node-top">
 								<span class="kl-status-dot" class:up={sp.enabled && sp.online}></span>
 								<strong class="text-[14px] leading-none truncate">{sp.hubName}</strong>
-								<code class="mono leading-none" style="color: var(--text-muted);">{sp.hubTunIp}</code>
+								<span class="kl-num-inline">{sp.hubTunIp}</span>
 								<span class="kl-badge kl-badge-accent">Хаб</span>
 								{#if sp.hubModel}
-									<span class="text-[13px] leading-none" style="color: var(--text-muted);" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
+									<span class="kl-num-inline" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
 										{sp.hubModel}
 									</span>
 								{/if}
@@ -1169,10 +1169,10 @@
 								<div class="kl-hub-node-top">
 									<span class="kl-status-dot" class:up={sp.enabled && sp.online && rp.online}></span>
 									<strong class="text-[14px] leading-none truncate">{rp.name}</strong>
-									<code class="mono leading-none" style="color: var(--text-muted);">{rp.tunnelIp}</code>
+									<span class="kl-num-inline">{rp.tunnelIp}</span>
 									<span class="kl-badge">Узел</span>
 									{#if rp.model}
-										<span class="text-[13px] leading-none" style="color: var(--text-muted);" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
+										<span class="kl-num-inline" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
 											{rp.model}
 										</span>
 									{/if}
@@ -1795,27 +1795,9 @@
 		</div>
 		<button type="button" class="kl-icon-btn" aria-label="Закрыть" onclick={() => closeDialog(editSpokeDlg)}>✕</button>
 	</div>
-	<div class="kl-dialog-tabs" role="tablist">
-		<button
-			type="button"
-			role="tab"
-			aria-selected={editSpokeTab === 'main'}
-			class="kl-dialog-tab"
-			class:is-active={editSpokeTab === 'main'}
-			onclick={() => (editSpokeTab = 'main')}
-		>
-			Подсети и доступ
-		</button>
-		<button
-			type="button"
-			role="tab"
-			aria-selected={editSpokeTab === 'conn'}
-			class="kl-dialog-tab"
-			class:is-active={editSpokeTab === 'conn'}
-			onclick={() => (editSpokeTab = 'conn')}
-		>
-			Подключение
-		</button>
+	<div class="kl-tablist px-5 !mb-0" role="tablist" aria-label="Разделы настроек подключения">
+		<button type="button" role="tab" class="kl-tab" aria-selected={editSpokeTab === 'main'} onclick={() => (editSpokeTab = 'main')}>Подсети и доступ</button>
+		<button type="button" role="tab" class="kl-tab" aria-selected={editSpokeTab === 'conn'} onclick={() => (editSpokeTab = 'conn')}>Подключение</button>
 	</div>
 	<form class="kl-dialog-form" onsubmit={handleUpdateSpoke}>
 		<div class="kl-dialog-body">
