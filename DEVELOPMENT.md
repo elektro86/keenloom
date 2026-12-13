@@ -21,11 +21,11 @@
 - `internal/extension/` — встроенное Chrome MV3 расширение с генерацией `.zip` под `origin` роутера.
 - `internal/cores/` — менеджер ядер (Ed25519 + SHA-256 + атомарная распаковка `.tar.gz` с откатом).
 - `internal/engines/{mrtt,qwdtt}/` — адаптеры движков `MRTT 1.5` и `qWDTT / WDTT` (`rawtun`, `wgtun`, серверные режимы `RAW` / `WireGuard` / `Dual`, `Direct (-notls)`).
-- `internal/instances/` — оркестратор клиентских и серверных инстансов.
+- `internal/instances/` — оркестратор клиентских и серверных инстансов, on-demand опрос статуса пользователей серверов (`presence.go`).
 - `internal/exitreg/` — реестр активных выходов (точка будущей интеграции `sing-box`).
 - `internal/sysmon/` — on-demand мониторинг CPU и RAM (`VmRSS`) всего дерева процессов keenloom (демон, туннели, модули) через `/proc` без фонового опроса и внешних форков.
 - `internal/updater/` — проверка `Packages.gz`, проверка SHA-256 и detached `opkg install`.
-- `internal/api/` — REST API, управление компонентами (`handlers_components.go`), мониторинг ресурсов (`/api/system/resources`), диагностика и санитизированный экспорт логов (`diagnostics.go`), SSE (`/api/events`) и отдача встроенного `.gz` SPA.
+- `internal/api/` — REST API, управление компонентами (`handlers_components.go`), мониторинг ресурсов (`/api/system/resources`), автоопределение DNS роутера (`/api/system/dns-info`), диагностика и санитизированный экспорт логов (`diagnostics.go`), SSE (`/api/events`) и отдача встроенного `.gz` SPA.
 - `frontend/` — Svelte 5 + TypeScript + Tailwind CSS v4 (`@sveltejs/adapter-static`).
 
 ## Стратегия тестирования
