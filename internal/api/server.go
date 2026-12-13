@@ -41,6 +41,7 @@ func NewServer(cfg ServerConfig) *Server {
 		sse = NewSSEHub()
 	}
 	authH := NewAuthHandlers(cfg.Authenticator, sessions, cfg.RouterLimiterFile, cfg.DevNoAuth)
+	authH.SetNDMS(cfg.NDMS)
 	sysH := NewSystemHandlers(cfg.Settings, sse, cfg.NDMS, cfg.OpkgTun, cfg.Exits, cfg.Updater, cfg.HooksInstalled, cfg.MemInfoFn)
 	sysH.SetDiagnostics(cfg.Components, cfg.LogsDir, cfg.EntwareArch)
 	compH := NewComponentHandlers(cfg.Components)

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/auth"
+	"github.com/nikpsov/keenloom/internal/ndms"
 )
 
 const loginFailureDelay = 300 * time.Millisecond
@@ -19,8 +21,13 @@ type AuthHandlers struct {
 	sessions      *auth.SessionStore
 	ipThrottle    *auth.LoginThrottle
 	routerLimit   *auth.RouterLimiter
+	ndms          *ndms.Client
 	devNoAuth     bool
 	failureDelay  time.Duration
+}
+
+func (h *AuthHandlers) SetNDMS(client *ndms.Client) {
+	h.ndms = client
 }
 
 func NewAuthHandlers(
@@ -39,28 +46,54 @@ func NewAuthHandlers(
 	}
 }
 
+func (h *AuthHandlers) routerPublicMeta(r *http.Request) (routerModel, routerShort, hostname string) {
+	hostname, _ = os.Hostname()
+	hostname = strings.TrimSpace(hostname)
+	if h.ndms != nil {
+		info, ok := h.ndms.CachedInfo()
+		if !ok {
+			info = h.ndms.DetectRouter(r.Context())
+		}
+		routerShort = strings.TrimSpace(info.Model)
+		routerModel = strings.TrimSpace(info.DisplayModel)
+		if routerModel == "" {
+			routerModel = routerShort
+		}
+	}
+	return routerModel, routerShort, hostname
+}
+
 func (h *AuthHandlers) Status(w http.ResponseWriter, r *http.Request) {
+	routerModel, routerShort, hostname := h.routerPublicMeta(r)
+	resp := map[string]any{
+		"authenticated": false,
+	}
+	if routerModel != "" {
+		resp["routerModel"] = routerModel
+	}
+	if routerShort != "" {
+		resp["routerShort"] = routerShort
+	}
+	if hostname != "" {
+		resp["hostname"] = hostname
+	}
 	if h.devNoAuth {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"authenticated": true,
-			"login":         "dev",
-			"devMode":       true,
-		})
+		resp["authenticated"] = true
+		resp["login"] = "dev"
+		resp["devMode"] = true
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	if ck, err := r.Cookie(auth.SessionCookieName); err == nil {
 		if sess, ok := h.sessions.Get(ck.Value); ok {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"authenticated": true,
-				"login":         sess.Login,
-				"expiresIn":     int(time.Until(sess.ExpiresAt).Seconds()),
-			})
+			resp["authenticated"] = true
+			resp["login"] = sess.Login
+			resp["expiresIn"] = int(time.Until(sess.ExpiresAt).Seconds())
+			writeJSON(w, http.StatusOK, resp)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"authenticated": false,
-	})
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (h *AuthHandlers) Login(w http.ResponseWriter, r *http.Request) {

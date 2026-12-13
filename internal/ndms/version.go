@@ -13,6 +13,7 @@ type RouterInfo struct {
 	Major            int      `json:"major"`
 	Minor            int      `json:"minor"`
 	Model            string   `json:"model"`
+	DisplayModel     string   `json:"displayModel,omitempty"`
 	NormalizedModel  string   `json:"normalizedModel"`
 	Arch             string   `json:"arch"`
 	Components       []string `json:"components,omitempty"`
@@ -82,7 +83,10 @@ func ParseNDMCVersion(raw string) RouterInfo {
 		switch k {
 		case "release":
 			info.Release = v
-		case "hw_id", "model":
+		case "hw_id":
+			info.Model = v
+		case "model":
+			info.DisplayModel = v
 			if info.Model == "" {
 				info.Model = v
 			}

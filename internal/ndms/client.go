@@ -100,6 +100,9 @@ func (c *Client) DetectRouter(ctx context.Context) RouterInfo {
 	}
 	if err := c.Get(ctx, "/show/version", &verResp); err == nil && verResp.Release != "" {
 		info.Release = verResp.Release
+		if verResp.Model != "" {
+			info.DisplayModel = verResp.Model
+		}
 		if verResp.HwID != "" {
 			info.Model = verResp.HwID
 		} else if verResp.Model != "" {
