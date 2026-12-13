@@ -3,23 +3,20 @@
 	import {
 		api,
 		APIError,
-		type ExternalHostInfo,
 		type HubDecodedInvite,
-		type HubNodeView,
-		type HubStatusView,
-		type HubSuggestView
+		type HubNodeView
 	} from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { hubStore } from '$lib/hub.svelte';
 	import InfoTip from '$lib/components/InfoTip.svelte';
 
-	let loading = $state(true);
 	let busy = $state(false);
-	let status = $state<HubStatusView | null>(null);
-	let suggest = $state<HubSuggestView | null>(null);
-
-	// Автоопределение внешнего хоста (как в VK TURN)
-	let hostInfo = $state<ExternalHostInfo | null>(null);
 	let detectingHost = $state(false);
+
+	const status = $derived(hubStore.status);
+	const suggest = $derived(hubStore.suggest);
+	const hostInfo = $derived(hubStore.hostInfo);
+	const initialLoading = $derived(!hubStore.loaded);
 
 	// Нативные модалки (<dialog class="kl-dialog">)
 	let createHubDlg = $state<HTMLDialogElement | undefined>(undefined);
@@ -29,7 +26,7 @@
 	let editNodeDlg = $state<HTMLDialogElement | undefined>(undefined);
 	let inviteDlg = $state<HTMLDialogElement | undefined>(undefined);
 
-	// Табы модалок создания и редактирования Хаба (как в сервере VK TURN)
+	// Табы модалок создания и редактирования Хаба
 	let createTab = $state<'main' | 'net'>('main');
 	let editTab = $state<'main' | 'net'>('main');
 
@@ -58,7 +55,7 @@
 	let newNodeProfile = $state<'admin_only' | 'hub_to_spoke' | 'bidirectional'>('bidirectional');
 	let newNodeS2S = $state(false);
 
-	// Модалка приглашения
+	// Модалка ссылки подключения
 	let inviteModalText = $state('');
 	let inviteModalTitle = $state('');
 
@@ -77,32 +74,26 @@
 
 	const profileLabels: Record<string, string> = {
 		admin_only: 'Только администрирование',
-		hub_to_spoke: 'Хаб → Узел (односторонний)',
-		bidirectional: 'Объединение подсетей (Site-to-Site)'
+		hub_to_spoke: 'Хаб → Узел',
+		bidirectional: 'Объединение подсетей'
 	};
 
-	const transportLabels: Record<string, string> = {
-		'ndms-wg': 'WireGuard (KeeneticOS)',
-		qwdtt: 'VK TURN (qWDTT / WDTT)',
-		mrtt: 'VK TURN (MRTT)'
-	};
+	const profileTip =
+		'• Только администрирование — доступ только к веб-панелям роутера, локальные сети изолированы.\n• Хаб → Узел — доступ к подсети узла со стороны Хаба.\n• Объединение подсетей — двусторонняя маршрутизация (Site-to-Site).';
+
+	const routeModeTip =
+		'• Напрямую — подключение к внешнему хосту Хаба.\n• Через туннель — подключение поверх активного клиентского туннеля (например, VK TURN).';
 
 	function openDialog(dlg: HTMLDialogElement | undefined) {
-		if (dlg && !dlg.open) {
-			dlg.showModal();
-		}
+		if (dlg && !dlg.open) dlg.showModal();
 	}
 
 	function closeDialog(dlg: HTMLDialogElement | undefined) {
-		if (dlg && dlg.open) {
-			dlg.close();
-		}
+		if (dlg && dlg.open) dlg.close();
 	}
 
 	function onBackdropClick(e: MouseEvent, dlg: HTMLDialogElement | undefined) {
-		if (e.target === dlg) {
-			closeDialog(dlg);
-		}
+		if (e.target === dlg) closeDialog(dlg);
 	}
 
 	function formatBytes(n?: number): string {
@@ -127,11 +118,55 @@
 		return 'Неизвестная ошибка';
 	}
 
+	function syncFormFromStore() {
+		const st = hubStore.status;
+		const sug = hubStore.suggest;
+		if (!st || !st.role) {
+			if (sug) {
+				hubHost = sug.externalHost || '';
+				hubSubnet = sug.hubSubnet || '10.188.0.1/24';
+				hubWGPort = sug.wgPort || 51820;
+				hubCtrlPort = sug.controlPort || 9443;
+				const br0 = sug.localSubnets?.find((s) => s.name === 'Bridge0');
+				hubSelectedSubnets = br0 ? [br0.cidr] : [];
+			}
+		} else if (st.role === 'hub' && st.hub) {
+			hubName = st.hub.name;
+			hubHost = st.hub.externalHost;
+			hubSubnet = st.hub.hubSubnet;
+			hubWGPort = st.hub.wgListenPort || 51820;
+			hubAutoApprove = st.hub.autoApproveSubnets;
+			hubAllowS2S = st.hub.allowSpokeToSpoke;
+			hubSelectedSubnets = [...(st.hub.localSubnets ?? [])];
+		} else if (st.role === 'spoke' && st.spoke) {
+			editSpokeSubnets = [...(st.spoke.localSubnets ?? [])];
+			editSpokeAdmin = st.spoke.allowRemoteAdmin;
+			editSpokeVirtual = st.spoke.virtualSubnet || '';
+		}
+	}
+
+	async function refreshSilent() {
+		try {
+			await hubStore.refresh();
+			syncFormFromStore();
+		} catch (err) {
+			app.notifyError(errMsg(err));
+		}
+	}
+
+	onMount(() => {
+		syncFormFromStore();
+		void hubStore
+			.ensureLoaded()
+			.then(() => syncFormFromStore())
+			.catch((err) => app.notifyError(errMsg(err)));
+	});
+
 	async function detectExternalHost(silentIfEmpty = false) {
 		detectingHost = true;
 		try {
 			const info = await api.detectExternalHost();
-			hostInfo = info;
+			hubStore.setHostInfo(info);
 			if (info.recommended) {
 				if (!silentIfEmpty || !hubHost.trim()) {
 					hubHost = info.recommended;
@@ -151,62 +186,18 @@
 		}
 	}
 
-	async function loadAll() {
-		loading = true;
-		try {
-			status = await api.hubStatus();
-			if (!status.role) {
-				suggest = await api.hubSuggest();
-				hubHost = suggest.externalHost || '';
-				hubSubnet = suggest.hubSubnet || '10.188.0.1/24';
-				hubWGPort = suggest.wgPort || 51820;
-				hubCtrlPort = suggest.controlPort || 9443;
-				const br0 = suggest.localSubnets?.find((s) => s.name === 'Bridge0');
-				hubSelectedSubnets = br0 ? [br0.cidr] : [];
-			} else if (status.role === 'hub' && status.hub) {
-				hubName = status.hub.name;
-				hubHost = status.hub.externalHost;
-				hubSubnet = status.hub.hubSubnet;
-				hubWGPort = status.hub.wgListenPort || 51820;
-				hubAutoApprove = status.hub.autoApproveSubnets;
-				hubAllowS2S = status.hub.allowSpokeToSpoke;
-				hubSelectedSubnets = [...(status.hub.localSubnets ?? [])];
-			} else if (status.role === 'spoke' && status.spoke) {
-				editSpokeSubnets = [...(status.spoke.localSubnets ?? [])];
-				editSpokeAdmin = status.spoke.allowRemoteAdmin;
-				editSpokeVirtual = status.spoke.virtualSubnet || '';
-			}
-		} catch (err) {
-			app.notifyError(errMsg(err));
-		} finally {
-			loading = false;
-		}
-	}
-
-	onMount(() => {
-		void loadAll();
-	});
-
 	function openCreateHubModal() {
 		createTab = 'main';
-		if (suggest) {
-			hubHost = hubHost || suggest.externalHost || '';
-			hubSubnet = hubSubnet || suggest.hubSubnet || '10.188.0.1/24';
-			hubWGPort = suggest.wgPort || 51820;
-			hubCtrlPort = suggest.controlPort || 9443;
-		}
+		syncFormFromStore();
 		openDialog(createHubDlg);
-		if (!hostInfo) {
-			void detectExternalHost(true);
-		}
+		if (!hostInfo) void detectExternalHost(true);
 	}
 
 	function openEditHubModal() {
 		editTab = 'main';
+		syncFormFromStore();
 		openDialog(editHubDlg);
-		if (!hostInfo) {
-			void detectExternalHost(true);
-		}
+		if (!hostInfo) void detectExternalHost(true);
 	}
 
 	function openJoinHubModal() {
@@ -228,7 +219,7 @@
 		e.preventDefault();
 		busy = true;
 		try {
-			status = await api.hubCreate({
+			const next = await api.hubCreate({
 				name: hubName.trim(),
 				externalHost: hubHost.trim(),
 				hubSubnet: hubSubnet.trim(),
@@ -238,6 +229,8 @@
 				allowSpokeToSpoke: hubAllowS2S,
 				wgListenPort: Number(hubWGPort)
 			});
+			hubStore.setStatus(next);
+			syncFormFromStore();
 			closeDialog(createHubDlg);
 			app.notifySuccess('Хаб создан и запущен');
 			void app.refreshComponents();
@@ -252,7 +245,7 @@
 		e.preventDefault();
 		busy = true;
 		try {
-			status = await api.hubUpdate({
+			const next = await api.hubUpdate({
 				name: hubName.trim(),
 				externalHost: hubHost.trim(),
 				localSubnets: hubSelectedSubnets,
@@ -261,6 +254,8 @@
 				allowSpokeToSpoke: hubAllowS2S,
 				wgListenPort: Number(hubWGPort)
 			});
+			hubStore.setStatus(next);
+			syncFormFromStore();
 			closeDialog(editHubDlg);
 			app.notifySuccess('Настройки Хаба обновлены');
 		} catch (err) {
@@ -271,12 +266,12 @@
 	}
 
 	async function handleDeleteHub() {
-		if (!confirm('Удалить Хаб, все узлы, интерфейсы и маршруты Хаба на этом роутере?')) return;
+		if (!confirm('Удалить Хаб, все узлы, интерфейс и маршруты Хаба на этом роутере?')) return;
 		busy = true;
 		try {
 			await api.hubDelete();
 			app.notifySuccess('Хаб удалён');
-			await loadAll();
+			await refreshSilent();
 			void app.refreshComponents();
 		} catch (err) {
 			app.notifyError(errMsg(err));
@@ -296,11 +291,11 @@
 			});
 			closeDialog(addNodeDlg);
 			newNodeName = '';
-			inviteModalTitle = `Ссылка подключения для «${res.node.name}»`;
+			inviteModalTitle = `Ссылка подключения — ${res.node.name}`;
 			inviteModalText = res.invite;
 			openDialog(inviteDlg);
-			app.notifySuccess(`Узел «${res.node.name}» создан`);
-			await loadAll();
+			app.notifySuccess(`Узел «${res.node.name}» добавлен`);
+			await refreshSilent();
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -312,7 +307,7 @@
 		busy = true;
 		try {
 			const res = await api.hubNodeInvite(node.id);
-			inviteModalTitle = `Ссылка подключения для «${node.name}»`;
+			inviteModalTitle = `Ссылка подключения — ${node.name}`;
 			inviteModalText = res.invite;
 			openDialog(inviteDlg);
 		} catch (err) {
@@ -347,7 +342,7 @@
 			closeDialog(editNodeDlg);
 			editNode = null;
 			app.notifySuccess('Настройки узла сохранены');
-			await loadAll();
+			await refreshSilent();
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -359,8 +354,8 @@
 		busy = true;
 		try {
 			await api.hubApproveNodeSubnets(node.id, approve);
-			app.notifySuccess(approve ? 'Подсети одобрены и применены' : 'Запрос подсетей отклонён');
-			await loadAll();
+			app.notifySuccess(approve ? 'Подсети одобрены' : 'Запрос отклонён');
+			await refreshSilent();
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -374,7 +369,7 @@
 		try {
 			await api.hubDeleteNode(node.id);
 			app.notifySuccess('Узел удалён');
-			await loadAll();
+			await refreshSilent();
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -406,7 +401,7 @@
 		busy = true;
 		try {
 			const selectedExit = decoded?.availableExits?.find((x) => x.ndmsIface === spokeViaExitIface);
-			status = await api.hubConnectSpoke({
+			const next = await api.hubConnectSpoke({
 				invite: inviteInput.trim(),
 				localSubnets: spokeSelectedSubnets,
 				allowRemoteAdmin: spokeAllowAdmin,
@@ -415,6 +410,8 @@
 				viaExitName: spokeRouteMode === 'tunnel' ? selectedExit?.name : undefined,
 				endpointOverride: spokeRouteMode === 'tunnel' ? spokeEndpointOverride.trim() : undefined
 			});
+			hubStore.setStatus(next);
+			syncFormFromStore();
 			closeDialog(joinHubDlg);
 			decoded = null;
 			inviteInput = '';
@@ -431,12 +428,14 @@
 		e.preventDefault();
 		busy = true;
 		try {
-			status = await api.hubUpdateSpoke({
+			const next = await api.hubUpdateSpoke({
 				localSubnets: editSpokeSubnets,
 				hasLocalSubnets: true,
 				allowRemoteAdmin: editSpokeAdmin,
 				virtualSubnet: editSpokeVirtual.trim()
 			});
+			hubStore.setStatus(next);
+			syncFormFromStore();
 			app.notifySuccess('Настройки узла обновлены');
 		} catch (err) {
 			app.notifyError(errMsg(err));
@@ -448,8 +447,10 @@
 	async function handleSpokeCheckin() {
 		busy = true;
 		try {
-			status = await api.hubTriggerCheckin();
-			app.notifySuccess('Синхронизация с Хабом выполнена');
+			const next = await api.hubTriggerCheckin();
+			hubStore.setStatus(next);
+			syncFormFromStore();
+			app.notifySuccess('Синхронизация выполнена');
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -458,12 +459,12 @@
 	}
 
 	async function handleDisconnectSpoke() {
-		if (!confirm('Отключиться от Хаба и удалить созданный интерфейс и маршруты?')) return;
+		if (!confirm('Отключиться от Хаба и удалить интерфейс и маршруты?')) return;
 		busy = true;
 		try {
 			await api.hubDisconnectSpoke();
 			app.notifySuccess('Роутер отключён от Хаба');
-			await loadAll();
+			await refreshSilent();
 			void app.refreshComponents();
 		} catch (err) {
 			app.notifyError(errMsg(err));
@@ -482,242 +483,285 @@
 	}
 </script>
 
-<div class="flex flex-col gap-5 max-w-5xl">
-	{#if loading}
-		<div class="kl-card p-6 text-sm" style="color: var(--text-muted);">Загрузка состояния Хаба…</div>
+<div class="flex flex-col gap-4 max-w-5xl">
+	{#if initialLoading}
+		<div class="kl-card p-6 text-sm" style="color: var(--text-muted);">Загрузка…</div>
 	{:else if !status || !status.role}
-		<!-- Экран выбора роли -->
+		<!-- Выбор роли -->
 		<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-			<div class="kl-card p-6 flex flex-col justify-between gap-4">
+			<div class="kl-card p-5 flex flex-col justify-between gap-4">
 				<div>
 					<div class="flex items-center justify-between gap-2 mb-2">
 						<div class="kl-label-row">
 							<h2 class="text-[16px] font-bold m-0">Создать хаб</h2>
-							<InfoTip text="Главный роутер (дома или в офисе с белым IP или KeenDNS / Netcraze), к которому подключаются остальные роутеры." />
+							<InfoTip text="Главный роутер с белым IP или KeenDNS / Netcraze, принимающий подключения остальных роутеров." />
 						</div>
-						<span class="kl-badge kl-badge-accent">Главный роутер</span>
+						<span class="kl-badge kl-badge-accent">Сервер Хаба</span>
 					</div>
-					<p class="text-sm m-0" style="color: var(--text-muted);">
-						Разверните Хаб на основном роутере, чтобы объединить локальные подсети филиалов
-						и получить удалённый доступ к настройке всех своих Keenetic из одного окна.
+					<p class="kl-hint m-0">
+						Объединение локальных подсетей роутеров (Site-to-Site) и централизованное удалённое администрирование.
 					</p>
 				</div>
-				<button
-					type="button"
-					class="kl-btn kl-btn-primary w-full"
-					onclick={openCreateHubModal}
-				>
-					Создать хаб на этом роутере
+				<button type="button" class="kl-btn kl-btn-primary w-full" onclick={openCreateHubModal}>
+					Создать хаб
 				</button>
 			</div>
 
-			<div class="kl-card p-6 flex flex-col justify-between gap-4">
+			<div class="kl-card p-5 flex flex-col justify-between gap-4">
 				<div>
 					<div class="flex items-center justify-between gap-2 mb-2">
 						<div class="kl-label-row">
 							<h2 class="text-[16px] font-bold m-0">Подключиться к хабу</h2>
-							<InfoTip text="Удалённый роутер (дача на модеме, роутер родителей или филиал). Может работать за серым IP (CGNAT) и не требует белого хоста." />
+							<InfoTip text="Удалённый роутер. Может работать за CGNAT и подключаться напрямую или поверх туннеля VK TURN." />
 						</div>
-						<span class="kl-badge">Удалённый узел</span>
+						<span class="kl-badge">Узел</span>
 					</div>
-					<p class="text-sm m-0" style="color: var(--text-muted);">
-						Подключите этот роутер к существующему Хабу по одной ссылке подключения
-						<code class="mono">klhub://</code> — маршруты и права настроятся автоматически.
+					<p class="kl-hint m-0">
+						Подключение к существующему Хабу по ссылке <code class="mono">klhub://</code> с автоматическим обменом маршрутами.
 					</p>
 				</div>
-				<button
-					type="button"
-					class="kl-btn w-full"
-					onclick={openJoinHubModal}
-				>
+				<button type="button" class="kl-btn w-full" onclick={openJoinHubModal}>
 					Подключиться по ссылке
 				</button>
 			</div>
 		</div>
 	{:else if status.role === 'hub' && status.hub}
 		{@const hub = status.hub}
-		<!-- Карточка Хаба -->
-		<div class="kl-card p-5 flex flex-col gap-3">
-			<div class="flex flex-wrap items-start justify-between gap-3">
-				<div>
-					<div class="flex items-center gap-2 flex-wrap">
-						<h2 class="text-[16px] font-bold m-0">{hub.name}</h2>
-						<span class="kl-badge kl-badge-ok">Хаб активен</span>
-						{#if hub.wgEnabled}
-							<span class="kl-badge mono">{hub.wgIface || 'WireGuard'} :{hub.wgListenPort}</span>
-						{/if}
-					</div>
-					<p class="kl-hint m-0 mt-1">
-						Внешний хост: <code class="mono">{hub.externalHost}</code> · Подсеть туннеля: <code class="mono">{hub.hubSubnet}</code> · Домашние подсети:
+		{@const onlineNodes = hub.nodes.filter((n) => n.online).length}
+
+		<!-- Карточка Хаба в стиле карточек серверов VK TURN -->
+		<div class="kl-card overflow-hidden">
+			<div class="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+				<div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+					<span class="kl-status-dot up" title="Хаб активен"></span>
+					<strong class="text-[15px]">{hub.name}</strong>
+					<span class="kl-badge kl-badge-accent">WireGuard</span>
+					{#if onlineNodes > 0}
+						<span class="kl-badge kl-badge-ok tabular">Онлайн: {onlineNodes}/{hub.nodes.length}</span>
+					{/if}
+				</div>
+
+				<div class="kl-srv-inline-meta mono">
+					<span>{hub.externalHost}:{hub.wgListenPort}</span>
+					<span>{hub.wgIface || 'WireGuard'} ({hub.hubSubnet})</span>
+					<span style="font-family: inherit;">
 						{#if hub.localSubnets && hub.localSubnets.length > 0}
-							<code class="mono">{hub.localSubnets.join(', ')}</code>
+							LAN: {hub.localSubnets.join(', ')}
 						{:else}
-							<span>нет (только администрирование)</span>
+							Только администрирование
 						{/if}
-					</p>
+					</span>
 				</div>
-				<div class="flex flex-wrap gap-2">
-					<button type="button" class="kl-btn kl-btn-sm" onclick={() => void loadAll()} disabled={busy}>Обновить</button>
-					<button type="button" class="kl-btn kl-btn-sm" onclick={openEditHubModal}>Настройки</button>
-					<button type="button" class="kl-btn kl-btn-sm kl-btn-danger" onclick={handleDeleteHub} disabled={busy}>Удалить хаб</button>
-				</div>
-			</div>
-		</div>
 
-		<!-- Список узлов -->
-		<div class="flex items-center justify-between gap-2">
-			<div class="kl-label-row">
-				<h3 class="text-sm font-bold m-0">Подключённые узлы ({hub.nodes.length})</h3>
-				<InfoTip text="Каждый узел получает постоянный IP из подсети туннеля (10.188.0.X) для стабильного администрирования и маршрутизации." />
-			</div>
-			<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={openAddNodeModal}>
-				+ Добавить узел
-			</button>
-		</div>
-
-		{#if hub.nodes.length === 0}
-			<div class="kl-card p-6 text-center text-sm" style="color: var(--text-muted);">
-				Узлов пока нет. Нажмите <strong>«+ Добавить узел»</strong>, чтобы сгенерировать ссылку подключения для удалённого роутера.
-			</div>
-		{:else}
-			<div class="flex flex-col gap-3">
-				{#each hub.nodes as node (node.id)}
-					<div class="kl-card p-4 flex flex-col gap-3">
-						<div class="flex flex-wrap items-start justify-between gap-3">
-							<div class="flex flex-col gap-1">
-								<div class="flex items-center gap-2 flex-wrap">
-									<span class="kl-status-dot" class:up={node.online}></span>
-									<strong class="text-sm">{node.name}</strong>
-									<code class="mono">{node.tunnelIp}</code>
-									<span class="kl-badge">{transportLabels[node.transport] ?? node.transport}</span>
-									<span class="kl-badge">{profileLabels[node.profile] ?? node.profile}</span>
-									{#if !node.enabled}<span class="kl-badge kl-badge-warn">Выключен</span>{/if}
-								</div>
-								<div class="kl-hint flex flex-wrap gap-x-3 gap-y-1">
-									{#if node.meta?.model}
-										<span>{node.meta.model} (OS {node.meta.osVersion || '?'})</span>
-									{/if}
-									{#if node.meta?.keenloomVer}
-										<span>keenloom {node.meta.keenloomVer}</span>
-									{/if}
-									{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-										<span>↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}</span>
-									{/if}
-									{#if node.approvedSubnets && node.approvedSubnets.length > 0}
-										<span>Подсети: <code class="mono">{node.approvedSubnets.join(', ')}</code></span>
-									{/if}
-									{#if node.virtualSubnet}
-										<span>Виртуальная 1:1: <code class="mono">{node.virtualSubnet}</code></span>
-									{/if}
-								</div>
-							</div>
-
-							<div class="flex flex-wrap gap-1.5">
-								{#if node.meta?.remoteAdmin !== false}
-									<a
-										class="kl-btn kl-btn-sm"
-										href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 9000}"
-										target="_blank"
-										rel="noopener noreferrer"
-										title="Прямой доступ к KeenLoom из локальной сети Хаба"
-									>
-										KeenLoom ↗
-									</a>
-									<a
-										class="kl-btn kl-btn-sm"
-										href="/api/modules/hub/nodes/{encodeURIComponent(node.id)}/proxy/keenloom/"
-										target="_blank"
-										rel="noopener noreferrer"
-										title="Открыть KeenLoom через встроенный прокси Хаба (работает и при удалённом входе на главный роутер)"
-									>
-										Прокси ↗
-									</a>
-									<a
-										class="kl-btn kl-btn-sm"
-										href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}"
-										target="_blank"
-										rel="noopener noreferrer"
-										title="Открыть веб-интерфейс Keenetic удалённого роутера"
-									>
-										Keenetic ↗
-									</a>
-								{/if}
-								<button type="button" class="kl-btn kl-btn-sm" onclick={() => openNodeInvite(node)}>Ссылка</button>
-								<button type="button" class="kl-btn kl-btn-sm" onclick={() => startEditNode(node)}>Изменить</button>
-								<button type="button" class="kl-btn kl-btn-sm kl-btn-danger" onclick={() => handleDeleteNode(node)}>Удалить</button>
-							</div>
+				<div class="flex items-center gap-1">
+					<button
+						type="button"
+						class="kl-ghost-btn"
+						title="Обновить статус"
+						aria-label="Обновить статус Хаба"
+						disabled={busy}
+						onclick={() => void refreshSilent()}
+					>
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
+						</svg>
+					</button>
+					<button
+						type="button"
+						class="kl-ghost-btn"
+						title="Настройки Хаба"
+						aria-label="Настройки Хаба"
+						onclick={openEditHubModal}
+					>
+						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+						</svg>
+					</button>
+					<details class="kl-more-menu">
+						<summary title="Ещё действия" aria-label="Ещё действия">
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+								<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+							</svg>
+						</summary>
+						<div class="kl-more-menu-pop">
+							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDeleteHub}>
+								Удалить хаб
+							</button>
 						</div>
-
-						{#if node.pendingSubnets && node.pendingSubnets.length > 0}
-							<div class="flex flex-wrap items-center justify-between gap-2 text-sm px-3 py-2 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
-								<span>Узел предлагает открыть подсети: <code class="mono">{node.pendingSubnets.join(', ')}</code></span>
-								<div class="flex gap-2">
-									<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" onclick={() => handleApproveSubnets(node, true)}>Одобрить</button>
-									<button type="button" class="kl-btn kl-btn-sm" onclick={() => handleApproveSubnets(node, false)}>Отклонить</button>
-								</div>
-							</div>
-						{/if}
-					</div>
-				{/each}
+					</details>
+				</div>
 			</div>
-		{/if}
+
+			<!-- Вложенный список узлов (как пользователи внутри карточки сервера VK TURN) -->
+			<div class="kl-users-section">
+				<div class="flex items-center justify-between gap-2 flex-wrap">
+					<div class="kl-label-row">
+						<span class="kl-label">Узлы ({hub.nodes.length})</span>
+						<InfoTip text="Подключённые роутеры. Каждый узел получает постоянный IP в подсети туннеля." />
+					</div>
+					<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={openAddNodeModal}>
+						+ Добавить узел
+					</button>
+				</div>
+
+				{#if hub.nodes.length === 0}
+					<div class="kl-users-list px-4 py-5 text-center kl-hint">
+						Узлов нет. Нажмите <strong>«+ Добавить узел»</strong>, чтобы создать ссылку подключения.
+					</div>
+				{:else}
+					<div class="kl-users-list">
+						{#each hub.nodes as node (node.id)}
+							<div class="kl-user-row">
+								<div class="flex flex-col gap-1 min-w-0">
+									<div class="flex items-center gap-2 flex-wrap">
+										<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
+										<strong>{node.name}</strong>
+										<code class="mono">{node.tunnelIp}</code>
+										<span class="kl-badge">{profileLabels[node.profile] ?? node.profile}</span>
+										{#if !node.enabled}<span class="kl-badge kl-badge-warn">Выключен</span>{/if}
+									</div>
+									<div class="kl-hint flex flex-wrap gap-x-3 gap-y-0.5">
+										{#if node.meta?.model}
+											<span>{node.meta.model} · OS {node.meta.osVersion || '?'}</span>
+										{/if}
+										{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
+											<span class="mono">↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}</span>
+										{/if}
+										{#if node.approvedSubnets && node.approvedSubnets.length > 0}
+											<span>Подсети: <code class="mono">{node.approvedSubnets.join(', ')}</code></span>
+										{/if}
+										{#if node.virtualSubnet}
+											<span>Вирт. 1:1: <code class="mono">{node.virtualSubnet}</code></span>
+										{/if}
+									</div>
+								</div>
+
+								<div class="flex items-center gap-1.5 flex-wrap">
+									{#if node.meta?.remoteAdmin !== false}
+										<a
+											class="kl-btn kl-btn-sm"
+											href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 9000}"
+											target="_blank"
+											rel="noopener noreferrer"
+											title="Прямой вход в KeenLoom из локальной сети Хаба"
+										>
+											KeenLoom ↗
+										</a>
+										<a
+											class="kl-btn kl-btn-sm"
+											href="/api/modules/hub/nodes/{encodeURIComponent(node.id)}/proxy/keenloom/"
+											target="_blank"
+											rel="noopener noreferrer"
+											title="Открыть KeenLoom через встроенный прокси Хаба"
+										>
+											Прокси ↗
+										</a>
+										<a
+											class="kl-btn kl-btn-sm"
+											href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}"
+											target="_blank"
+											rel="noopener noreferrer"
+											title="Веб-интерфейс Keenetic"
+										>
+											Keenetic ↗
+										</a>
+									{/if}
+									<button type="button" class="kl-btn kl-btn-sm" onclick={() => openNodeInvite(node)}>Ссылка</button>
+									<button
+										type="button"
+										class="kl-ghost-btn"
+										title="Изменить узел"
+										aria-label="Изменить {node.name}"
+										onclick={() => startEditNode(node)}
+									>
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+										</svg>
+									</button>
+									<button
+										type="button"
+										class="kl-ghost-btn is-danger"
+										title="Удалить узел"
+										aria-label="Удалить {node.name}"
+										onclick={() => handleDeleteNode(node)}
+									>
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" />
+										</svg>
+									</button>
+								</div>
+
+								{#if node.pendingSubnets && node.pendingSubnets.length > 0}
+									<div class="w-full flex flex-wrap items-center justify-between gap-2 text-sm px-3 py-2 rounded-md mt-1" style="background: var(--warn-soft); color: var(--warn);">
+										<span>Запрос на добавление подсетей: <code class="mono">{node.pendingSubnets.join(', ')}</code></span>
+										<div class="flex gap-2">
+											<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" onclick={() => handleApproveSubnets(node, true)}>Одобрить</button>
+											<button type="button" class="kl-btn kl-btn-sm" onclick={() => handleApproveSubnets(node, false)}>Отклонить</button>
+										</div>
+									</div>
+								{/if}
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</div>
 	{:else if status.role === 'spoke' && status.spoke}
 		{@const sp = status.spoke}
-		<div class="kl-card p-6 flex flex-col gap-4">
-			<div class="flex flex-wrap items-start justify-between gap-3">
-				<div>
-					<div class="flex items-center gap-2 flex-wrap">
-						<h2 class="text-[16px] font-bold m-0">Подключено к Хабу «{sp.hubName}»</h2>
-						<span class="kl-badge" class:kl-badge-ok={sp.online} class:kl-badge-warn={!sp.online}>
-							{sp.online ? 'Онлайн' : 'Ожидание связи'}
-						</span>
-						<span class="kl-badge">{transportLabels[sp.transport] ?? sp.transport}</span>
-					</div>
-					<p class="kl-hint m-0 mt-1">
-						{#if sp.viaExitIface && sp.endpointOverride}
-							Через туннель: <strong>{sp.viaExitName || sp.viaExitIface}</strong> (<code class="mono">{sp.endpointOverride}:{sp.port}</code>)
-						{:else}
-							Внешний хост Хаба: <code class="mono">{sp.hubHost}:{sp.port}</code>
-						{/if}
-						· IP узла: <code class="mono">{sp.nodeTunIp}</code> · Интерфейс: <code class="mono">{sp.ndmsIface || '—'}</code> · Доступ: <strong>{profileLabels[sp.profile] ?? sp.profile}</strong>
-					</p>
+		<div class="kl-card overflow-hidden">
+			<div class="px-4 py-3 flex items-center justify-between gap-3 flex-wrap border-b" style="border-color: var(--border);">
+				<div class="flex items-center gap-2.5 flex-wrap">
+					<span class="kl-status-dot" class:up={sp.online} class:warn={!sp.online}></span>
+					<strong class="text-[15px]">Хаб «{sp.hubName}»</strong>
+					<span class="kl-badge" class:kl-badge-ok={sp.online} class:kl-badge-warn={!sp.online}>
+						{sp.online ? 'Онлайн' : 'Ожидание связи'}
+					</span>
+					<span class="kl-badge">{profileLabels[sp.profile] ?? sp.profile}</span>
 				</div>
-				<div class="flex flex-wrap gap-2">
+				<div class="flex items-center gap-2">
 					<button type="button" class="kl-btn kl-btn-sm" onclick={handleSpokeCheckin} disabled={busy}>Синхронизировать</button>
 					<button type="button" class="kl-btn kl-btn-sm kl-btn-danger" onclick={handleDisconnectSpoke} disabled={busy}>Отключиться</button>
 				</div>
 			</div>
 
-			{#if sp.lastError}
-				<div class="text-sm px-3 py-2 rounded-md" style="background: var(--err-soft); color: var(--err);">
-					Последняя ошибка синхронизации: {sp.lastError}
+			<div class="kl-specs-bar border-b" style="border-color: var(--border);">
+				<div class="kl-spec-cell">
+					<span class="kl-spec-k">{sp.viaExitIface ? 'Подключение (через туннель)' : 'Внешний хост Хаба'}</span>
+					<span class="kl-spec-v mono">
+						{#if sp.viaExitIface && sp.endpointOverride}
+							{sp.endpointOverride}:{sp.port} ({sp.viaExitName || sp.viaExitIface})
+						{:else}
+							{sp.hubHost}:{sp.port}
+						{/if}
+					</span>
 				</div>
-			{/if}
-
-			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm pt-2 border-t" style="border-color: var(--border);">
-				<div>
-					<div class="kl-label mb-1">Доступные подсети Хаба</div>
-					{#if sp.hubSubnets && sp.hubSubnets.length > 0}
-						<code class="mono">{sp.hubSubnets.join(', ')}</code>
-					{:else}
-						<span class="kl-hint">Нет</span>
-					{/if}
+				<div class="kl-spec-cell">
+					<span class="kl-spec-k">IP узла</span>
+					<span class="kl-spec-v mono">{sp.nodeTunIp}</span>
 				</div>
-				<div>
-					<div class="kl-label mb-1">Подсети других узлов (Spoke-to-Spoke)</div>
-					{#if sp.remoteNodeSubnets && sp.remoteNodeSubnets.length > 0}
-						<code class="mono">{sp.remoteNodeSubnets.join(', ')}</code>
-					{:else}
-						<span class="kl-hint">Нет</span>
-					{/if}
+				<div class="kl-spec-cell">
+					<span class="kl-spec-k">Интерфейс</span>
+					<span class="kl-spec-v mono">{sp.ndmsIface || '—'}</span>
+				</div>
+				<div class="kl-spec-cell">
+					<span class="kl-spec-k">Доступные подсети</span>
+					<span class="kl-spec-v mono">
+						{sp.hubSubnets?.length ? sp.hubSubnets.join(', ') : 'Нет'}
+					</span>
 				</div>
 			</div>
 
-			<form class="flex flex-col gap-3 pt-3 border-t" style="border-color: var(--border);" onsubmit={handleUpdateSpoke}>
+			{#if sp.lastError}
+				<div class="px-4 py-2 text-sm border-b" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
+					Ошибка синхронизации: {sp.lastError}
+				</div>
+			{/if}
+
+			<form class="p-4 flex flex-col gap-3" onsubmit={handleUpdateSpoke}>
 				<div class="flex flex-col gap-2">
 					<div class="kl-label-row">
 						<span class="kl-label">Домашние подсети этого роутера</span>
-						<InfoTip text="Устройства из выбранных сегментов станут видны со стороны Хаба (согласно режиму доступа узла на Хабе)." />
+						<InfoTip text="Выбранные сегменты будут доступны со стороны Хаба." />
 					</div>
 					<div class="flex flex-wrap gap-2">
 						{#each status.localSubnets ?? [] as sub (sub.cidr)}
@@ -736,24 +780,24 @@
 
 				<label class="flex items-center gap-2 text-sm cursor-pointer">
 					<input type="checkbox" bind:checked={editSpokeAdmin} />
-					<span>Разрешить удалённое администрирование (Keenetic и KeenLoom) из Хаба</span>
-					<InfoTip text="Открывает доступ к веб-интерфейсу Keenetic и панели KeenLoom этого роутера только со стороны туннеля Хаба." />
+					<span>Удалённое администрирование из Хаба</span>
+					<InfoTip text="Открывает доступ к веб-панелям Keenetic и KeenLoom только со стороны туннеля Хаба." />
 				</label>
 
 				<div class="flex justify-end">
-					<button type="submit" class="kl-btn kl-btn-sm kl-btn-primary" disabled={busy}>Сохранить и применить</button>
+					<button type="submit" class="kl-btn kl-btn-sm kl-btn-primary" disabled={busy}>Сохранить</button>
 				</div>
 			</form>
 		</div>
 	{/if}
 </div>
 
-<!-- Модалка: Создать хаб (2 таба как в создании сервера VK TURN) -->
+<!-- Модалка: Создать хаб -->
 <dialog
 	bind:this={createHubDlg}
 	aria-labelledby="createHubTitle"
 	class="kl-dialog kl-dialog-top"
-	style="width: min(620px, calc(100vw - 24px));"
+	style="width: min(600px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, createHubDlg)}
 >
 	<div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border);">
@@ -769,8 +813,7 @@
 			{#if createTab === 'main'}
 				{#if status && !status.hasWireGuard}
 					<div class="text-sm px-3 py-2.5 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
-						В прошивке KeeneticOS не обнаружен системный компонент <strong>«WireGuard VPN»</strong>.
-						Установите его в веб-интерфейсе Keenetic («Параметры системы → Изменить набор компонентов»).
+						В KeeneticOS не установлен компонент <strong>«WireGuard VPN»</strong>. Установите его в настройках системы Keenetic.
 					</div>
 				{/if}
 
@@ -832,7 +875,7 @@
 					<div class="flex flex-col gap-2">
 						<div class="kl-label-row">
 							<span class="kl-label">Домашние подсети Хаба</span>
-							<InfoTip text="Выберите локальные сегменты этого роутера (обычно Bridge0 / Home), которые будут доступны узлам с режимом «Объединение подсетей»." />
+							<InfoTip text="Сегменты этого роутера, доступные узлам с режимом «Объединение подсетей»." />
 						</div>
 						<div class="flex flex-wrap gap-2">
 							{#each suggest?.localSubnets ?? status?.localSubnets ?? [] as sub (sub.cidr)}
@@ -853,12 +896,12 @@
 						<label class="flex items-center gap-2 text-sm cursor-pointer">
 							<input type="checkbox" bind:checked={hubAutoApprove} />
 							<span>Автоматически принимать подсети от узлов</span>
-							<InfoTip text="Маршруты к локальным сетям подключённого узла применяются сразу. Если выключить — потребуется нажать «Одобрить» на Хабе." />
+							<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
 						</label>
 						<label class="flex items-center gap-2 text-sm cursor-pointer">
 							<input type="checkbox" bind:checked={hubAllowS2S} />
 							<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-							<InfoTip text="Позволяет подключённым филиалам (например, Даче и Офису) видеть подсети друг друга через Хаб, если у обоих узлов включён этот флаг." />
+							<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
 						</label>
 					</div>
 				</div>
@@ -867,21 +910,21 @@
 					<div class="kl-section-head">
 						<div class="kl-label-row">
 							<span class="kl-section-title">Порты и подсеть (WireGuard KeeneticOS)</span>
-							<InfoTip text="Хаб использует нативный ядерный WireGuard прошивки KeeneticOS (0 лишних бинарников). Для дачных модемов с белыми списками узел просто подключается к Хабу поверх уже работающего туннеля VK TURN." />
+							<InfoTip text="Используется нативный ядерный WireGuard прошивки KeeneticOS без дополнительных бинарников." />
 						</div>
 					</div>
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="createHubWGPort" class="kl-label">UDP-порт WireGuard</label>
-								<InfoTip text="Подбирается автоматически среди свободных портов роутера, без конфликтов с серверами VK TURN." />
+								<InfoTip text="Подбирается автоматически среди свободных портов роутера." />
 							</div>
 							<input id="createHubWGPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
 						</div>
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="createHubCtrlPort" class="kl-label">Порт управления (Control API)</label>
-								<InfoTip text="Внутренний HTTPS-порт, доступный ТОЛЬКО из туннеля Хаба (снаружи закрыт). По нему узлы автоматически передают свои подсети и статус." />
+								<InfoTip text="Внутренний HTTPS-порт, доступный только из туннеля Хаба. Используется для обмена маршрутами и статусом." />
 							</div>
 							<input id="createHubCtrlPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubCtrlPort} required />
 						</div>
@@ -889,7 +932,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="createHubSubnet" class="kl-label">Подсеть туннеля</label>
-							<InfoTip text="Внутренняя подсеть туннеля для узлов Хаба. Хаб получает адрес .1, а каждый узел — постоянный IP (.2, .3…)." />
+							<InfoTip text="Внутренняя подсеть Хаба: адрес .1 — Хаб, адреса .2, .3… — постоянные IP узлов." />
 						</div>
 						<input id="createHubSubnet" class="kl-input mono" type="text" bind:value={hubSubnet} required />
 					</div>
@@ -931,14 +974,14 @@
 				<div class="flex flex-col gap-2">
 					<div class="kl-label-row">
 						<label for="inviteBox" class="kl-label">Ссылка (<code class="mono">klhub://…</code>)</label>
-						<InfoTip text="Создайте узел на главном роутере (Хабе), скопируйте ссылку klhub:// и вставьте сюда." />
+						<InfoTip text="Скопируйте ссылку узла, созданного на главном роутере." />
 					</div>
 					<div class="flex flex-col sm:flex-row gap-2">
 						<input
 							id="inviteBox"
 							class="kl-input mono flex-1"
 							type="text"
-							placeholder="klhub://eyJ2IjoxLC..."
+							placeholder="klhub://..."
 							bind:value={inviteInput}
 							required
 						/>
@@ -962,12 +1005,12 @@
 
 					<div class="flex flex-col gap-2 pt-2 border-t" style="border-color: var(--border);">
 						<div class="kl-label-row">
-							<span class="kl-label">Способ подключения к Хабу</span>
-							<InfoTip text="«Напрямую» — через обычный интернет. «Через туннель (VK TURN)» — если на этом роутере модем с белыми списками: трафик Хаба пойдёт поверх уже поднятого туннеля VK TURN." />
+							<label for="spokeRouteModeSel" class="kl-label">Способ подключения</label>
+							<InfoTip text={routeModeTip} />
 						</div>
-						<select class="kl-select" bind:value={spokeRouteMode}>
-							<option value="direct">Напрямую (обычный интернет)</option>
-							<option value="tunnel">Через туннель (VK TURN / белые списки)</option>
+						<select id="spokeRouteModeSel" class="kl-select" bind:value={spokeRouteMode}>
+							<option value="direct">Напрямую</option>
+							<option value="tunnel">Через туннель (VK TURN)</option>
 						</select>
 						{#if spokeRouteMode === 'tunnel'}
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -993,13 +1036,13 @@
 								<div class="flex flex-col gap-1.5">
 									<div class="kl-label-row">
 										<label for="spokeEpOv" class="kl-label">Внутренний IP Хаба</label>
-										<InfoTip text="Локальный IP роутера-Хаба, доступный внутри выбранного туннеля (например, его Bridge0 192.168.10.1 или шлюз VK TURN 10.77.66.1)." />
+										<InfoTip text="IP роутера-Хаба внутри выбранного туннеля (например, его Bridge0 или шлюз VK TURN)." />
 									</div>
 									<input
 										id="spokeEpOv"
 										class="kl-input mono"
 										type="text"
-										placeholder="192.168.10.1 или 10.77.66.1"
+										placeholder="192.168.10.1"
 										bind:value={spokeEndpointOverride}
 										required
 									/>
@@ -1012,7 +1055,7 @@
 						<div class="text-sm px-3 py-2.5 rounded-md flex flex-col gap-2" style="background: var(--warn-soft); color: var(--warn);">
 							<div>
 								<strong>Совпадение подсетей:</strong> <code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
-								Для прямого доступа смените LAN-подсеть на одном роутере, оставьте только администрирование по <code class="mono">{decoded.invite.nodeTunIp}</code>, либо задайте виртуальную подсеть 1:1.
+								Смените LAN-подсеть на одном роутере, используйте режим «Только администрирование» или укажите виртуальную подсеть 1:1.
 							</div>
 							{#if decoded.suggestedVirtualSubnet}
 								<div class="flex flex-wrap items-center gap-2">
@@ -1037,7 +1080,7 @@
 					<div class="flex flex-col gap-2">
 						<div class="kl-label-row">
 							<span class="kl-label">Домашние подсети этого роутера</span>
-							<InfoTip text="Узел автоматически передаст выбранные подсети Хабу сразу после подключения." />
+							<InfoTip text="Выбранные подсети будут автоматически переданы Хабу после подключения." />
 						</div>
 						<div class="flex flex-wrap gap-2">
 							{#each decoded.localSubnets ?? [] as sub (sub.cidr)}
@@ -1059,8 +1102,8 @@
 
 					<label class="flex items-center gap-2 text-sm cursor-pointer">
 						<input type="checkbox" bind:checked={spokeAllowAdmin} />
-						<span>Разрешить удалённое администрирование (Keenetic и KeenLoom) из Хаба</span>
-						<InfoTip text="Позволит открывать веб-интерфейс Keenetic и панель KeenLoom этого роутера прямо с карточки узла на Хабе." />
+						<span>Удалённое администрирование из Хаба</span>
+						<InfoTip text="Открывает доступ к веб-панелям Keenetic и KeenLoom этого роутера со стороны Хаба." />
 					</label>
 				</div>
 			{/if}
@@ -1068,13 +1111,13 @@
 		<div class="kl-dialog-footer">
 			<button type="button" class="kl-btn" onclick={() => closeDialog(joinHubDlg)}>Отмена</button>
 			<button type="submit" class="kl-btn kl-btn-primary" disabled={busy || !decoded}>
-				{busy ? 'Подключение…' : 'Подключиться к Хабу'}
+				{busy ? 'Подключение…' : 'Подключиться'}
 			</button>
 		</div>
 	</form>
 </dialog>
 
-<!-- Модалка: Настройки Хаба (2 таба как в редактировании сервера VK TURN) -->
+<!-- Модалка: Настройки Хаба -->
 <dialog
 	bind:this={editHubDlg}
 	aria-labelledby="editHubTitle"
@@ -1153,12 +1196,12 @@
 						<label class="flex items-center gap-2 text-sm cursor-pointer">
 							<input type="checkbox" bind:checked={hubAutoApprove} />
 							<span>Автоматически принимать подсети от узлов</span>
-							<InfoTip text="Новые подсети от узлов применяются автоматически без ручного подтверждения." />
+							<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
 						</label>
 						<label class="flex items-center gap-2 text-sm cursor-pointer">
 							<input type="checkbox" bind:checked={hubAllowS2S} />
 							<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-							<InfoTip text="Глобальное разрешение на обмен трафиком между подсетями разных филиалов через Хаб." />
+							<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
 						</label>
 					</div>
 				</div>
@@ -1206,12 +1249,12 @@
 				</div>
 				<label class="flex flex-col gap-1.5 kl-label">
 					Имя узла
-					<input class="kl-input" type="text" placeholder="Дача / Родители / Офис" bind:value={newNodeName} required />
+					<input class="kl-input" type="text" placeholder="Роутер-2" bind:value={newNodeName} required />
 				</label>
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
 						<label for="newNodeProf" class="kl-label">Доступ узла</label>
-						<InfoTip text="«Только администрирование» — доступ только к UI роутера (безопасно для роутеров родственников). «Хаб → Узел» — только вы видите их сеть. «Объединение подсетей» — полная двусторонняя видимость." />
+						<InfoTip text={profileTip} />
 					</div>
 					<select id="newNodeProf" class="kl-select" bind:value={newNodeProfile}>
 						<option value="admin_only">Только администрирование</option>
@@ -1259,7 +1302,7 @@
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
 						<label for="editNodeProf" class="kl-label">Доступ узла</label>
-						<InfoTip text="Смена режима доступа мгновенно обновляет правила фаервола и маршруты без пересоздания узла." />
+						<InfoTip text={profileTip} />
 					</div>
 					<select id="editNodeProf" class="kl-select" bind:value={editNodeProfile}>
 						<option value="admin_only">Только администрирование</option>
@@ -1270,7 +1313,7 @@
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
 						<label for="editNodeVS" class="kl-label">Виртуальная подсеть 1:1 (опционально)</label>
-						<InfoTip text="Используется при совпадении домашних подсетей (например 192.168.1.0/24 на обоих роутерах): устройства узла станут видны под новым префиксом с тем же последним октетом." />
+						<InfoTip text="Трансляция префикса при совпадении локальных подсетей (например 192.168.1.0/24): последний октет устройств сохраняется 1-в-1." />
 					</div>
 					<input id="editNodeVS" class="kl-input mono" type="text" placeholder="192.168.109.0/24" bind:value={editNodeVirtualSubnet} />
 				</div>
@@ -1309,7 +1352,7 @@
 	</div>
 	<div class="kl-dialog-body">
 		<p class="kl-hint m-0">
-			Откройте вкладку <strong>«Хаб → Подключиться к хабу»</strong> на удалённом роутере и вставьте эту ссылку подключения:
+			Вставьте эту ссылку на удалённом роутере в разделе <strong>«Хаб → Подключиться к хабу»</strong>:
 		</p>
 		<textarea class="kl-input mono" rows="4" readonly value={inviteModalText}></textarea>
 	</div>

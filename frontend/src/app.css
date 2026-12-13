@@ -1153,7 +1153,7 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	position: fixed;
 	inset: auto;
 	margin: 0;
-	max-width: 260px;
+	max-width: 300px;
 	padding: 7px 10px;
 	border-radius: 7px;
 	background: #0d1520;
@@ -1162,11 +1162,11 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52);
 	font-size: 12px;
 	font-weight: 400;
-	line-height: 1.4;
+	line-height: 1.45;
 	text-transform: none;
 	letter-spacing: normal;
 	text-align: left;
-	white-space: normal;
+	white-space: pre-line;
 	pointer-events: none;
 	opacity: 0;
 	transition: opacity 120ms ease;
