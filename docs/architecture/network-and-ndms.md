@@ -68,6 +68,9 @@ flowchart LR
   - `nat PREROUTING`: при `DNSIntercept=true` весь `:53` (UDP/TCP) с `opkgtunN` перенаправляется (`DNAT`) на `DNSTarget` (`Bridge0:53` в режиме `auto`, либо указанный `IP:port` в `custom`; для `127.0.0.1` включается `route_localnet=1`).
   - `nat POSTROUTING`: `MASQUERADE` подсети сервера.
   - `mangle FORWARD`: `TCPMSS --clamp-mss-to-pmtu` в обе стороны.
+- **Правила модуля «Хаб» (`KEENLOOM_HUB_<ID>`):**
+  - Нативные интерфейсы `WireguardN` (`internal/ndms/wireguard.go`) настраиваются через NDMS CLI `parse` (`wireguard asc` из 9 параметров AWG 1.0, `wireguard peer <key> !<name>`, удаление через `no wireguard peer <key>`).
+  - При совпадении локальных подсетей (`192.168.1.0/24`) в `nat` включается симметричный ядерный `1:1 NETMAP` (`xt_NETMAP.ko`): на Хабе `PREROUTING 10.100.1.0/24 -> LAN` (+ `MASQUERADE` к виртуальным подсетям узлов), на Узле `PREROUTING + POSTROUTING 10.100.N.0/24 <-> LAN`.
 
 ## Пути на роутере
 

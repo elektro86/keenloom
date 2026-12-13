@@ -26,12 +26,12 @@ flowchart LR
 | `internal/sysmon/{sampler,parse,proc_linux}.go` | On-demand сбор CPU и RAM (`VmRSS`) дерева процессов `keenloom` через `/proc` без фонового опроса и внешних форков |
 | `internal/modules/vkturn/handlers_{accounts,instances,cores}.go` | REST-маршруты модуля `vk-turn` (аккаунты, VK QR, инстансы, декод/выдача ссылок, presence, логи, ядра) |
 | `frontend/src/lib/api.ts` | Единый типизированный HTTP-клиент и TypeScript-типы всех ответов API |
-| `frontend/src/lib/{app,vkturn,theme,ui}.svelte.ts` | Реактивные сторы на Svelte 5 runes (`$state`, `$derived`): глобальное состояние + SSE (`app`), данные модуля (`vkturn`), тема (`theme`), UI-флаги (`ui`) |
+| `frontend/src/lib/{app,vkturn,hub,theme,ui}.svelte.ts` | Реактивные сторы на Svelte 5 runes (`$state`, `$derived`): глобальное состояние + SSE (`app`), данные модулей (`vkturn`, `hub`), тема (`theme`), UI-флаги (`ui`) |
 
 ## Карта REST API
 
 ### Публичные маршруты (без сессии)
-- `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/logout`
+- `GET /api/auth/status` (возвращает статус сессии + публичные поля `routerModel`, `routerShort`, `hostname`), `POST /api/auth/login`, `POST /api/auth/logout`
 
 ### Системные маршруты (`internal/api/server.go`, требуют сессию)
 - **Система и диагностика:** `GET /api/system/info`, `GET /api/system/resources`, `GET /api/system/logs`, `GET /api/system/diagnostics/logs`, `GET /api/system/external-host`, `GET /api/system/dns-info`, `GET /api/ndms/policies`, `POST /api/system/restart`
@@ -46,10 +46,11 @@ flowchart LR
 - **Ядра:** статус, установка, загрузка и удаление ядер через `handlers_cores.go`
 
 ### Маршруты модуля `hub` (`/api/modules/hub/...`)
-- **Статус и подбор:** `GET /status`, `GET /suggest`
+- **Статус, логи и подбор:** `GET /status`, `GET /logs`, `GET /suggest`
 - **Хаб и узлы:** `POST|PATCH|DELETE /hub`, `POST /hub/nodes`, `PATCH|DELETE /hub/nodes/{id}`, `POST /hub/nodes/{id}/approve-subnets`, `GET /hub/nodes/{id}/invite`
-- **Узел (Spoke):** `POST /invite/decode`, `POST /spoke/connect`, `PATCH|DELETE /spoke`, `POST /spoke/checkin`
-- **Удалённое администрирование:** `ANY /nodes/{id}/proxy/{keenloom|ndms}/{rest...}` (встроенный Reverse Proxy под `RequireSession`)
+- **Узел (Spoke):** `POST /invite/decode`, `POST /spoke/connect`, `PATCH|DELETE /spoke`, `POST /spoke/toggle`, `POST /spoke/checkin`
+- **Control API (внутри туннеля Хаба, TLS + SPKI pin):** `POST /hub/checkin`, `POST /hub/goodbye`
+- **Удалённое администрирование (внутренний эндпоинт):** `ANY /nodes/{id}/proxy/{keenloom|ndms}/{rest...}` (под `RequireSession`)
 
 ## Карта крупных страниц Frontend (Hotspot Map)
 
@@ -57,9 +58,10 @@ flowchart LR
 
 | Файл | Секции / вкладки и модалки |
 |---|---|
-| `frontend/src/routes/+layout.svelte` | Форма входа (`handleLogin` + `retryCountdown`), сайдбар и навигация по `ComponentInfo`, верхний заголовок (`pageMeta`), хост тостов (`toastHost` popover), bootstrap + `app.disconnectSSE()` |
+| `frontend/src/routes/+layout.svelte` | Форма входа (`handleLogin` + `retryCountdown` + модель/имя роутера), сайдбар и навигация по `ComponentInfo` (+ ссылка GitHub), верхний заголовок (`pageMeta`), хост тостов (`toastHost` popover), bootstrap + `app.disconnectSSE()` |
 | `frontend/src/routes/+page.svelte` | «Обзор системы»: карточки роутера, активные выходы, сводка модулей |
 | `frontend/src/routes/settings/+page.svelte` | 5 вкладок (`activeTab`: `general`, `components`, `updates`, `access`, `system`) + модалки `Live Service Log Modal` (`svcLogDlg`) и `Changelog Modal` (`changelogDlg`, парсер секций `parsedChangelog`) |
+| `frontend/src/routes/hub/+page.svelte` | Выбор роли, карточка Хаба с аккордеоном «Узлы», карточка Узла с полосой «Отдаём в Хаб» и аккордеоном «Доступные узлы» (Хаб + Spoke-to-Spoke); 2-табовые модалки создания/редактирования Хаба и Узла, модалки добавления/редактирования узла, выдачи ссылки `klhub://` и живого лога (`logDlg`) |
 | `frontend/src/routes/vk-turn/servers/+page.svelte` | Список серверов с раскрываемым блоком пользователей и presence; модалки `Add Server` (`addDlg`) и `Edit Server` (`editDlg`) по 2 вкладкам (секции: «Общее и доступ», «Адрес и аккаунты/VK-звонок», «Порты и подсеть», «DNS для клиентов»), модалки пользователя (`userDlg`, `editUserDlg`), выдачи ссылки/QR (`linkDlg`), живого лога (`logDlg`) |
 | `frontend/src/routes/vk-turn/clients/+page.svelte` | Список клиентских туннелей, импорт по ссылке (`decode-link`), модалки добавления/редактирования (2 вкладки), живой лог |
 | `frontend/src/routes/vk-turn/accounts/+page.svelte` | Список аккаунтов VK/MAX в `Vault`, ручной импорт токена/кук, мастер QR-авторизации VK |
