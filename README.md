@@ -28,6 +28,8 @@ wget -qO- https://nikpsov.github.io/keenloom/install.sh | sh
 
 После установки Web UI будет доступен по адресу `http://<IP-роутера>:7780` (вход по логину и паролю администратора Keenetic).
 
+> 📖 **Что и куда нажимать после установки?** Читайте пошаговый мини-гайд: **[docs/guide/quickstart.md](docs/guide/quickstart.md)** (настройка своего сервера для смартфона, подключение роутера к внешнему серверу, DNS и политики Keenetic).
+
 ## Обновление и удаление
 
 Обновление доступно прямо из Web UI (**Настройки → Обновление keenloom**) либо через `opkg`:
@@ -107,11 +109,13 @@ opkg remove keenloom && rm -rf /opt/etc/keenloom /opt/lib/keenloom /opt/etc/opkg
 
 ---
 
-Не нашли ответа на свой вопрос? [Создайте Issue](https://github.com/nikpsov/keenloom/issues/new) и приложите диагностику и логи из раздела **Настройки → Система** (кнопки «Копировать для Issue» и «Скачать логи»).
+Не нашли ответа на свой вопрос? Загляните в расширенный разбор проблем [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md) или [создайте Issue](https://github.com/nikpsov/keenloom/issues/new) и приложите диагностику и логи из раздела **Настройки → Система** (кнопки «Копировать для Issue» и «Скачать логи»).
 
-## Документация для разработчиков
+## Документация
 
-- Архитектура, сборка, тесты и обновления ядер: [DEVELOPMENT.md](DEVELOPMENT.md)
+- Пошаговый мини-гайд для пользователей («что и куда»): [docs/guide/quickstart.md](docs/guide/quickstart.md)
+- Решение частых проблем и диагностика: [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md)
+- Руководство разработчика (сборка, тесты, релизы и архитектура): [DEVELOPMENT.md](DEVELOPMENT.md)
 - Правила участия и оформления PR: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## Лицензия
