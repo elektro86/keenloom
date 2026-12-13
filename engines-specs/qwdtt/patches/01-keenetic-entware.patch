@@ -1,33 +1,324 @@
+diff --git a/go_client/main.go b/go_client/main.go
+index ba7e15a..3e2a636 100644
+--- a/go_client/main.go
++++ b/go_client/main.go
+@@ -187,7 +187,7 @@ func main() {
+ 	obfsMode := flag.String("obfs", "audio", "режим обфускации (audio/video/unified)")
+ 	teamsCache := flag.String("teams-cache", "", "файл кэша кредов VK Teams (только -vk-auth teams)")
+ 	checkHashes := flag.Bool("check-hashes", false, "проверить VK-хеши и выйти")
+-	connMode := flag.String("mode", "vpn", "режим клиента (vpn|socks|rawtun)")
++	connMode := flag.String("mode", "vpn", "режим клиента (vpn|socks|rawtun|wgtun)")
+ 	socksAddr := flag.String("socks", "127.0.0.1:1080", "локальный SOCKS5 (только -mode socks)")
+ 	socksAuth := flag.Bool("socks-auth", false, "требовать логин и пароль SOCKS5")
+ 	socksUser := flag.String("socks-user", "", "логин SOCKS5")
+@@ -204,7 +204,7 @@ func main() {
+ 
+ 	flag.Parse()
+ 	activeConnMode := strings.ToLower(strings.TrimSpace(*connMode))
+-	if activeConnMode != "socks" && activeConnMode != "rawtun" {
++	if activeConnMode != "socks" && activeConnMode != "rawtun" && activeConnMode != "wgtun" {
+ 		activeConnMode = "vpn"
+ 	}
+ 	if activeConnMode == "socks" && *socksAuth {
+@@ -366,21 +366,28 @@ func main() {
+ 		os.Exit(1)
+ 	}
+ 
+-	// Слушаем локально (SO_REUSEADDR — быстрый перезапуск без «address already in use»)
+-	localConn, err := listenUDP(*listen)
+-	if err != nil {
+-		log.Fatalf("[КЛИЕНТ] Ошибка слушателя %s: %v", *listen, err)
+-	}
+-	if uc, ok := localConn.(*net.UDPConn); ok {
+-		_ = uc.SetReadBuffer(socketBufSize)
+-		_ = uc.SetWriteBuffer(socketBufSize)
+-	}
+-	stopLocalConn := context.AfterFunc(ctx, func() { _ = localConn.Close() })
+-	defer stopLocalConn()
++	// Слушаем локально только в режимах, использующих локальный WG-loopback (vpn/socks/wgtun).
++	// В rawtun локальный UDP-сокет не нужен — не занимаем порт 127.0.0.1:9000 впустую.
++	var localConn net.PacketConn
++	localPort := "9000"
++	if activeConnMode != "rawtun" {
++		var lerr error
++		localConn, lerr = listenUDP(*listen)
++		if lerr != nil {
++			log.Fatalf("[КЛИЕНТ] Ошибка слушателя %s: %v", *listen, lerr)
++		}
++		if uc, ok := localConn.(*net.UDPConn); ok {
++			_ = uc.SetReadBuffer(socketBufSize)
++			_ = uc.SetWriteBuffer(socketBufSize)
++		}
++		stopLocalConn := context.AfterFunc(ctx, func() { _ = localConn.Close() })
++		defer stopLocalConn()
+ 
+-	_, localPort, _ := net.SplitHostPort(*listen)
+-	if localPort == "" {
+-		localPort = "9000"
++		if ua, ok := localConn.LocalAddr().(*net.UDPAddr); ok && ua.Port > 0 {
++			localPort = fmt.Sprintf("%d", ua.Port)
++		} else if _, lp, splitErr := net.SplitHostPort(*listen); splitErr == nil && lp != "" && lp != "0" {
++			localPort = lp
++		}
+ 	}
+ 
+ 	numGroups := (*numW + groupSize - 1) / groupSize
+@@ -502,6 +509,45 @@ func main() {
+ 				}
+ 				finalConf = strings.Join(newLines, "\n")
+ 			}
++			if activeConnMode == "wgtun" {
++				cfg, parseErr := parseWgQuick(finalConf)
++				if parseErr != nil {
++					log.Printf("[WGTUN] Ошибка разбора WG-конфига: %v", parseErr)
++					cancel()
++					return
++				}
++				fmt.Println(formatWGConfLine(cfg))
++
++				if *tunFdSock == "" {
++					log.Println("[WGTUN] Ошибка: -tun-fd-sock не указан")
++					cancel()
++					return
++				}
++				var tunFile *os.File
++				var fdErr error
++				for {
++					tunFile, fdErr = recvTunFD(*tunFdSock)
++					if fdErr == nil {
++						break
++					}
++					select {
++					case <-ctx.Done():
++						return
++					case <-time.After(200 * time.Millisecond):
++					}
++				}
++				dev, wgErr := startUserspaceWGTun(cfg, tunFile)
++				if wgErr != nil {
++					_ = tunFile.Close()
++					log.Printf("[WGTUN] Ошибка запуска userspace WG: %v", wgErr)
++					cancel()
++					return
++				}
++				<-ctx.Done()
++				dev.Close()
++				return
++			}
++
+ 			fmt.Println()
+ 			fmt.Println("╔══════════════ WireGuard Конфиг ══════════════╗")
+ 			for _, line := range strings.Split(finalConf, "\n") {
+diff --git a/go_client/tun_fd.go b/go_client/tun_fd.go
+index 7ebd698..2ab2edb 100644
+--- a/go_client/tun_fd.go
++++ b/go_client/tun_fd.go
+@@ -73,6 +73,7 @@ func recvTunFD(sockPath string) (*os.File, error) {
+ 		return nil, fmt.Errorf("tun-fd-sock: fd не получен")
+ 	}
+ 
++	_ = unix.SetNonblock(fds[0], true)
+ 	rawDiagf("recvTunFD: received fd=%d", fds[0])
+ 	return os.NewFile(uintptr(fds[0]), "tun"), nil
+ }
+diff --git a/go_client/wgtun.go b/go_client/wgtun.go
+new file mode 100644
+index 0000000..695a844
+--- /dev/null
++++ b/go_client/wgtun.go
+@@ -0,0 +1,109 @@
++package main
++
++import (
++	"fmt"
++	"log"
++	"os"
++	"strings"
++	"sync"
++
++	"golang.zx2c4.com/wireguard/conn"
++	"golang.zx2c4.com/wireguard/device"
++	"golang.zx2c4.com/wireguard/tun"
++)
++
++// fdTunDevice реализует tun.Device напрямую поверх переданного через SCM_RIGHTS
++// дескриптора /dev/net/tun (OpkgTunN под KeeneticOS 5.x, IFF_TUN|IFF_NO_PI).
++type fdTunDevice struct {
++	file      *os.File
++	name      string
++	mtu       int
++	events    chan tun.Event
++	closeOnce sync.Once
++}
++
++func newFDTunDevice(file *os.File, mtu int) *fdTunDevice {
++	events := make(chan tun.Event, 2)
++	events <- tun.EventUp
++	return &fdTunDevice{
++		file:   file,
++		name:   "tun",
++		mtu:    mtu,
++		events: events,
++	}
++}
++
++func (d *fdTunDevice) File() *os.File           { return d.file }
++func (d *fdTunDevice) MTU() (int, error)        { return d.mtu, nil }
++func (d *fdTunDevice) Name() (string, error)    { return d.name, nil }
++func (d *fdTunDevice) Events() <-chan tun.Event { return d.events }
++func (d *fdTunDevice) BatchSize() int           { return 1 }
++
++func (d *fdTunDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
++	n, err := d.file.Read(bufs[0][offset:])
++	if err != nil {
++		return 0, err
++	}
++	sizes[0] = n
++	return 1, nil
++}
++
++func (d *fdTunDevice) Write(bufs [][]byte, offset int) (int, error) {
++	written := 0
++	for _, b := range bufs {
++		if offset >= len(b) {
++			continue
++		}
++		if _, err := d.file.Write(b[offset:]); err != nil {
++			return written, err
++		}
++		written++
++	}
++	return written, nil
++}
++
++func (d *fdTunDevice) Close() error {
++	var err error
++	d.closeOnce.Do(func() {
++		close(d.events)
++		if d.file != nil {
++			err = d.file.Close()
++		}
++	})
++	return err
++}
++
++func formatWGConfLine(cfg *wgQuickConfig) string {
++	ip := ""
++	if len(cfg.addresses) > 0 {
++		ip = cfg.addresses[0].String()
++	}
++	var dnsParts []string
++	for _, a := range cfg.dns {
++		dnsParts = append(dnsParts, a.String())
++	}
++	dnsCSV := strings.Join(dnsParts, ",")
++	if dnsCSV == "" {
++		dnsCSV = "8.8.8.8"
++	}
++	mtu := cfg.mtu
++	if mtu <= 0 {
++		mtu = 1280
++	}
++	return fmt.Sprintf("KL_RAWCONF|%s|%s|%d", ip, dnsCSV, mtu)
++}
++
++func startUserspaceWGTun(cfg *wgQuickConfig, tunFile *os.File) (*device.Device, error) {
++	tunDev := newFDTunDevice(tunFile, cfg.mtu)
++	dev := device.NewDevice(tunDev, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "[WGTUN] "))
++	if err := dev.IpcSet(cfg.ipcRequest()); err != nil {
++		dev.Close()
++		return nil, fmt.Errorf("IpcSet: %w", err)
++	}
++	if err := dev.Up(); err != nil {
++		dev.Close()
++		return nil, fmt.Errorf("Up: %w", err)
++	}
++	log.Printf("[WGTUN] WireGuard поднят поверх TUN: адрес %v, endpoint %s, MTU %d", cfg.addresses, cfg.endpoint, cfg.mtu)
++	return dev, nil
++}
+diff --git a/server/connections.go b/server/connections.go
+index 4cfc932..82cc50b 100644
+--- a/server/connections.go
++++ b/server/connections.go
+@@ -185,6 +185,11 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 				dev = &ClientDevice{DeviceID: deviceID, IP: getNextIP()}
+ 			}
+ 			setDeviceOwner(dev, password)
++			ipChanged := false
++			if dev.IP == "" || !wgIPInSubnet(dev.IP) {
++				dev.IP = getNextIP()
++				ipChanged = true
++			}
+ 			// Устройство могло быть создано раньше только Raw-путём
+ 			// (GETCONF_RAW, см. handleConnRaw) — там PrivKey/PubKey никогда
+ 			// не генерируются, только IP/RawIP. Без этой проверки такое
+@@ -193,9 +198,6 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 			// клиенте при каждой попытке), потому что ветка ниже раньше
+ 			// генерировала ключи только для !exists.
+ 			if dev.PrivKey == "" || dev.PubKey == "" {
+-				if dev.IP == "" {
+-					dev.IP = getNextIP()
+-				}
+ 				privB64, pubB64, keyErr := generateKeyPair()
+ 				if keyErr == nil && dev.IP != "" {
+ 					dev.PrivKey = privB64
+@@ -206,6 +208,13 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 				} else {
+ 					dev = nil
+ 				}
++			} else if ipChanged {
++				if dev.IP != "" {
++					db.Devices[deviceID] = dev
++					saveDB()
++				} else {
++					dev = nil
++				}
+ 			}
+ 			if dev != nil {
+ 				upsertPeerInWG(wgDev, dev)
 diff --git a/server/core.go b/server/core.go
-index b745846..f9af68f 100644
+index 5e8e8ef..6b355af 100644
 --- a/server/core.go
 +++ b/server/core.go
-@@ -10,15 +10,18 @@ const (
+@@ -1,18 +1,12 @@
+ package main
  
- 	// Raw-IP роутер (без WireGuard) — отдельный TUN/подсеть/NAT, полностью
- 	// параллельно WG-пути. Подсеть намеренно не пересекается с wgServerCIDR.
+ const (
+-	wgIfaceName           = "wdtt0"
+-	wgServerAddr          = "10.66.66.1"
+-	wgServerCIDR          = wgServerAddr + "/16"
+ 	defaultInternalWGPort = 56001
+ 	wgMTU                 = 1280
+ 	keepalive             = 25
+ 
+-	// Raw-IP роутер (без WireGuard) — отдельный TUN/подсеть/NAT, полностью
+-	// параллельно WG-пути. Подсеть намеренно не пересекается с wgServerCIDR.
 -	rawIfaceName  = "wdttraw0"
 -	rawServerAddr = "10.70.66.1"
 -	rawServerCIDR = rawServerAddr + "/16"
--	// Raw-режим не несёт WG data header (~32 байта) — только RTP-obfs (24 байта
-+	// Raw-режим не несёт WG data header (~32 байта) — только RTP-obfs (24 байта
++	// Raw-IP роутер (без WireGuard) — отдельный TUN/подсеть/NAT или общий
++	// OpkgTunN через sharedTunMux (Dual-режим KeenLoom).
+ 	// Raw-режим не несёт WG data header (~32 байта) — только RTP-obfs (24 байта
  	// заголовок с расширениями + 16 байт AEAD tag, крупные пакеты без padding)
  	// и TURN ChannelData (4 байта). С MTU=1280 пакет до TURN занимает не больше
- 	// 1352 байт вместе с IP/UDP — размер, близкий к пакетам настоящего WebRTC.
- 	// Ниже 1280 нельзя: это минимум для IPv6 и QUIC.
+@@ -21,4 +15,14 @@ const (
  	rawMTU = 1280
  )
  
 -var dns = "8.8.8.8"
 +var (
 +	dns           = "8.8.8.8"
++	wgIfaceName   = "wdtt0"
++	wgServerAddr  = "10.66.66.1"
++	wgServerCIDR  = "10.66.66.1/16"
 +	rawIfaceName  = "wdttraw0"
 +	rawServerAddr = "10.70.66.1"
 +	rawServerCIDR = "10.70.66.1/16"
 +	noNAT         = false
++	noProfileAPI  = false
 +)
 diff --git a/server/database_bot.go b/server/database_bot.go
-index eb82da5..8d9228b 100644
+index f8a4d03..50acba6 100644
 --- a/server/database_bot.go
 +++ b/server/database_bot.go
 @@ -12,6 +12,7 @@ import (
@@ -38,39 +329,32 @@ index eb82da5..8d9228b 100644
  	"net/http"
  	"os"
  	"path/filepath"
-@@ -662,6 +663,18 @@ func getNextIP() string {
- 	return ""
+@@ -519,44 +520,77 @@ func isPasswordExpired(entry *PasswordEntry) bool {
+ 	return time.Now().Unix() > entry.ExpiresAt
  }
  
-+func rawIPInSubnet(ipStr string) bool {
-+	_, ipNet, err := net.ParseCIDR(rawServerCIDR)
++func ipInSubnet(cidr, serverAddr, ipStr string) bool {
++	_, ipNet, err := net.ParseCIDR(cidr)
 +	if err != nil {
 +		return true
 +	}
 +	ip := net.ParseIP(ipStr).To4()
-+	if ip == nil || ipStr == rawServerAddr {
++	if ip == nil || ipStr == serverAddr {
 +		return false
 +	}
 +	return ipNet.Contains(ip)
 +}
 +
- func getNextRawIP() string {
- 	used := make(map[string]bool)
- 	for _, dev := range db.Devices {
-@@ -669,15 +682,25 @@ func getNextRawIP() string {
- 			used[dev.RawIP] = true
- 		}
- 	}
--	for b3 := 0; b3 <= 255; b3++ {
--		for b4 := 1; b4 <= 254; b4++ {
--			ip := fmt.Sprintf("10.70.%d.%d", b3, b4)
--			if ip == rawServerAddr {
--				continue
--			}
--			if !used[ip] {
--				return ip
--			}
-+	_, ipNet, err := net.ParseCIDR(rawServerCIDR)
++func wgIPInSubnet(ipStr string) bool {
++	return ipInSubnet(wgServerCIDR, wgServerAddr, ipStr)
++}
++
++func rawIPInSubnet(ipStr string) bool {
++	return ipInSubnet(rawServerCIDR, rawServerAddr, ipStr)
++}
++
++func nextFreeIPInSubnet(cidr, serverAddr string, used map[string]bool) string {
++	_, ipNet, err := net.ParseCIDR(cidr)
 +	if err != nil {
 +		return ""
 +	}
@@ -84,26 +368,102 @@ index eb82da5..8d9228b 100644
 +	bcastU32 := netU32 | ^maskU32
 +	for cur := netU32 + 1; cur < bcastU32; cur++ {
 +		ip := fmt.Sprintf("%d.%d.%d.%d", byte(cur>>24), byte(cur>>16), byte(cur>>8), byte(cur))
-+		if ip == rawServerAddr {
++		if ip == serverAddr {
 +			continue
 +		}
 +		if !used[ip] {
 +			return ip
++		}
++	}
++	return ""
++}
++
+ func getNextIP() string {
+ 	used := make(map[string]bool)
++	sharedSubnet := wgServerCIDR == rawServerCIDR
+ 	for _, dev := range db.Devices {
+-		used[dev.IP] = true
+-	}
+-	for b3 := 0; b3 <= 255; b3++ {
+-		for b4 := 1; b4 <= 254; b4++ {
+-			ip := fmt.Sprintf("10.66.%d.%d", b3, b4)
+-			if ip == "10.66.66.1" {
+-				continue
+-			}
+-			if !used[ip] {
+-				return ip
+-			}
++		if dev.IP != "" {
++			used[dev.IP] = true
++		}
++		if sharedSubnet && dev.RawIP != "" {
++			used[dev.RawIP] = true
  		}
  	}
- 	return ""
+-	return ""
++	return nextFreeIPInSubnet(wgServerCIDR, wgServerAddr, used)
+ }
+ 
+ func getNextRawIP() string {
+ 	used := make(map[string]bool)
++	sharedSubnet := wgServerCIDR == rawServerCIDR
+ 	for _, dev := range db.Devices {
+ 		if dev.RawIP != "" {
+ 			used[dev.RawIP] = true
+ 		}
+-	}
+-	for b3 := 0; b3 <= 255; b3++ {
+-		for b4 := 1; b4 <= 254; b4++ {
+-			ip := fmt.Sprintf("10.70.%d.%d", b3, b4)
+-			if ip == rawServerAddr {
+-				continue
+-			}
+-			if !used[ip] {
+-				return ip
+-			}
++		if sharedSubnet && dev.IP != "" {
++			used[dev.IP] = true
+ 		}
+ 	}
+-	return ""
++	return nextFreeIPInSubnet(rawServerCIDR, rawServerAddr, used)
+ }
+ 
+ func botLoop(token string, adminIDstr string, wgDev *device.Device) {
+@@ -1197,7 +1231,17 @@ func syncPersistedPeersToWG(wgDev *device.Device) {
+ 	dbMutex.Lock()
+ 	defer dbMutex.Unlock()
+ 	count := 0
+-	for _, dev := range db.Devices {
++	for devID, dev := range db.Devices {
++		if dev == nil || dev.PubKey == "" || !wgIPInSubnet(dev.IP) {
++			continue
++		}
++		// Не восстанавливаем пиры удалённых, истёкших или деактивированных паролей.
++		if db.MainPassword == "" || dev.OwnerID != wrapKeyID(db.MainPassword) {
++			entry := generatedOwnerEntryLocked(dev, devID)
++			if entry == nil || entry.IsDeactivated || isPasswordExpired(entry) {
++				continue
++			}
++		}
+ 		upsertPeerInWG(wgDev, dev)
+ 		count++
+ 	}
 diff --git a/server/main.go b/server/main.go
-index 80bc74d..71c39eb 100644
+index 80bc74d..046d43a 100644
 --- a/server/main.go
 +++ b/server/main.go
-@@ -38,8 +38,23 @@ func main() {
+@@ -38,8 +38,37 @@ func main() {
  	botToken := flag.String("bot-token", "", "Telegram Bot Token")
  	botTokenFile := flag.String("bot-token-file", "", "файл Telegram Bot Token")
  	dnsFlag := flag.String("dns", "8.8.8.8", "DNS серверы для клиентов")
 +	rawIfaceFlag := flag.String("raw-iface", "", "имя TUN-интерфейса для raw-режима (например opkgtun3)")
 +	tunAddrFlag := flag.String("tun-addr", "", "IPv4 CIDR подсети raw-режима (например 10.73.0.1/24)")
++	wgIfaceFlag := flag.String("wg-iface", "", "имя TUN-интерфейса для WG-режима (например opkgtun5)")
++	wgAddrFlag := flag.String("wg-addr", "", "IPv4 CIDR подсети WG-режима (например 10.77.66.1/24)")
 +	rawOnly := flag.Bool("raw-only", false, "только raw-IP режим (без WireGuard и DTLS)")
 +	flag.BoolVar(&noNAT, "no-nat", false, "не менять sysctl, NAT и сетевые адреса TUN (управляется роутером)")
++	flag.BoolVar(&noProfileAPI, "no-profile-api", false, "не запускать TCP HTTP Profile API на порту -listen")
  	flag.Parse()
  	dns = *dnsFlag
 +	if *rawIfaceFlag != "" {
@@ -117,10 +477,21 @@ index 80bc74d..71c39eb 100644
 +		rawServerAddr = ip.To4().String()
 +		rawServerCIDR = *tunAddrFlag
 +	}
++	if *wgIfaceFlag != "" {
++		wgIfaceName = *wgIfaceFlag
++	}
++	if *wgAddrFlag != "" {
++		ip, _, err := net.ParseCIDR(*wgAddrFlag)
++		if err != nil || ip.To4() == nil {
++			log.Fatalf("[CONFIG] некорректный -wg-addr %q: %v", *wgAddrFlag, err)
++		}
++		wgServerAddr = ip.To4().String()
++		wgServerCIDR = *wgAddrFlag
++	}
  	mainPasswordValue, err := loadOptionalSecret(*mainPass, *mainPassFile)
  	if err != nil {
  		log.Fatalf("[CONFIG] Пароль владельца: %v", err)
-@@ -102,13 +117,121 @@ func main() {
+@@ -102,15 +131,135 @@ func main() {
  		serverDiag.setPort("raw", *listenRaw)
  	}
  
@@ -241,22 +612,107 @@ index 80bc74d..71c39eb 100644
  
 -	enableBBR()
 -
- 	wgDev, err = startUserspaceWG(keys, *wgPort)
+-	wgDev, err = startUserspaceWG(keys, *wgPort)
++	var sharedMux *sharedTunMux
++	if noNAT && *listenRaw != "" && rawIfaceName == wgIfaceName {
++		sharedMux, err = newSharedTunMux(wgIfaceName, wgMTU)
++		if err != nil {
++			log.Fatalf("[DUAL] TUN: %v", err)
++		}
++		wgDev, err = startUserspaceWGWithTUN(keys, *wgPort, sharedMux.WGDevice())
++	} else {
++		wgDev, err = startUserspaceWG(keys, *wgPort)
++	}
  	if err != nil {
++		if sharedMux != nil {
++			sharedMux.Close()
++		}
  		log.Fatalf("[WG] Запуск: %v", err)
-@@ -120,7 +243,9 @@ func main() {
+ 	}
+ 	globalWgDev = wgDev
+@@ -120,33 +269,40 @@ func main() {
  	syncPersistedPeersToWG(wgDev)
  	defer func() {
  		wgDev.Close()
 -		runCmdSilent("ip", "link", "del", wgIfaceName)
++		if sharedMux != nil {
++			sharedMux.Close()
++		}
 +		if !noNAT {
 +			runCmdSilent("ip", "link", "del", wgIfaceName)
 +		}
  	}()
  
  	go statsLoop(ctx, *configDir)
+ 	go expiredPasswordJanitor(ctx, wgDev)
+ 	go botLoop(botTokenValue, *adminID, wgDev)
+ 
+-	go func() {
+-		mux := http.NewServeMux()
+-		mux.HandleFunc("/api/profile/challenge", handleAPIProfileChallenge)
+-		mux.HandleFunc("/api/profile/status", handleAPIProfileStatus)
+-		mux.HandleFunc("/api/profile/unbind", handleAPIProfileUnbind)
+-
+-		log.Printf("[API] Запуск HTTP API на %s (TCP)...", *listen)
+-		server := &http.Server{
+-			Addr:              *listen,
+-			Handler:           http.MaxBytesHandler(mux, 64<<10),
+-			ReadHeaderTimeout: 5 * time.Second,
+-			ReadTimeout:       10 * time.Second,
+-			WriteTimeout:      10 * time.Second,
+-			IdleTimeout:       30 * time.Second,
+-			MaxHeaderBytes:    16 << 10,
+-		}
+-		if err := server.ListenAndServe(); err != nil {
+-			log.Printf("[API] [ERR] Ошибка запуска HTTP API: %v", err)
+-		}
+-	}()
++	if !noProfileAPI {
++		go func() {
++			mux := http.NewServeMux()
++			mux.HandleFunc("/api/profile/challenge", handleAPIProfileChallenge)
++			mux.HandleFunc("/api/profile/status", handleAPIProfileStatus)
++			mux.HandleFunc("/api/profile/unbind", handleAPIProfileUnbind)
++
++			log.Printf("[API] Запуск HTTP API на %s (TCP)...", *listen)
++			server := &http.Server{
++				Addr:              *listen,
++				Handler:           http.MaxBytesHandler(mux, 64<<10),
++				ReadHeaderTimeout: 5 * time.Second,
++				ReadTimeout:       10 * time.Second,
++				WriteTimeout:      10 * time.Second,
++				IdleTimeout:       30 * time.Second,
++				MaxHeaderBytes:    16 << 10,
++			}
++			if err := server.ListenAndServe(); err != nil {
++				log.Printf("[API] [ERR] Ошибка запуска HTTP API: %v", err)
++			}
++		}()
++	}
+ 
+ 	if *adminListen != "" {
+ 		tokenBytes, tokenErr := os.ReadFile(*adminTokenFile)
+@@ -248,9 +404,15 @@ func main() {
+ 	// опционально: если флаг не передан, ничего не создаётся и не трогает
+ 	// существующие WG-пути (56000/-listen-direct).
+ 	if *listenRaw != "" {
+-		router, err := newRawRouter()
+-		if err != nil {
+-			log.Fatalf("[RAW] %v", err)
++		var router *rawRouter
++		if sharedMux != nil {
++			router = sharedMux.RawRouter()
++		} else {
++			router, err = newRawRouter()
++			if err != nil {
++				log.Fatalf("[RAW] %v", err)
++			}
++			defer router.file.Close()
+ 		}
+ 
+ 		rawAddr, err := net.ResolveUDPAddr("udp", *listenRaw)
 diff --git a/server/raw.go b/server/raw.go
-index 294ff2d..07e2f79 100644
+index 294ff2d..cd1513e 100644
 --- a/server/raw.go
 +++ b/server/raw.go
 @@ -167,29 +167,33 @@ func createRawTUNFile(name string) (*os.File, error) {
@@ -308,7 +764,69 @@ index 294ff2d..07e2f79 100644
  	}
  
  	r := &rawRouter{file: tunFile, sessions: make(map[string]*rawClientSessions)}
-@@ -397,7 +401,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+@@ -198,6 +202,24 @@ func newRawRouter() (*rawRouter, error) {
+ 	return r, nil
+ }
+ 
++func (r *rawRouter) dispatchDownlinkPacket(pkt []byte) bool {
++	if len(pkt) < 20 || pkt[0]>>4 != 4 {
++		return false
++	}
++	dst := net.IP(pkt[16:20]).String()
++	w := r.pickDownlinkConn(dst, len(pkt))
++	if w == nil {
++		return false
++	}
++	if atomic.CompareAndSwapUint32(&r.firstDownlink, 0, 1) {
++		log.Printf("[RAW] Первый downlink-пакет доставлен клиенту %s (%d байт)", dst, len(pkt))
++	}
++	out := getBuf2048()[:len(pkt)]
++	copy(out, pkt)
++	w.enqueue(out)
++	return true
++}
++
+ func (r *rawRouter) downlinkLoop() {
+ 	buf := make([]byte, 2048)
+ 	for {
+@@ -210,23 +232,12 @@ func (r *rawRouter) downlinkLoop() {
+ 		if len(pkt) < 20 || pkt[0]>>4 != 4 {
+ 			continue // короткий пакет или не IPv4 — raw-режим IPv6 не поддерживает, как и WG-путь
+ 		}
+-		dst := net.IP(pkt[16:20]).String()
+-		w := r.pickDownlinkConn(dst, len(pkt))
+-		if w == nil {
++		if !r.dispatchDownlinkPacket(pkt) {
+ 			if atomic.CompareAndSwapUint32(&r.noSessionLogged, 0, 1) {
++				dst := net.IP(pkt[16:20]).String()
+ 				log.Printf("[RAW] downlink: нет сессии для %s (пакет от интернета, но клиент не зарегистрирован)", dst)
+ 			}
+-			continue
+-		}
+-		if atomic.CompareAndSwapUint32(&r.firstDownlink, 0, 1) {
+-			log.Printf("[RAW] Первый downlink-пакет доставлен клиенту %s (%d байт)", dst, len(pkt))
+ 		}
+-		// Копируем в pooled-буфер: pkt живёт в общем buf, который readLoop
+-		// тут же перезапишет следующим Read — writer-горутина воркера должна
+-		// получить свою независимую копию, раз запись теперь асинхронная.
+-		out := getBuf2048()[:len(pkt)]
+-		copy(out, pkt)
+-		w.enqueue(out)
+ 	}
+ }
+ 
+@@ -387,7 +398,9 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+ 
+ 		dev, exists := db.Devices[deviceID]
+ 		if !exists {
+-			dev = &ClientDevice{DeviceID: deviceID, IP: getNextIP(), RawIP: getNextRawIP()}
++			// Не выделяем WG IP на RAW-устройство заранее, чтобы в Dual-режиме
++			// на одной подсети IP и RawIP не совпадали и не тратили пул впустую.
++			dev = &ClientDevice{DeviceID: deviceID, RawIP: getNextRawIP()}
+ 			setDeviceOwner(dev, password)
+ 			dev.RawOwnerID = wrapKeyID(password)
+ 			db.Devices[deviceID] = dev
+@@ -397,7 +410,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
  			setDeviceOwner(dev, password)
  			dev.RawOwnerID = wrapKeyID(password)
  			changed = true
@@ -317,7 +835,7 @@ index 294ff2d..07e2f79 100644
  				dev.RawIP = getNextRawIP()
  				changed = true
  			}
-@@ -442,7 +446,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+@@ -442,7 +455,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
  			setDeviceOwner(dev, password)
  			dev.RawOwnerID = wrapKeyID(password)
  		}
@@ -326,3 +844,352 @@ index 294ff2d..07e2f79 100644
  			dev.RawIP = getNextRawIP()
  			saveDB()
  		}
+diff --git a/server/tun_mux.go b/server/tun_mux.go
+new file mode 100644
+index 0000000..d256b83
+--- /dev/null
++++ b/server/tun_mux.go
+@@ -0,0 +1,212 @@
++package main
++
++import (
++	"io"
++	"log"
++	"os"
++	"sync"
++
++	"golang.zx2c4.com/wireguard/tun"
++)
++
++// basicTunDevice реализует tun.Device напрямую поверх открытого /dev/net/tun
++// (IFF_TUN|IFF_NO_PI без IFF_VNET_HDR и без netlink-монитора).
++// Используется под -no-nat на KeeneticOS 5.x, где OpkgTunN управляется NDMS.
++type basicTunDevice struct {
++	file      *os.File
++	name      string
++	mtu       int
++	events    chan tun.Event
++	closeOnce sync.Once
++}
++
++func newBasicTunDevice(file *os.File, name string, mtu int) *basicTunDevice {
++	events := make(chan tun.Event, 2)
++	events <- tun.EventUp
++	return &basicTunDevice{
++		file:   file,
++		name:   name,
++		mtu:    mtu,
++		events: events,
++	}
++}
++
++func (d *basicTunDevice) File() *os.File        { return d.file }
++func (d *basicTunDevice) MTU() (int, error)     { return d.mtu, nil }
++func (d *basicTunDevice) Name() (string, error) { return d.name, nil }
++func (d *basicTunDevice) Events() <-chan tun.Event {
++	return d.events
++}
++func (d *basicTunDevice) BatchSize() int { return 1 }
++
++func (d *basicTunDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
++	n, err := d.file.Read(bufs[0][offset:])
++	if err != nil {
++		return 0, err
++	}
++	sizes[0] = n
++	return 1, nil
++}
++
++func (d *basicTunDevice) Write(bufs [][]byte, offset int) (int, error) {
++	written := 0
++	for _, b := range bufs {
++		if offset >= len(b) {
++			continue
++		}
++		if _, err := d.file.Write(b[offset:]); err != nil {
++			return written, err
++		}
++		written++
++	}
++	return written, nil
++}
++
++func (d *basicTunDevice) Close() error {
++	var err error
++	d.closeOnce.Do(func() {
++		close(d.events)
++		if d.file != nil {
++			err = d.file.Close()
++		}
++	})
++	return err
++}
++
++// sharedTunMux мультиплексирует один OpkgTunN между wireguard-go и rawRouter
++// (режим Dual: RAW + WG на одном интерфейсе и одной подсети).
++type sharedTunMux struct {
++	file      *os.File
++	name      string
++	mtu       int
++	raw       *rawRouter
++	wgShim    *muxWGTunDevice
++	closeOnce sync.Once
++	done      chan struct{}
++}
++
++type muxWGTunDevice struct {
++	mux       *sharedTunMux
++	inCh      chan []byte
++	events    chan tun.Event
++	closeOnce sync.Once
++	closed    chan struct{}
++}
++
++func newSharedTunMux(name string, mtu int) (*sharedTunMux, error) {
++	tunFile, err := createBasicTUNFile(name, true)
++	if err != nil {
++		return nil, err
++	}
++	m := &sharedTunMux{
++		file: tunFile,
++		name: name,
++		mtu:  mtu,
++		done: make(chan struct{}),
++	}
++	events := make(chan tun.Event, 2)
++	events <- tun.EventUp
++	m.wgShim = &muxWGTunDevice{
++		mux:    m,
++		inCh:   make(chan []byte, 256),
++		events: events,
++		closed: make(chan struct{}),
++	}
++	m.raw = &rawRouter{
++		file:     tunFile,
++		sessions: make(map[string]*rawClientSessions),
++	}
++	go m.downlinkLoop()
++	log.Printf("[DUAL] Единый TUN %s поднят (WG: %s + RAW: %s), MTU %d", name, wgServerCIDR, rawServerCIDR, mtu)
++	return m, nil
++}
++
++func (m *sharedTunMux) WGDevice() tun.Device { return m.wgShim }
++func (m *sharedTunMux) RawRouter() *rawRouter { return m.raw }
++
++func (m *sharedTunMux) downlinkLoop() {
++	defer close(m.done)
++	buf := make([]byte, 2048)
++	for {
++		n, err := m.file.Read(buf)
++		if err != nil {
++			log.Printf("[DUAL] downlink остановлен: %v", err)
++			return
++		}
++		pkt := buf[:n]
++		if len(pkt) < 20 || pkt[0]>>4 != 4 {
++			continue
++		}
++		// Если пакет адресован активной RAW-сессии — отдаём в rawRouter.
++		if m.raw.dispatchDownlinkPacket(pkt) {
++			continue
++		}
++		// Иначе — в wireguard-go (неблокирующая отправка, чтобы перегрузка WG не тормозила RAW).
++		out := getBuf2048()[:len(pkt)]
++		copy(out, pkt)
++		select {
++		case m.wgShim.inCh <- out:
++		case <-m.wgShim.closed:
++			putBuf2048(out)
++			return
++		default:
++			putBuf2048(out)
++		}
++	}
++}
++
++func (m *sharedTunMux) Close() error {
++	var err error
++	m.closeOnce.Do(func() {
++		m.wgShim.markClosed()
++		if m.file != nil {
++			err = m.file.Close()
++		}
++		<-m.done
++	})
++	return err
++}
++
++func (d *muxWGTunDevice) markClosed() {
++	d.closeOnce.Do(func() {
++		close(d.closed)
++		close(d.events)
++	})
++}
++
++func (d *muxWGTunDevice) File() *os.File           { return nil }
++func (d *muxWGTunDevice) MTU() (int, error)        { return d.mux.mtu, nil }
++func (d *muxWGTunDevice) Name() (string, error)    { return d.mux.name, nil }
++func (d *muxWGTunDevice) Events() <-chan tun.Event { return d.events }
++func (d *muxWGTunDevice) BatchSize() int           { return 1 }
++
++func (d *muxWGTunDevice) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
++	select {
++	case pkt := <-d.inCh:
++		n := copy(bufs[0][offset:], pkt)
++		putBuf2048(pkt)
++		sizes[0] = n
++		return 1, nil
++	case <-d.closed:
++		return 0, io.EOF
++	}
++}
++
++func (d *muxWGTunDevice) Write(bufs [][]byte, offset int) (int, error) {
++	written := 0
++	for _, b := range bufs {
++		if offset >= len(b) {
++			continue
++		}
++		if _, err := d.mux.file.Write(b[offset:]); err != nil {
++			return written, err
++		}
++		written++
++	}
++	return written, nil
++}
++
++func (d *muxWGTunDevice) Close() error {
++	d.markClosed()
++	return nil
++}
+diff --git a/server/wireguard.go b/server/wireguard.go
+index e29e120..ef58c82 100644
+--- a/server/wireguard.go
++++ b/server/wireguard.go
+@@ -61,22 +61,38 @@ func (b *loopbackOnlyBind) Send(bufs [][]byte, endpoint conn.Endpoint) error {
+ }
+ 
+ func startUserspaceWG(keys *wgKeys, wgPort int) (*device.Device, error) {
+-	runCmdSilent("ip", "link", "del", wgIfaceName)
+-	time.Sleep(100 * time.Millisecond)
++	return startUserspaceWGWithTUN(keys, wgPort, nil)
++}
+ 
+-	tunDev, err := tun.CreateTUN(wgIfaceName, wgMTU)
+-	if err != nil {
+-		optimizedErr := err
+-		tunFile, fallbackErr := createBasicTUNFile(wgIfaceName, true)
+-		if fallbackErr != nil {
+-			return nil, fmt.Errorf("CreateTUN: %v; fallback: %w", optimizedErr, fallbackErr)
++func startUserspaceWGWithTUN(keys *wgKeys, wgPort int, externalTUN tun.Device) (*device.Device, error) {
++	var tunDev tun.Device
++	var err error
++	if externalTUN != nil {
++		tunDev = externalTUN
++	} else if noNAT {
++		tunFile, openErr := createBasicTUNFile(wgIfaceName, true)
++		if openErr != nil {
++			return nil, fmt.Errorf("open TUN %s: %w", wgIfaceName, openErr)
+ 		}
+-		tunDev, fallbackErr = tun.CreateTUNFromFile(tunFile, wgMTU)
+-		if fallbackErr != nil {
+-			tunFile.Close()
+-			return nil, fmt.Errorf("CreateTUN: %v; fallback init: %w", optimizedErr, fallbackErr)
++		tunDev = newBasicTunDevice(tunFile, wgIfaceName, wgMTU)
++	} else {
++		runCmdSilent("ip", "link", "del", wgIfaceName)
++		time.Sleep(100 * time.Millisecond)
++
++		tunDev, err = tun.CreateTUN(wgIfaceName, wgMTU)
++		if err != nil {
++			optimizedErr := err
++			tunFile, fallbackErr := createBasicTUNFile(wgIfaceName, true)
++			if fallbackErr != nil {
++				return nil, fmt.Errorf("CreateTUN: %v; fallback: %w", optimizedErr, fallbackErr)
++			}
++			tunDev, fallbackErr = tun.CreateTUNFromFile(tunFile, wgMTU)
++			if fallbackErr != nil {
++				tunFile.Close()
++				return nil, fmt.Errorf("CreateTUN: %v; fallback init: %w", optimizedErr, fallbackErr)
++			}
++			log.Printf("[WG] Совместимый TUN без VNET_HDR: %v", optimizedErr)
+ 		}
+-		log.Printf("[WG] Совместимый TUN без VNET_HDR: %v", optimizedErr)
+ 	}
+ 
+ 	ifaceName, err := tunDev.Name()
+@@ -99,48 +115,43 @@ func startUserspaceWG(keys *wgKeys, wgPort int) (*device.Device, error) {
+ 		return nil, fmt.Errorf("IpcSet: %w", err)
+ 	}
+ 
+-	for _, d := range db.Devices {
+-		pubHex, _ := b64ToHex(d.PubKey)
+-		if pubHex != "" {
+-			dev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, d.IP))
+-		}
+-	}
+-
+ 	if err := dev.Up(); err != nil {
+ 		dev.Close()
+ 		return nil, fmt.Errorf("device.Up: %w", err)
+ 	}
+ 
+-	if err := configureInterface(ifaceName); err != nil {
+-		dev.Close()
+-		return nil, err
+-	}
+-
+-	if err := setupFullConeNAT(ifaceName); err != nil {
+-		dev.Close()
+-		return nil, err
+-	}
+-
+-	go func() {
+-		uapiFile, err := ipc.UAPIOpen(ifaceName)
+-		if err != nil {
+-			return
++	if !noNAT {
++		if err := configureInterface(ifaceName); err != nil {
++			dev.Close()
++			return nil, err
+ 		}
+-		uapi, err := ipc.UAPIListen(ifaceName, uapiFile)
+-		if err != nil {
+-			return
++
++		if err := setupFullConeNAT(ifaceName); err != nil {
++			dev.Close()
++			return nil, err
+ 		}
+-		defer uapi.Close()
+-		for {
+-			c, err := uapi.Accept()
++
++		go func() {
++			uapiFile, err := ipc.UAPIOpen(ifaceName)
+ 			if err != nil {
+ 				return
+ 			}
+-			go dev.IpcHandle(c)
+-		}
+-	}()
++			uapi, err := ipc.UAPIListen(ifaceName, uapiFile)
++			if err != nil {
++				return
++			}
++			defer uapi.Close()
++			for {
++				c, err := uapi.Accept()
++				if err != nil {
++					return
++				}
++				go dev.IpcHandle(c)
++			}
++		}()
++	}
+ 
+-	log.Printf("[WG] Запущен на порту %d", wgPort)
++	log.Printf("[WG] Запущен на 127.0.0.1:%d | TUN: %s (%s)", wgPort, ifaceName, wgServerCIDR)
+ 	return dev, nil
+ }
+ 

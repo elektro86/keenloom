@@ -3,3 +3,7 @@
 Изменения протокольных ядер (`mrtt`, `qwdtt`), попадающие в релизы `cores-YYYYMMDD`.
 
 ## [Unreleased]
+
+### Изменения ядер
+
+- **qWDTT (`1.5.1-kl3`)**: добавлена поддержка режимов WireGuard (`-wg-iface`, `-wg-addr`, `-no-profile-api`) и `Dual` (одновременная работа RAW и WireGuard на одном `OpkgTunN` и одной подсети через `sharedTunMux`), а также клиентского режима `-mode wgtun` (WireGuard поверх переданного TUN fd с поддержкой `-notls` и автовыбором свободного loopback-порта). В режиме `-mode rawtun` отключено лишнее связывание локального UDP-порта `127.0.0.1:9000`.
