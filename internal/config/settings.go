@@ -111,6 +111,99 @@ func (s *SettingsStore) load() error {
 	return nil
 }
 
+// BranchSlug преобразует имя ветки GitHub в безопасный суффикс тега (совпадает с branch-build.yml).
+func BranchSlug(branch string) string {
+	s := strings.ToLower(strings.TrimSpace(branch))
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	prevDash := false
+	for _, r := range s {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'
+		if ok {
+			if r == '-' {
+				if prevDash {
+					continue
+				}
+				prevDash = true
+			} else {
+				prevDash = false
+			}
+			b.WriteRune(r)
+		} else {
+			if !prevDash {
+				b.WriteByte('-')
+				prevDash = true
+			}
+		}
+	}
+	slug := strings.Trim(b.String(), "-.")
+	if len(slug) > 40 {
+		slug = strings.TrimRight(slug[:40], "-.")
+	}
+	return slug
+}
+
+// inferPreReleaseBranchSlug извлекает slug ветки из версии формата X.Y.Z-<slug>.<N>
+// (например, "0.0.19-dev.6" -> "dev"). Локальная "0.1.0-dev" без ".<N>" не считается CI-веткой.
+func inferPreReleaseBranchSlug(ver string) string {
+	ver = strings.TrimSpace(strings.TrimPrefix(ver, "v"))
+	_, rest, ok := strings.Cut(ver, "-")
+	if !ok || rest == "" {
+		return ""
+	}
+	dot := strings.LastIndexByte(rest, '.')
+	if dot <= 0 || dot == len(rest)-1 {
+		return ""
+	}
+	numPart := rest[dot+1:]
+	for _, r := range numPart {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	slug := BranchSlug(rest[:dot])
+	if slug == "" || slug == "main" {
+		return ""
+	}
+	return slug
+}
+
+// EffectiveCoresManifestURL определяет итоговый URL манифеста ядер для текущей сборки:
+//   - Если пользователь указал нестандартный CoresManifestURL, он используется напрямую.
+//   - Если текущая сборка собрана из не-main ветки (buildBranch или pre-release X.Y.Z-<slug>.<N>),
+//     автоматически подставляется branch-<slug>/cores-manifest.json с fallback на DefaultCoresManifestURL.
+//   - Для стабильных сборок main используется DefaultCoresManifestURL.
+func (s Settings) EffectiveCoresManifestURL(buildBranch, buildVersion string) (primary, fallback, branchTag string) {
+	configured := strings.TrimSpace(s.CoresManifestURL)
+	if configured == "" {
+		configured = DefaultCoresManifestURL
+	}
+	if configured != DefaultCoresManifestURL {
+		return configured, "", ""
+	}
+
+	slug := ""
+	if b := strings.TrimSpace(buildBranch); b != "" && b != "main" {
+		slug = BranchSlug(b)
+	}
+	if slug == "" && strings.TrimSpace(buildBranch) == "" {
+		slug = inferPreReleaseBranchSlug(buildVersion)
+	}
+	if slug == "" || slug == "main" {
+		return DefaultCoresManifestURL, "", ""
+	}
+
+	repo := strings.TrimSpace(s.GitHubRepo)
+	if repo == "" {
+		repo = DefaultGitHubRepo
+	}
+	tag := "branch-" + slug
+	branchURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/cores-manifest.json", repo, tag)
+	return branchURL, DefaultCoresManifestURL, tag
+}
+
 func (s *SettingsStore) Get() Settings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

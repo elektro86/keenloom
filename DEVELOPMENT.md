@@ -85,8 +85,9 @@ git checkout -b dev   # или push в существующую ветку
 git push -u origin dev
 ```
 
-- Workflow прогоняет `go vet ./...`, `go test -race ./...`, собирает фронтенд и 3 `.ipk` под `aarch64-3.10`, `mipsel-3.4`, `mips-3.4` с версией вида `<next_patch>-<slug>.<commits>` (например, `0.0.16-dev.3` — автоматически от последнего релизного тега и числа коммитов с него).
+- Workflow прогоняет `go vet ./...`, `go test -race ./...`, собирает фронтенд и 3 `.ipk` под `aarch64-3.10`, `mipsel-3.4`, `mips-3.4` с версией вида `<next_patch>-<slug>.<commits>` (например, `0.0.16-dev.3` — автоматически от последнего релизного тега и числа коммитов с него) и вшивает имя ветки в `version.Branch`.
 - Создаётся или обновляется rolling pre-release с тегом `branch-<slug>` (например, `branch-dev`), куда загружаются `.ipk`, `branch-manifest.json` и `install-branch.sh` (устаревшие `.ipk` прошлого прогона удаляются).
+- **Тестовые протокольные ядра ветки:** если в ветке изменены файлы в `engines-specs/` или `scripts/build-cores.sh` относительно `main`, отдельный job `build-branch-cores` (Go `1.26.x`, с кэшированием по `cores-specs.sha256`) собирает изменившиеся движки, дополняет неизменённые из `cores-latest`, подписывает Ed25519 и публикует `cores-manifest.json` + `keenloom-core-*.tar.gz` прямо в `branch-<slug>` (не затрагивая `cores-latest` для `main`). Сборки веток автоматически используют `branch-<slug>/cores-manifest.json` с fallback на `cores-latest` при HTTP 404.
 - Переключиться на тестовую ветку на роутере можно в Web UI (**Настройки → Обновления**) либо одной командой по SSH:
   ```sh
   wget -qO- https://github.com/<owner>/keenloom/releases/download/branch-dev/install-branch.sh | sh

@@ -111,3 +111,66 @@ func TestIsVersionLess(t *testing.T) {
 		}
 	}
 }
+
+func TestRefreshManifestWithFallback(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+
+	sign := func(ver string) Manifest {
+		m := Manifest{
+			GeneratedAt: "2026-12-13T00:00:00Z",
+			Engines: map[string]EngineManifestEntry{
+				"qwdtt": {Version: ver, Binaries: []string{"qwdtt-server", "qwdtt-client"}},
+			},
+		}
+		raw, _ := json.Marshal(m)
+		m.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, raw))
+		return m
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/branch-dev/cores-manifest.json":
+			_ = json.NewEncoder(w).Encode(sign("1.5.1-kl3"))
+		case "/branch-ui-only/cores-manifest.json":
+			http.NotFound(w, r)
+		case "/branch-bad-sig/cores-manifest.json":
+			m := sign("1.5.1-kl3")
+			m.Signature = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+			_ = json.NewEncoder(w).Encode(m)
+		case "/cores-latest/cores-manifest.json":
+			_ = json.NewEncoder(w).Encode(sign("1.5.1-kl2"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	mgr := NewManager(t.TempDir(), "aarch64-3.10", pubB64, srv.Client())
+
+	// 1. Primary 200 -> используется branch-dev.
+	m, used, err := mgr.RefreshManifestWithFallback(context.Background(), srv.URL+"/branch-dev/cores-manifest.json", srv.URL+"/cores-latest/cores-manifest.json")
+	if err != nil {
+		t.Fatalf("primary 200 failed: %v", err)
+	}
+	if m.Engines["qwdtt"].Version != "1.5.1-kl3" || used != srv.URL+"/branch-dev/cores-manifest.json" {
+		t.Fatalf("unexpected primary result: ver=%q used=%q", m.Engines["qwdtt"].Version, used)
+	}
+
+	// 2. Primary 404 -> безопасный откат на cores-latest.
+	m, used, err = mgr.RefreshManifestWithFallback(context.Background(), srv.URL+"/branch-ui-only/cores-manifest.json", srv.URL+"/cores-latest/cores-manifest.json")
+	if err != nil {
+		t.Fatalf("fallback on 404 failed: %v", err)
+	}
+	if m.Engines["qwdtt"].Version != "1.5.1-kl2" || used != srv.URL+"/cores-latest/cores-manifest.json" || mgr.ManifestURL() != used {
+		t.Fatalf("unexpected fallback result: ver=%q used=%q", m.Engines["qwdtt"].Version, used)
+	}
+
+	// 3. Невалидная подпись Ed25519 на primary НЕ должна молча откатываться.
+	if _, _, err := mgr.RefreshManifestWithFallback(context.Background(), srv.URL+"/branch-bad-sig/cores-manifest.json", srv.URL+"/cores-latest/cores-manifest.json"); err == nil {
+		t.Fatalf("expected signature verification error, got nil")
+	}
+}

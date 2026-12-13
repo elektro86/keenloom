@@ -24,6 +24,9 @@ import (
 
 const DefaultCoresDir = "/opt/lib/keenloom/cores"
 
+// ErrManifestNotFound возвращается при HTTP 404 на URL манифеста (например, для ветки без своих ядер).
+var ErrManifestNotFound = errors.New("cores manifest not found")
+
 type InstalledMeta struct {
 	Engine      string    `json:"engine"`
 	Version     string    `json:"version"`
@@ -48,13 +51,14 @@ type CoreStatus struct {
 }
 
 type Manager struct {
-	mu         sync.RWMutex
-	baseDir    string
-	arch       string
-	pubKeyB64  string
-	httpClient *http.Client
-	manifest   *Manifest
-	known      []string
+	mu          sync.RWMutex
+	baseDir     string
+	arch        string
+	pubKeyB64   string
+	httpClient  *http.Client
+	manifest    *Manifest
+	manifestURL string
+	known       []string
 }
 
 func NewManager(baseDir, arch, pubKeyB64 string, httpClient *http.Client) *Manager {
@@ -102,6 +106,12 @@ func (m *Manager) HasManifest() bool {
 	return m.manifest != nil
 }
 
+func (m *Manager) ManifestURL() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.manifestURL
+}
+
 func (m *Manager) BinaryPath(engine, binName string) string {
 	return filepath.Join(m.baseDir, engine, binName)
 }
@@ -121,6 +131,9 @@ func (m *Manager) RefreshManifest(ctx context.Context, manifestURL string) (Mani
 		return Manifest{}, fmt.Errorf("fetch cores manifest: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return Manifest{}, fmt.Errorf("%w (HTTP 404)", ErrManifestNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return Manifest{}, fmt.Errorf("cores manifest HTTP %d", resp.StatusCode)
 	}
@@ -133,8 +146,27 @@ func (m *Manager) RefreshManifest(ctx context.Context, manifestURL string) (Mani
 	}
 	m.mu.Lock()
 	m.manifest = &parsed
+	m.manifestURL = manifestURL
 	m.mu.Unlock()
 	return parsed, nil
+}
+
+// RefreshManifestWithFallback загружает манифест с primaryURL, а при HTTP 404
+// (например, если в тестовой ветке ядра не пересобирались) откатывается на fallbackURL.
+// Ошибки сети, парсинга и проверки подписи Ed25519 не маскируются.
+func (m *Manager) RefreshManifestWithFallback(ctx context.Context, primaryURL, fallbackURL string) (Manifest, string, error) {
+	parsed, err := m.RefreshManifest(ctx, primaryURL)
+	if err == nil {
+		return parsed, primaryURL, nil
+	}
+	if fallbackURL != "" && fallbackURL != primaryURL && errors.Is(err, ErrManifestNotFound) {
+		parsed, fbErr := m.RefreshManifest(ctx, fallbackURL)
+		if fbErr != nil {
+			return Manifest{}, "", fbErr
+		}
+		return parsed, fallbackURL, nil
+	}
+	return Manifest{}, "", err
 }
 
 func (m *Manager) ListStatus() []CoreStatus {

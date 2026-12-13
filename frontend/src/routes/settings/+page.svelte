@@ -743,7 +743,17 @@
 				<div class="flex flex-col gap-4">
 					<div class="kl-card p-4 flex items-center justify-between flex-wrap gap-3">
 						<div>
-							<div class="font-semibold text-[16px]">Компоненты KeenLoom</div>
+							<div class="flex items-center gap-2 flex-wrap">
+								<div class="font-semibold text-[16px]">Компоненты KeenLoom</div>
+								{#if app.systemInfo?.coresManifestBranchTag}
+									<span
+										class="kl-badge kl-badge-blue mono"
+										title="Для текущей веточной сборки автоматически используются тестовые ядра из {app.systemInfo.coresManifestBranchTag} (при отсутствии — откат на cores-latest)"
+									>
+										ядра: {app.systemInfo.coresManifestBranchTag}
+									</span>
+								{/if}
+							</div>
 							<div class="text-[13px] mt-0.5" style="color: var(--text-muted);">
 								Устанавливайте только нужные инструменты и их ядра. Неустановленные компоненты скрыты из меню и не расходуют ресурсы роутера.
 							</div>
@@ -1218,6 +1228,11 @@
 						<div class="flex flex-col gap-1.5">
 							<label for="coresManifestUrl" class="kl-label">URL манифеста ядер (cores-manifest.json)</label>
 							<input id="coresManifestUrl" class="kl-input mono" type="text" bind:value={coresManifestUrl} required />
+							{#if app.systemInfo?.coresManifestBranchTag && app.systemInfo?.effectiveCoresManifestUrl}
+								<span class="kl-hint">
+									Для текущей веточной сборки автоматически используется <span class="mono">{app.systemInfo.coresManifestBranchTag}</span> (с откатом на <span class="mono">cores-latest</span>, если ядра в ветке не менялись).
+								</span>
+							{/if}
 						</div>
 
 						{#if errorMsg}

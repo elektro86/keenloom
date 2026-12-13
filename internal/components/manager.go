@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/cores"
+	"github.com/nikpsov/keenloom/internal/version"
 )
 
 var (
@@ -312,7 +313,8 @@ func (m *Manager) ensureManifestLoaded(ctx context.Context) error {
 	if m.pctx.Settings == nil {
 		return errors.New("настройки манифеста ядер недоступны")
 	}
-	_, err := m.pctx.Cores.RefreshManifest(ctx, m.pctx.Settings.Get().CoresManifestURL)
+	primary, fallback, _ := m.pctx.Settings.Get().EffectiveCoresManifestURL(version.Branch, version.Version)
+	_, _, err := m.pctx.Cores.RefreshManifestWithFallback(ctx, primary, fallback)
 	return err
 }
 
@@ -410,8 +412,8 @@ func (m *Manager) Uninstall(ctx context.Context, id string, purgeData bool) (Com
 // RefreshManifest обновляет манифест ядер/артефактов и рассылает обновление списка компонентов.
 func (m *Manager) RefreshManifest(ctx context.Context) ([]ComponentView, error) {
 	if m.pctx.Cores != nil && m.pctx.Settings != nil {
-		url := m.pctx.Settings.Get().CoresManifestURL
-		if _, err := m.pctx.Cores.RefreshManifest(ctx, url); err != nil {
+		primary, fallback, _ := m.pctx.Settings.Get().EffectiveCoresManifestURL(version.Branch, version.Version)
+		if _, _, err := m.pctx.Cores.RefreshManifestWithFallback(ctx, primary, fallback); err != nil {
 			return nil, err
 		}
 	}

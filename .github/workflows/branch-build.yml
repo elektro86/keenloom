@@ -6,6 +6,12 @@ on:
       - main
       - gh-pages
   workflow_dispatch:
+    inputs:
+      rebuild_cores:
+        description: 'Force rebuild of changed protocol cores for this branch'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -17,6 +23,12 @@ concurrency:
 jobs:
   build-branch:
     runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.meta.outputs.branch }}
+      slug: ${{ steps.meta.outputs.slug }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -82,6 +94,7 @@ jobs:
       - name: Build & package all architectures
         run: |
           VER="${{ steps.meta.outputs.version }}"
+          export BUILD_BRANCH="${{ steps.meta.outputs.branch }}"
           for ARCH in aarch64-3.10 mipsel-3.4 mips-3.4; do
             bash ./scripts/build-backend.sh "$VER" "$ARCH"
             bash ./scripts/build-ipk.sh "$VER" "$ARCH"
@@ -129,8 +142,244 @@ jobs:
             wget -qO- https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.tag }}/install-branch.sh | sh
             ```
             После установки ветку можно выбирать и переключать обратно на `main` прямо в Web UI: **Настройки → Обновления**.
+            Если в этой ветке изменены спецификации/патчи протокольных ядер (`engines-specs/`), тестовые ядра и `cores-manifest.json` автоматически публикуются в этот же pre-release (без влияния на `cores-latest` для `main`).
           files: |
             dist/ipk/*.ipk
             dist/ipk/SHA256SUMS.txt
             dist/ipk/branch-manifest.json
             dist/ipk/install-branch.sh
+
+  build-branch-cores:
+    needs: build-branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect core changes vs main & check branch cache
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH_TAG: ${{ needs.build-branch.outputs.tag }}
+          FORCE_REBUILD: ${{ inputs.rebuild_cores || false }}
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main || true
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, urllib.request
+
+          tag = os.environ["BRANCH_TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          force = os.environ.get("FORCE_REBUILD", "").lower() == "true"
+          out_gh = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+
+          def set_out(k, v):
+              with out_gh.open("a", encoding="utf-8") as f:
+                  f.write(f"{k}={v}\n")
+
+          # Вычисляем детерминированный хэш всех спецификаций и патчей ядер (без CHANGELOG.md).
+          h = hashlib.sha256()
+          tracked_files = []
+          for p in [pathlib.Path("engines-specs/manifest.json"), pathlib.Path("scripts/build-cores.sh")]:
+              if p.exists():
+                  tracked_files.append(p)
+          for p in sorted(pathlib.Path("engines-specs").glob("*/patches/*")):
+              if p.is_file():
+                  tracked_files.append(p)
+          for p in tracked_files:
+              h.update(p.as_posix().encode("utf-8") + b"\0")
+              h.update(p.read_bytes() + b"\0")
+          specs_hash = h.hexdigest()
+
+          # Сравниваем спецификации движков с origin/main.
+          head_spec = json.loads(pathlib.Path("engines-specs/manifest.json").read_text(encoding="utf-8"))
+          try:
+              main_spec_raw = subprocess.check_output(
+                  ["git", "show", "origin/main:engines-specs/manifest.json"], text=True
+              )
+              main_spec = json.loads(main_spec_raw)
+          except Exception:
+              main_spec = {}
+
+          script_changed = (
+              subprocess.run(
+                  ["git", "diff", "--quiet", "origin/main", "--", "scripts/build-cores.sh"]
+              ).returncode != 0
+          )
+
+          changed_engines = []
+          for eng in ("mrtt", "qwdtt"):
+              keys = ("repo", "branch", "revision", "version", "binaries", "minKeenloomVersion")
+              cur_e = {k: head_spec.get(eng, {}).get(k) for k in keys}
+              main_e = {k: main_spec.get(eng, {}).get(k) for k in keys}
+              patch_changed = (
+                  subprocess.run(
+                      ["git", "diff", "--quiet", "origin/main", "--", f"engines-specs/{eng}/patches"]
+                  ).returncode != 0
+              )
+              if script_changed or patch_changed or cur_e != main_e:
+                  changed_engines.append(eng)
+
+          print(f"specs_hash={specs_hash} changed_engines={changed_engines} force={force}")
+          set_out("specs_hash", specs_hash)
+
+          if not changed_engines:
+              set_out("mode", "clean")
+              set_out("engines", "")
+              raise SystemExit(0)
+
+          # Проверяем, не собраны ли уже ядра для этого specs_hash в релизе branch-<slug>.
+          if not force:
+              tmp = pathlib.Path("/tmp/branch-cores-cache")
+              tmp.mkdir(parents=True, exist_ok=True)
+              dl = subprocess.run(
+                  ["gh", "release", "download", tag, "-p", "cores-specs.sha256", "-D", str(tmp), "--clobber"],
+                  capture_output=True, text=True,
+              )
+              assets_proc = subprocess.run(
+                  ["gh", "release", "view", tag, "--json", "assets", "--jq", ".assets[].name"],
+                  capture_output=True, text=True,
+              )
+              asset_names = set(assets_proc.stdout.splitlines()) if assets_proc.returncode == 0 else set()
+              cached_hash = (tmp / "cores-specs.sha256").read_text(encoding="utf-8").strip() if dl.returncode == 0 else ""
+              all_tarballs_present = all(
+                  f"keenloom-core-{eng}-{arch}.tar.gz" in asset_names
+                  for eng in changed_engines
+                  for arch in ("aarch64-3.10", "mipsel-3.4", "mips-3.4")
+              )
+              if cached_hash == specs_hash and "cores-manifest.json" in asset_names and all_tarballs_present:
+                  print("Branch cores cache hit — skipping rebuild")
+                  set_out("mode", "cached")
+                  set_out("engines", ",".join(changed_engines))
+                  raise SystemExit(0)
+
+          # Пробуем получить стабильный cores-latest/cores-manifest.json, чтобы переиспользовать неизменённые ядра.
+          latest_manifest_path = pathlib.Path("/tmp/cores-latest-manifest.json")
+          latest_engines = {}
+          try:
+              url = f"https://github.com/{repo}/releases/download/cores-latest/cores-manifest.json"
+              with urllib.request.urlopen(url, timeout=15) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+                  latest_engines = data.get("engines", {})
+                  latest_manifest_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          except Exception as e:
+              print(f"WARN: unable to fetch cores-latest manifest ({e}); will build all engines")
+
+          build_engines = list(changed_engines)
+          for eng in ("mrtt", "qwdtt"):
+              if eng not in build_engines and eng not in latest_engines:
+                  build_engines.append(eng)
+
+          print(f"Will build engines: {build_engines}")
+          set_out("mode", "build")
+          set_out("engines", ",".join(build_engines))
+          PY
+
+      - name: Setup Go 1.26.x for protocol cores
+        if: steps.detect.outputs.mode == 'build'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      - name: Build changed protocol cores for branch
+        if: steps.detect.outputs.mode == 'build'
+        run: |
+          TAG="${{ needs.build-branch.outputs.tag }}"
+          BASE_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          IFS=',' read -r -a ENGINES <<< "${{ steps.detect.outputs.engines }}"
+          for eng in "${ENGINES[@]}"; do
+            [ -n "$eng" ] || continue
+            bash ./scripts/build-cores.sh "$eng" "$BASE_URL"
+          done
+
+      - name: Generate branch cores-manifest.json
+        if: steps.detect.outputs.mode == 'build'
+        env:
+          BRANCH_TAG: ${{ needs.build-branch.outputs.tag }}
+          SPECS_HASH: ${{ steps.detect.outputs.specs_hash }}
+        run: |
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, pathlib
+
+          out = pathlib.Path("dist/cores")
+          out.mkdir(parents=True, exist_ok=True)
+          spec = json.loads(pathlib.Path("engines-specs/manifest.json").read_text(encoding="utf-8"))
+          tag = os.environ["BRANCH_TAG"]
+          base_url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}"
+
+          latest_path = pathlib.Path("/tmp/cores-latest-manifest.json")
+          latest_engines = {}
+          if latest_path.exists():
+              latest_engines = json.loads(latest_path.read_text(encoding="utf-8")).get("engines", {})
+
+          manifest = {
+              "generatedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "engines": {},
+          }
+          for eng in ("mrtt", "qwdtt"):
+              arts = {}
+              for arch in ("aarch64-3.10", "mipsel-3.4", "mips-3.4"):
+                  p = out / f"keenloom-core-{eng}-{arch}.tar.gz"
+                  if p.exists():
+                      data = p.read_bytes()
+                      arts[arch] = {
+                          "url": f"{base_url}/{p.name}",
+                          "sha256": hashlib.sha256(data).hexdigest(),
+                          "size": len(data),
+                      }
+              if arts:
+                  entry = {
+                      "version": spec[eng]["version"],
+                      "upstreamSha": spec[eng]["revision"],
+                      "binaries": spec[eng]["binaries"],
+                      "artifacts": arts,
+                  }
+                  if spec[eng].get("minKeenloomVersion"):
+                      entry["minKeenloomVersion"] = spec[eng]["minKeenloomVersion"]
+                  manifest["engines"][eng] = entry
+              elif eng in latest_engines:
+                  manifest["engines"][eng] = latest_engines[eng]
+
+          (out / "cores-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          (out / "cores-specs.sha256").write_text(os.environ["SPECS_HASH"] + "\n", encoding="utf-8")
+          PY
+
+      - name: Sign branch cores-manifest.json (Ed25519)
+        if: steps.detect.outputs.mode == 'build'
+        env:
+          CORES_ED25519_PRIVATE_KEY: ${{ secrets.CORES_ED25519_PRIVATE_KEY }}
+        run: |
+          if [ -n "$CORES_ED25519_PRIVATE_KEY" ]; then
+            go run ./cmd/sign-manifest -in dist/cores/cores-manifest.json
+          else
+            echo "::warning::CORES_ED25519_PRIVATE_KEY secret is not set; publishing unsigned branch cores-manifest.json"
+          fi
+
+      - name: Upload branch cores to pre-release
+        if: steps.detect.outputs.mode == 'build'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.build-branch.outputs.tag }}"
+          # Удаляем устаревшие .tar.gz ядер, которые больше не собираются в этой ветке.
+          EXISTING="$(gh release view "$TAG" --json assets --jq '.assets[].name | select(startswith("keenloom-core-"))' || true)"
+          for a in $EXISTING; do
+            if [ ! -f "dist/cores/$a" ]; then
+              gh release delete-asset "$TAG" "$a" --yes || true
+            fi
+          done
+          gh release upload "$TAG" --clobber \
+            dist/cores/cores-manifest.json \
+            dist/cores/cores-specs.sha256 \
+            dist/cores/keenloom-core-*.tar.gz
+
+      - name: Remove stale branch core assets when specs match main
+        if: steps.detect.outputs.mode == 'clean'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.build-branch.outputs.tag }}"
+          ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name | select(. == "cores-manifest.json" or . == "cores-specs.sha256" or startswith("keenloom-core-"))' || true)"
+          for a in $ASSETS; do
+            gh release delete-asset "$TAG" "$a" --yes || true
+          done

@@ -41,3 +41,64 @@ func TestSettingsStoreLifecycle(t *testing.T) {
 		t.Fatalf("reloaded mismatch: got %+v want %+v", reloaded.Get(), updated)
 	}
 }
+
+func TestEffectiveCoresManifestURL(t *testing.T) {
+	def := DefaultSettings()
+
+	t.Run("main release uses default", func(t *testing.T) {
+		p, fb, tag := def.EffectiveCoresManifestURL("main", "0.0.19")
+		if p != DefaultCoresManifestURL || fb != "" || tag != "" {
+			t.Fatalf("got (%q, %q, %q), want default only", p, fb, tag)
+		}
+	})
+
+	t.Run("local dev build without commit count stays on default", func(t *testing.T) {
+		p, fb, tag := def.EffectiveCoresManifestURL("", "0.1.0-dev")
+		if p != DefaultCoresManifestURL || fb != "" || tag != "" {
+			t.Fatalf("got (%q, %q, %q), want default", p, fb, tag)
+		}
+	})
+
+	t.Run("dev branch build auto-selects branch-dev with fallback", func(t *testing.T) {
+		p, fb, tag := def.EffectiveCoresManifestURL("dev", "0.0.19-dev.7")
+		want := "https://github.com/nikpsov/keenloom/releases/download/branch-dev/cores-manifest.json"
+		if p != want || fb != DefaultCoresManifestURL || tag != "branch-dev" {
+			t.Fatalf("got (%q, %q, %q), want (%q, %q, %q)", p, fb, tag, want, DefaultCoresManifestURL, "branch-dev")
+		}
+	})
+
+	t.Run("feature branch with slash slugifies cleanly", func(t *testing.T) {
+		p, fb, tag := def.EffectiveCoresManifestURL("feat/WG_Test", "0.0.19-feat-wg_test.2")
+		want := "https://github.com/nikpsov/keenloom/releases/download/branch-feat-wg_test/cores-manifest.json"
+		if p != want || fb != DefaultCoresManifestURL || tag != "branch-feat-wg_test" {
+			t.Fatalf("got (%q, %q, %q), want (%q, %q, %q)", p, fb, tag, want, DefaultCoresManifestURL, "branch-feat-wg_test")
+		}
+	})
+
+	t.Run("pre-release version fallback when buildBranch empty", func(t *testing.T) {
+		p, fb, tag := def.EffectiveCoresManifestURL("", "0.0.19-dev.6")
+		want := "https://github.com/nikpsov/keenloom/releases/download/branch-dev/cores-manifest.json"
+		if p != want || fb != DefaultCoresManifestURL || tag != "branch-dev" {
+			t.Fatalf("got (%q, %q, %q), want (%q, %q, %q)", p, fb, tag, want, DefaultCoresManifestURL, "branch-dev")
+		}
+	})
+
+	t.Run("custom manifest url overrides auto branch", func(t *testing.T) {
+		custom := def
+		custom.CoresManifestURL = "https://mirror.example/cores-manifest.json"
+		p, fb, tag := custom.EffectiveCoresManifestURL("dev", "0.0.19-dev.7")
+		if p != custom.CoresManifestURL || fb != "" || tag != "" {
+			t.Fatalf("got (%q, %q, %q), want custom only", p, fb, tag)
+		}
+	})
+
+	t.Run("custom github repo is honored", func(t *testing.T) {
+		fork := def
+		fork.GitHubRepo = "alice/keenloom-fork"
+		p, fb, tag := fork.EffectiveCoresManifestURL("dev", "0.0.19-dev.1")
+		want := "https://github.com/alice/keenloom-fork/releases/download/branch-dev/cores-manifest.json"
+		if p != want || fb != DefaultCoresManifestURL || tag != "branch-dev" {
+			t.Fatalf("got (%q, %q, %q), want (%q, %q, %q)", p, fb, tag, want, DefaultCoresManifestURL, "branch-dev")
+		}
+	})
+}

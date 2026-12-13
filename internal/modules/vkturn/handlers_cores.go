@@ -5,6 +5,7 @@ import (
 
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/cores"
+	"github.com/nikpsov/keenloom/internal/version"
 )
 
 type coreHandlers struct {
@@ -39,8 +40,8 @@ func (h *coreHandlers) Refresh(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "менеджер ядер не инициализирован", "UNAVAILABLE")
 		return
 	}
-	url := h.settings.Get().CoresManifestURL
-	if _, err := h.mgr.RefreshManifest(r.Context(), url); err != nil {
+	primary, fallback, _ := h.settings.Get().EffectiveCoresManifestURL(version.Branch, version.Version)
+	if _, _, err := h.mgr.RefreshManifestWithFallback(r.Context(), primary, fallback); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error(), "MANIFEST_ERROR")
 		return
 	}

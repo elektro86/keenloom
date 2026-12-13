@@ -121,27 +121,33 @@ func (h *SystemHandlers) Info(w http.ResponseWriter, r *http.Request) {
 		exits = h.exits.List()
 	}
 
+	cfg := h.settings.Get()
+	effectiveCoresURL, _, coresBranchTag := cfg.EffectiveCoresManifestURL(version.Branch, version.Version)
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":        version.Version,
-		"commit":         version.Commit,
-		"buildDate":      version.BuildDate,
-		"hostname":       hostname,
-		"goArch":         runtime.GOARCH,
-		"goOS":           runtime.GOOS,
-		"entwareArch":    h.entwareArch,
-		"kernelRelease":  readKernelRelease(),
-		"uptimeSec":      int64(time.Since(h.startedAt).Seconds()),
-		"memTotalMB":     totalMB,
-		"memFreeMB":      freeMB,
-		"appAllocMB":     int(m.Sys / (1024 * 1024)),
-		"ndmsReady":      ndmsReady,
-		"osSupported":    !ndmsReady || routerInfo.SupportsOpkgTun,
-		"router":         routerInfo,
-		"opkgTunMax":     ndms.MaxOpkgTunIndex(arch) + 1,
-		"hooksInstalled": h.hooksInstalled,
-		"exits":          exits,
-		"listenPort":     h.settings.Get().ListenPort,
-		"updateBranch":   h.settings.Get().UpdateBranch,
+		"version":                   version.Version,
+		"commit":                    version.Commit,
+		"buildDate":                 version.BuildDate,
+		"buildBranch":               version.Branch,
+		"hostname":                  hostname,
+		"goArch":                    runtime.GOARCH,
+		"goOS":                      runtime.GOOS,
+		"entwareArch":               h.entwareArch,
+		"kernelRelease":             readKernelRelease(),
+		"uptimeSec":                 int64(time.Since(h.startedAt).Seconds()),
+		"memTotalMB":                totalMB,
+		"memFreeMB":                 freeMB,
+		"appAllocMB":                int(m.Sys / (1024 * 1024)),
+		"ndmsReady":                 ndmsReady,
+		"osSupported":               !ndmsReady || routerInfo.SupportsOpkgTun,
+		"router":                    routerInfo,
+		"opkgTunMax":                ndms.MaxOpkgTunIndex(arch) + 1,
+		"hooksInstalled":            h.hooksInstalled,
+		"exits":                     exits,
+		"listenPort":                cfg.ListenPort,
+		"updateBranch":              cfg.UpdateBranch,
+		"effectiveCoresManifestUrl": effectiveCoresURL,
+		"coresManifestBranchTag":    coresBranchTag,
 	})
 }
 

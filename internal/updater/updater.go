@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/cores"
 	"github.com/nikpsov/keenloom/internal/version"
 )
@@ -100,36 +101,7 @@ func (u *Updater) WithGitHubBases(apiBase, webBase string) *Updater {
 
 // BranchSlug преобразует имя ветки GitHub в безопасный суффикс тега (совпадает с branch-build.yml).
 func BranchSlug(branch string) string {
-	s := strings.ToLower(strings.TrimSpace(branch))
-	if s == "" {
-		return ""
-	}
-	var b strings.Builder
-	prevDash := false
-	for _, r := range s {
-		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'
-		if ok {
-			if r == '-' {
-				if prevDash {
-					continue
-				}
-				prevDash = true
-			} else {
-				prevDash = false
-			}
-			b.WriteRune(r)
-		} else {
-			if !prevDash {
-				b.WriteByte('-')
-				prevDash = true
-			}
-		}
-	}
-	slug := strings.Trim(b.String(), "-.")
-	if len(slug) > 40 {
-		slug = strings.TrimRight(slug[:40], "-.")
-	}
-	return slug
+	return config.BranchSlug(branch)
 }
 
 func shortCommit(c string) string {

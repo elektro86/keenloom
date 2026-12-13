@@ -74,6 +74,7 @@ export interface SystemInfo {
 	version: string;
 	commit: string;
 	buildDate: string;
+	buildBranch?: string;
 	hostname: string;
 	goArch: string;
 	goOS: string;
@@ -91,6 +92,8 @@ export interface SystemInfo {
 	exits: ExitDescriptor[] | null;
 	listenPort: number;
 	updateBranch?: string;
+	effectiveCoresManifestUrl?: string;
+	coresManifestBranchTag?: string;
 }
 
 export interface ProcessUsage {
