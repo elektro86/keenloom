@@ -631,8 +631,8 @@
 								value={theme.mode}
 								onchange={(e) => theme.set((e.currentTarget as HTMLSelectElement).value as ThemeMode)}
 							>
-								<option value="dark">KeeneticOS — Тёмная</option>
-								<option value="light">KeeneticOS — Светлая</option>
+								<option value="dark">Тёмная</option>
+								<option value="light">Светлая</option>
 								<option value="system">Системная (сейчас: {theme.systemDark ? 'тёмная' : 'светлая'})</option>
 							</select>
 						</div>

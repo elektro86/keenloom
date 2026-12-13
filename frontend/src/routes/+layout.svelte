@@ -169,7 +169,7 @@
 	</main>
 {:else}
 	<div class="kl-shell" class:is-collapsed={ui.sidebarCollapsed} class:is-drawer-open={mobileOpen}>
-		<!-- Full-width KeeneticOS-style Top Bar -->
+		<!-- Full-width Top Bar -->
 		<header class="kl-topbar">
 			<div class="kl-topbar-left">
 				<button
