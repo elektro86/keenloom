@@ -125,7 +125,7 @@
 	let activeLink = $state('');
 	let activeLinkQR = $state('');
 	let activeIosLink = $state('');
-	let activeIosLinkLabel = $state('CSQTT');
+	let activeIosLinkLabel = $state('WDTT (iOS / YPtun)');
 	let activeIosLinkQR = $state('');
 	let activeLinkFormat = $state<'primary' | 'ios'>('primary');
 	let linkCopied = $state(false);
@@ -473,7 +473,7 @@
 				activeLink = res.link;
 				activeLinkQR = res.qrDataUrl ?? '';
 				activeIosLink = res.iosLink ?? '';
-				activeIosLinkLabel = res.iosLinkLabel || (srv.engine === 'qwdtt' ? 'WDTT (iOS / YPtun)' : 'CSQTT');
+				activeIosLinkLabel = res.iosLinkLabel || 'WDTT (iOS / YPtun)';
 				activeIosLinkQR = res.iosQrDataUrl ?? '';
 				activeLinkFormat = 'primary';
 				linkCopied = false;
@@ -522,7 +522,7 @@
 			activeLink = res.link;
 			activeLinkQR = res.qrDataUrl ?? '';
 			activeIosLink = res.iosLink ?? '';
-			activeIosLinkLabel = res.iosLinkLabel || (srv.engine === 'qwdtt' ? 'WDTT (iOS / YPtun)' : 'CSQTT');
+			activeIosLinkLabel = res.iosLinkLabel || 'WDTT (iOS / YPtun)';
 			activeIosLinkQR = res.iosQrDataUrl ?? '';
 			activeLinkFormat = 'primary';
 			linkCopied = false;
@@ -805,7 +805,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="srvEng" class="kl-label">Движок</label>
-							<InfoTip text="MRTT / CSQTT — поддерживает выдачу доступа клиентам без их аккаунта VK/MAX и экспорт в оба формата ссылок. qWDTT — туннель в режиме RAW." />
+							<InfoTip text="MRTT — поддерживает выдачу доступа клиентам без их аккаунта VK/MAX (клиенты MRTT / Rawline). qWDTT / WDTT — режимы Dual (RAW + WireGuard), RAW и WireGuard (совместим с qWDTT, YPtun и vk-turn-proxy-ios)." />
 						</div>
 						<select
 							id="srvEng"
@@ -814,8 +814,8 @@
 							bind:value={srvEngine}
 							onchange={() => applySuggestion(srvEngine, true)}
 						>
-							<option value="qwdtt">qWDTT (RAW)</option>
-							<option value="mrtt">MRTT / CSQTT</option>
+							<option value="qwdtt">qWDTT / WDTT</option>
+							<option value="mrtt">MRTT</option>
 						</select>
 					</div>
 				</div>

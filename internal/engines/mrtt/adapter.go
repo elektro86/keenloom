@@ -41,10 +41,10 @@ type ServerConfig struct {
 	ExternalHost   string `json:"externalHost"`
 	UDPPort        int    `json:"udpPort"`
 	BindPort       int    `json:"bindPort"`
-	Subnet         string `json:"subnet"`      // "10.77.66.1/24"
-	DNS            string `json:"dns"`         // "8.8.8.8"
-	NATOutIface    string `json:"natOutIface"`            // "" = auto
-	AccessMode     string `json:"accessMode,omitempty"`   // "full" | "internet"
+	Subnet         string `json:"subnet"`                  // "10.77.66.1/24"
+	DNS            string `json:"dns"`                     // "8.8.8.8"
+	NATOutIface    string `json:"natOutIface"`             // "" = auto
+	AccessMode     string `json:"accessMode,omitempty"`    // "full" | "internet"
 	RoutingPolicy  string `json:"routingPolicy,omitempty"` // "" = системная, либо "Policy0", "Policy1", ...
 	DefaultWorkers int    `json:"defaultWorkers,omitempty"`
 }
@@ -144,20 +144,6 @@ func (a *Adapter) EncodeUserLink(inst *engines.Instance, user *engines.ServerUse
 		}
 	}
 	return EncodeLink(payload)
-}
-
-// EncodeCSQTTUserLink формирует iOS-совместимую csqtt:// ссылку (vk-turn-proxy-ios, YPtun) для MRTT-сервера.
-func (a *Adapter) EncodeCSQTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error) {
-	var cfg ServerConfig
-	if err := json.Unmarshal(inst.Config, &cfg); err != nil {
-		return "", err
-	}
-	return EncodeCSQTTLink(LinkPayload{
-		Name:     user.Name,
-		Host:     cfg.ExternalHost,
-		PeerPort: cfg.UDPPort,
-		Password: user.Password,
-	})
 }
 
 func (a *Adapter) BuildClientSpec(

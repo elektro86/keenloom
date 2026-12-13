@@ -533,7 +533,7 @@ func (m *Manager) UserLink(id, uid string) (string, error) {
 	return adapter.EncodeUserLink(&inst, target, stateDir)
 }
 
-// UserAltLink возвращает альтернативную ссылку (csqtt:// для MRTT или wdtt:// для qWDTT WG/Dual)
+// UserAltLink возвращает альтернативную ссылку (например, wdtt:// для qWDTT WG/Dual)
 // и человекочитаемую подпись вкладки.
 func (m *Manager) UserAltLink(id, uid string) (string, string, bool) {
 	inst, ok := m.store.Get(id)
@@ -554,14 +554,6 @@ func (m *Manager) UserAltLink(id, uid string) (string, string, bool) {
 	if target == nil {
 		return "", "", false
 	}
-	type csqttEncoder interface {
-		EncodeCSQTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error)
-	}
-	if enc, ok := adapter.(csqttEncoder); ok {
-		if link, err := enc.EncodeCSQTTUserLink(&inst, target); err == nil && link != "" {
-			return link, "CSQTT", true
-		}
-	}
 	type wdttEncoder interface {
 		EncodeWDTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error)
 	}
@@ -571,12 +563,6 @@ func (m *Manager) UserAltLink(id, uid string) (string, string, bool) {
 		}
 	}
 	return "", "", false
-}
-
-// UserCSQTTLink оставлена для обратной совместимости.
-func (m *Manager) UserCSQTTLink(id, uid string) (string, bool) {
-	link, _, ok := m.UserAltLink(id, uid)
-	return link, ok
 }
 
 func (m *Manager) Start(ctx context.Context, id string) error {

@@ -15,10 +15,8 @@ import (
 )
 
 const (
-	linkPrefix      = "mrtt://"
-	cipherSeed      = "mrtt-chiper-key"
-	csqttLinkPrefix = "csqtt://"
-	csqttCipherSeed = "csqtt-chiper-key"
+	linkPrefix = "mrtt://"
+	cipherSeed = "mrtt-chiper-key"
 )
 
 // ServerAccess — поле "sa" внутри ссылки mrtt:// (серверная привязка TURN).
@@ -43,11 +41,6 @@ type LinkPayload struct {
 
 func mrttKey() []byte {
 	sum := sha256.Sum256([]byte(cipherSeed))
-	return sum[:]
-}
-
-func csqttKey() []byte {
-	sum := sha256.Sum256([]byte(csqttCipherSeed))
 	return sum[:]
 }
 
@@ -181,88 +174,6 @@ func DecodeLink(raw string) (LinkPayload, error) {
 			}
 			out.SA = &sa
 		}
-	}
-	return out, nil
-}
-
-// EncodeCSQTTLink формирует совместимую с csqtt 2.5 ссылку `csqtt://<base64url(nonce12 || AES-256-GCM)>`
-// для iOS-клиентов (anton48/vk-turn-proxy-ios и yanisplugg/yptun).
-func EncodeCSQTTLink(p LinkPayload) (string, error) {
-	if p.Host == "" || p.Password == "" {
-		return "", errors.New("csqtt link: host и password обязательны")
-	}
-	if p.PeerPort == 0 {
-		p.PeerPort = 56000
-	}
-	q := url.Values{
-		"v":        {"2"},
-		"host":     {p.Host},
-		"peer":     {strconv.Itoa(p.PeerPort)},
-		"password": {p.Password},
-	}
-	plain := "connect?" + q.Encode()
-	block, err := aes.NewCipher(csqttKey())
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	sealed := gcm.Seal(nonce, nonce, []byte(plain), nil)
-	return csqttLinkPrefix + base64.RawURLEncoding.EncodeToString(sealed), nil
-}
-
-// DecodeCSQTTLink расшифровывает csqtt 2.5 ссылку (`csqtt://...`).
-func DecodeCSQTTLink(raw string) (LinkPayload, error) {
-	raw = strings.TrimSpace(raw)
-	if !strings.HasPrefix(raw, csqttLinkPrefix) {
-		return LinkPayload{}, errors.New("не ссылка csqtt://")
-	}
-	enc := strings.TrimRight(strings.TrimPrefix(raw, csqttLinkPrefix), "=")
-	blob, err := base64.RawURLEncoding.DecodeString(enc)
-	if err != nil {
-		return LinkPayload{}, fmt.Errorf("csqtt base64 decode: %w", err)
-	}
-	block, err := aes.NewCipher(csqttKey())
-	if err != nil {
-		return LinkPayload{}, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return LinkPayload{}, err
-	}
-	ns := gcm.NonceSize()
-	if len(blob) < ns+gcm.Overhead() {
-		return LinkPayload{}, errors.New("csqtt ссылка повреждена")
-	}
-	plain, err := gcm.Open(nil, blob[:ns], blob[ns:], nil)
-	if err != nil {
-		return LinkPayload{}, fmt.Errorf("csqtt decrypt: %w", err)
-	}
-	_, qs, found := strings.Cut(string(plain), "?")
-	if !found {
-		qs = string(plain)
-	}
-	q, err := url.ParseQuery(qs)
-	if err != nil {
-		return LinkPayload{}, fmt.Errorf("csqtt query parse: %w", err)
-	}
-	peerPort, _ := strconv.Atoi(q.Get("peer"))
-	if peerPort == 0 {
-		peerPort = 56000
-	}
-	out := LinkPayload{
-		Host:     q.Get("host"),
-		PeerPort: peerPort,
-		Password: q.Get("password"),
-	}
-	if out.Host == "" || out.Password == "" {
-		return LinkPayload{}, errors.New("в ссылке csqtt:// отсутствует host или password")
 	}
 	return out, nil
 }
