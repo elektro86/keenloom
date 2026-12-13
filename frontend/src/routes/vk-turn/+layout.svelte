@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { app } from '$lib/app.svelte';
+	import { vkTurn } from '$lib/vkturn.svelte';
 	import ComponentGuard from '$lib/components/ComponentGuard.svelte';
 
 	let { children } = $props();
@@ -9,10 +11,14 @@
 	const counts = $derived(comp?.summary?.counts);
 
 	const tabs = $derived([
-		{ href: '/vk-turn/clients', label: 'Клиенты', count: counts?.clients ?? null },
-		{ href: '/vk-turn/servers', label: 'Серверы', count: counts?.servers ?? null },
-		{ href: '/vk-turn/accounts', label: 'Аккаунты', count: counts?.accounts ?? null }
+		{ href: '/vk-turn/clients', label: 'Клиенты', count: vkTurn.loaded ? vkTurn.clients.length : (counts?.clients ?? null) },
+		{ href: '/vk-turn/servers', label: 'Серверы', count: vkTurn.loaded ? vkTurn.servers.length : (counts?.servers ?? null) },
+		{ href: '/vk-turn/accounts', label: 'Аккаунты', count: vkTurn.loaded ? vkTurn.accounts.length : (counts?.accounts ?? null) }
 	]);
+
+	onMount(() => {
+		void vkTurn.ensureLoaded();
+	});
 </script>
 
 <ComponentGuard id="vk-turn" name="VK TURN">

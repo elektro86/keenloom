@@ -2,9 +2,10 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { api, APIError, type AccountMeta } from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { vkTurn } from '$lib/vkturn.svelte';
 
-	let accounts = $state<AccountMeta[]>([]);
-	let loading = $state(true);
+	const accounts = $derived(vkTurn.accounts);
+	const loading = $derived(!vkTurn.loaded && vkTurn.loading);
 	let extVersion = $state<string | null>(null);
 	let loginPending = $state<{ provider: 'vk' | 'max'; nonce: string; targetId?: string } | null>(null);
 	let checkingId = $state<string | null>(null);
@@ -35,15 +36,7 @@
 	let impErr = $state('');
 
 	async function load() {
-		loading = true;
-		try {
-			accounts = await api.listAccounts();
-			void app.refreshComponents();
-		} catch (e) {
-			app.notifyError(e instanceof APIError ? e.message : 'Ошибка загрузки аккаунтов');
-		} finally {
-			loading = false;
-		}
+		await vkTurn.refreshAccounts();
 	}
 
 	async function testTeams() {
@@ -220,7 +213,7 @@
 		const ua = navigator.userAgent || '';
 		isIOSBrowser = /iPhone|iPad|iPod/i.test(ua);
 		isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-		void load();
+		void vkTurn.ensureLoaded();
 
 		const onMsg = async (event: MessageEvent) => {
 			const msg = event.data;

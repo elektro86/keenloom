@@ -77,6 +77,7 @@ html,
 body {
 	margin: 0;
 	min-height: 100dvh;
+	overflow-x: clip;
 	background: var(--bg);
 	color: var(--text);
 	font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
@@ -118,6 +119,16 @@ body {
 @media (max-width: 520px) {
 	.kl-kpi-grid {
 		grid-template-columns: 1fr;
+	}
+	.kl-spec-cell {
+		padding: 8px 10px;
+	}
+	.kl-icon-btn {
+		width: 32px;
+		height: 32px;
+	}
+	.kl-toolbar-c .kl-btn-primary {
+		width: 100%;
 	}
 }
 
@@ -255,8 +266,9 @@ body.kl-hide-summary .kl-toolbar-c {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
-	padding: 7px 12px;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	padding: 8px 12px;
 	border-bottom: 1px solid var(--border);
 	font-size: var(--fs-label);
 }

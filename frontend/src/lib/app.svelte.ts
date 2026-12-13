@@ -46,6 +46,46 @@ function createAppStore() {
 
 	let es: EventSource | null = null;
 	let toastSeq = 0;
+	let compRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	const sseListeners = new Map<string, Set<(data: unknown) => void>>();
+
+	function onSSE(event: string, handler: (data: unknown) => void): () => void {
+		let set = sseListeners.get(event);
+		if (!set) {
+			set = new Set();
+			sseListeners.set(event, set);
+		}
+		set.add(handler);
+		return () => {
+			set?.delete(handler);
+		};
+	}
+
+	function dispatchSSE(event: string, rawData: string) {
+		const set = sseListeners.get(event);
+		if (!set || set.size === 0) return;
+		let parsed: unknown = rawData;
+		try {
+			parsed = JSON.parse(rawData);
+		} catch {
+			// keep raw string
+		}
+		for (const fn of set) {
+			try {
+				fn(parsed);
+			} catch {
+				// ignore listener errors
+			}
+		}
+	}
+
+	function scheduleRefreshComponents() {
+		if (compRefreshTimer) return;
+		compRefreshTimer = setTimeout(() => {
+			compRefreshTimer = null;
+			void refreshComponents();
+		}, 250);
+	}
 
 	const activeComponents = $derived(components.filter((c) => c.installed && c.enabled));
 
@@ -123,15 +163,20 @@ function createAppStore() {
 				void refreshComponents();
 			}
 		});
-		const onActivity = () => {
-			void refreshComponents();
+		const onActivity = (evName: string) => (e: Event) => {
+			dispatchSSE(evName, (e as MessageEvent).data);
+			scheduleRefreshComponents();
 		};
-		src.addEventListener('instance.state', onActivity);
-		src.addEventListener('account.state', onActivity);
-		src.addEventListener('account.deleted', onActivity);
-		src.addEventListener('exit.state', () => {
+		src.addEventListener('instance.state', onActivity('instance.state'));
+		src.addEventListener('account.state', onActivity('account.state'));
+		src.addEventListener('account.deleted', onActivity('account.deleted'));
+		src.addEventListener('log.line', (e) => {
+			dispatchSSE('log.line', (e as MessageEvent).data);
+		});
+		src.addEventListener('exit.state', (e) => {
+			dispatchSSE('exit.state', (e as MessageEvent).data);
 			void refreshSystemInfo();
-			void refreshComponents();
+			scheduleRefreshComponents();
 		});
 		src.addEventListener('core.progress', (e) => {
 			try {
@@ -268,7 +313,8 @@ function createAppStore() {
 		notifyError,
 		notifySuccess,
 		dismissToast,
-		disconnectSSE
+		disconnectSSE,
+		onSSE
 	};
 }
 

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { api, APIError, type AccountMeta, type ExternalHostInfo, type InstanceView, type PolicyInfo } from '$lib/api';
+	import { api, APIError, type ExternalHostInfo, type InstanceView } from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { vkTurn } from '$lib/vkturn.svelte';
 	import { copyText } from '$lib/clipboard';
 	import InfoTip from '$lib/components/InfoTip.svelte';
 
@@ -22,10 +23,10 @@
 		return accounts.find((a) => a.id === id)?.label || id;
 	}
 
-	let servers = $state<InstanceView[]>([]);
-	let accounts = $state<AccountMeta[]>([]);
-	let policies = $state<PolicyInfo[]>([]);
-	let loading = $state(true);
+	const servers = $derived(vkTurn.servers);
+	const accounts = $derived(vkTurn.accounts);
+	const policies = $derived(vkTurn.policies);
+	const loading = $derived(!vkTurn.loaded && vkTurn.loading);
 
 	function policyLabel(id: string): string {
 		const found = policies.find((p) => p.id === id);
@@ -40,7 +41,7 @@
 	let logState = $state('');
 	let logLines = $state<string[]>([]);
 	let logPreEl: HTMLPreElement | undefined;
-	let es: EventSource | null = null;
+	let unsubLogSSE: (() => void) | null = null;
 
 	let addDlg: HTMLDialogElement | undefined;
 	let addTab = $state<'main' | 'net'>('main');
@@ -118,26 +119,17 @@
 		`${srvEngine === 'qwdtt' ? `:${srvUdp}/${srvRawPort}` : `:${srvUdp}`} · ${srvSubnet}`
 	);
 
-	async function load() {
-		loading = true;
-		try {
-			const [all, accs, pols] = await Promise.all([api.listInstances(), api.listAccounts(), api.listPolicies()]);
-			servers = all.filter((x) => x.role === 'server');
-			accounts = accs;
-			policies = pols.policies ?? [];
-			if (logInstId) {
-				const cur = servers.find((s) => s.id === logInstId);
-				if (cur) {
-					logPid = cur.runtime.pid;
-					logState = cur.runtime.state;
-				}
-			}
-			void app.refreshComponents();
-		} catch (e) {
-			app.notifyError(e instanceof APIError ? e.message : 'Ошибка загрузки серверов');
-		} finally {
-			loading = false;
+	$effect(() => {
+		if (!logInstId) return;
+		const cur = servers.find((s) => s.id === logInstId);
+		if (cur) {
+			logPid = cur.runtime.pid;
+			logState = cur.runtime.state;
 		}
+	});
+
+	async function load() {
+		await vkTurn.refreshInstances();
 	}
 
 	async function refreshLogModal() {
@@ -166,34 +158,21 @@
 		app.notify(ok ? 'Лог скопирован' : 'Не удалось скопировать лог');
 	}
 
-	function connectSSE() {
-		if (typeof EventSource === 'undefined') return;
-		es = new EventSource('/api/events');
-		es.addEventListener('log.line', (ev) => {
-			try {
-				const msg = JSON.parse((ev as MessageEvent).data) as { instanceId: string; ts: string; line: string };
-				if (!logInstId || msg.instanceId !== logInstId) return;
-				logLines = [...logLines, `${msg.ts} ${msg.line}`].slice(-300);
-				void tick().then(() => {
-					if (logPreEl) logPreEl.scrollTop = logPreEl.scrollHeight;
-				});
-			} catch {
-				// ignore malformed event
-			}
-		});
-		es.addEventListener('instance.state', () => {
-			void load();
-		});
-	}
-
 	onMount(() => {
-		void load();
-		connectSSE();
+		void vkTurn.ensureLoaded();
+		unsubLogSSE = app.onSSE('log.line', (raw) => {
+			const msg = raw as { instanceId?: string; ts?: string; line?: string } | null;
+			if (!msg || !logInstId || msg.instanceId !== logInstId) return;
+			logLines = [...logLines, `${msg.ts ?? ''} ${msg.line ?? ''}`].slice(-300);
+			void tick().then(() => {
+				if (logPreEl) logPreEl.scrollTop = logPreEl.scrollHeight;
+			});
+		});
 	});
 
 	onDestroy(() => {
-		es?.close();
-		es = null;
+		unsubLogSSE?.();
+		unsubLogSSE = null;
 		if (copyResetTimer) clearTimeout(copyResetTimer);
 	});
 
@@ -529,8 +508,8 @@
 		</div>
 	{:else}
 		{#each servers as s (s.id)}
-			{@const dtlsPort = Number(s.config?.udpPort ?? (s.engine === 'qwdtt' ? 56100 : 56000))}
-			{@const rawPort = Number(s.config?.rawPort || dtlsPort + 1)}
+			{@const dtlsPort = Number(s.config?.udpPort ?? 56000)}
+			{@const rawPort = Number(s.config?.rawPort || dtlsPort + 3)}
 			{@const coreReady = isCoreInstalled(s.engine)}
 			<article class="kl-card overflow-hidden">
 				<!-- Compact Unified Header (status dot + name + 1 engine badge; icon actions + switch) -->

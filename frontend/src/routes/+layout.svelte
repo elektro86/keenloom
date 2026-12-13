@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { APIError, type ComponentInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { vkTurn } from '$lib/vkturn.svelte';
 	import { theme } from '$lib/theme.svelte';
 	import { ui } from '$lib/ui.svelte';
 
@@ -188,10 +189,10 @@
 						<span class="kl-brand-model">{routerModelLabel}</span>
 					{/if}
 					{#if app.systemInfo?.version}
-						<span class="kl-badge kl-badge-blue mono !py-0 !text-[12px]">{app.systemInfo.version}</span>
+						<span class="kl-badge kl-badge-blue kl-brand-ver mono !py-0 !text-[12px]">{app.systemInfo.version}</span>
 					{/if}
 					{#if app.settings?.updateBranch && app.settings.updateBranch !== 'main'}
-						<span class="kl-badge kl-badge-indigo mono !py-0 !text-[12px]" title="Активная ветка обновлений">
+						<span class="kl-badge kl-badge-indigo kl-brand-branch mono !py-0 !text-[12px]" title="Активная ветка обновлений">
 							{app.settings.updateBranch}
 						</span>
 					{/if}
@@ -200,14 +201,14 @@
 
 			<div class="kl-topbar-right">
 				<span
-					class="kl-badge"
+					class="kl-badge kl-sse-badge"
 					class:kl-badge-ok={app.sseConnected}
 					class:kl-badge-warn={!app.sseConnected}
-					title="Живое обновление статуса"
+					title={app.sseConnected ? 'Живое обновление статуса: онлайн' : 'Живое обновление статуса: переподключение…'}
 				>
 					<span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-					<span class="hidden sm:inline">{app.sseConnected ? 'Онлайн' : 'Переподключение…'}</span>
-					<span class="sm:hidden">Сеть</span>
+					<span class="kl-sse-label-full hidden sm:inline">{app.sseConnected ? 'Онлайн' : 'Переподключение…'}</span>
+					<span class="kl-sse-label-short sm:hidden">Сеть</span>
 				</span>
 
 				<button
@@ -248,7 +249,7 @@
 						class="kl-icon-btn is-danger"
 						title="Выйти из сессии ({app.auth.login ?? 'admin'})"
 						aria-label="Выйти из сессии"
-						onclick={() => app.logout()}
+						onclick={() => { vkTurn.reset(); void app.logout(); }}
 					>
 						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -393,6 +394,14 @@
 					</svg>
 					<span>Свернуть меню</span>
 				</button>
+				{#if app.systemInfo?.version}
+					<div class="kl-mobile-meta">
+						<span class="kl-badge kl-badge-blue mono !py-0 !text-[12px]">{app.systemInfo.version}</span>
+						{#if app.settings?.updateBranch && app.settings.updateBranch !== 'main'}
+							<span class="kl-badge kl-badge-indigo mono !py-0 !text-[12px]">{app.settings.updateBranch}</span>
+						{/if}
+					</div>
+				{/if}
 			</div>
 		</aside>
 
@@ -685,29 +694,38 @@
 		transition: transform 200ms;
 	}
 
-	/* Collapsed sidebar */
-	.kl-shell.is-collapsed .kl-nav-group-label span,
-	.kl-shell.is-collapsed .kl-nav-label,
-	.kl-shell.is-collapsed .kl-nav-pill,
-	.kl-shell.is-collapsed .kl-collapse-btn span {
+	.kl-mobile-meta {
 		display: none;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
 	}
-	.kl-shell.is-collapsed .kl-nav-group-label {
-		justify-content: center;
-		padding: 6px 0;
-	}
-	.kl-shell.is-collapsed .kl-nav-item {
-		justify-content: center;
-		padding: 10px 0;
-	}
-	.kl-shell.is-collapsed .kl-nav-icon {
-		display: block;
-	}
-	.kl-shell.is-collapsed .kl-collapse-btn {
-		justify-content: center;
-	}
-	.kl-shell.is-collapsed .kl-collapse-btn svg {
-		transform: rotate(180deg);
+
+	/* Collapsed sidebar (desktop only — never collapse mobile drawer!) */
+	@media (min-width: 961px) {
+		.kl-shell.is-collapsed .kl-nav-group-label span,
+		.kl-shell.is-collapsed .kl-nav-label,
+		.kl-shell.is-collapsed .kl-nav-pill,
+		.kl-shell.is-collapsed .kl-collapse-btn span {
+			display: none;
+		}
+		.kl-shell.is-collapsed .kl-nav-group-label {
+			justify-content: center;
+			padding: 6px 0;
+		}
+		.kl-shell.is-collapsed .kl-nav-item {
+			justify-content: center;
+			padding: 10px 0;
+		}
+		.kl-shell.is-collapsed .kl-nav-icon {
+			display: block;
+		}
+		.kl-shell.is-collapsed .kl-collapse-btn {
+			justify-content: center;
+		}
+		.kl-shell.is-collapsed .kl-collapse-btn svg {
+			transform: rotate(180deg);
+		}
 	}
 
 	.kl-main {
@@ -725,6 +743,7 @@
 		display: none;
 		position: fixed;
 		inset: var(--topbar-h) 0 0 0;
+		width: 100%;
 		background: rgba(8, 13, 21, 0.55);
 		border: 0;
 		z-index: 25;
@@ -732,7 +751,7 @@
 
 	@media (max-width: 960px) {
 		.kl-shell {
-			grid-template-columns: 1fr;
+			grid-template-columns: minmax(0, 1fr);
 			grid-template-areas:
 				"topbar"
 				"main";
@@ -740,13 +759,15 @@
 
 		.kl-mobile-menu-btn {
 			display: inline-flex;
+			flex: none;
 		}
 
 		.kl-sidebar {
 			position: fixed;
 			top: var(--topbar-h);
 			left: 0;
-			width: 264px;
+			width: min(272px, calc(100vw - 48px));
+			height: calc(100dvh - var(--topbar-h));
 			transform: translateX(-100%);
 			transition: transform 200ms ease;
 			box-shadow: var(--shadow-md);
@@ -763,14 +784,54 @@
 			display: none;
 		}
 
+		.kl-mobile-meta {
+			display: flex;
+		}
+
 		.kl-main {
-			padding: 18px 16px 40px;
+			padding: 16px 14px 40px;
 		}
 	}
 
-	@media (max-width: 560px) {
-		.kl-brand-model {
+	@media (max-width: 640px) {
+		.kl-topbar {
+			padding: 0 12px;
+			gap: 8px;
+		}
+
+		.kl-topbar-left {
+			gap: 8px;
+		}
+
+		.kl-topbar-right {
+			gap: 4px;
+			flex: none;
+		}
+
+		.kl-brand {
+			gap: 6px;
+			overflow: hidden;
+		}
+
+		.kl-brand-word {
+			font-size: 15px;
+			letter-spacing: 0.1em;
+		}
+
+		.kl-brand-model,
+		.kl-brand-ver,
+		.kl-brand-branch {
 			display: none;
+		}
+	}
+
+	@media (max-width: 440px) {
+		.kl-sse-label-short {
+			display: none;
+		}
+
+		.kl-sse-badge {
+			padding: 6px 8px;
 		}
 	}
 </style>

@@ -1,16 +1,17 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { api, APIError, type AccountMeta, type AuthMode, type DecodedLink, type InstanceView, type PolicyInfo } from '$lib/api';
+	import { api, APIError, type AuthMode, type DecodedLink, type InstanceView } from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { vkTurn } from '$lib/vkturn.svelte';
 	import { copyText } from '$lib/clipboard';
 	import InfoTip from '$lib/components/InfoTip.svelte';
 
 	const WORKER_PRESETS = [9, 18, 27, 36];
 
-	let clients = $state<InstanceView[]>([]);
-	let accounts = $state<AccountMeta[]>([]);
-	let policies = $state<PolicyInfo[]>([]);
-	let loading = $state(true);
+	const clients = $derived(vkTurn.clients);
+	const accounts = $derived(vkTurn.accounts);
+	const policies = $derived(vkTurn.policies);
+	const loading = $derived(!vkTurn.loaded && vkTurn.loading);
 
 	function archDefaultWorkers(): number {
 		return app.getComponent('vk-turn')?.summary?.counts?.defaultWorkers ?? 27;
@@ -97,7 +98,7 @@
 	let logState = $state('');
 	let logLines = $state<string[]>([]);
 	let logPreEl: HTMLPreElement | undefined;
-	let es: EventSource | null = null;
+	let unsubLogSSE: (() => void) | null = null;
 
 	const onlineCount = $derived(clients.filter((c) => c.runtime.state === 'up').length);
 	const totalWorkers = $derived(
@@ -105,55 +106,41 @@
 	);
 	const vkTeamsCount = $derived(clients.filter((c) => c.authMode === 'vk_teams').length);
 
-	async function load() {
-		loading = true;
-		try {
-			const [all, accs, pols] = await Promise.all([
-				api.listInstances(),
-				api.listAccounts(),
-				api.listPolicies()
-			]);
-			clients = all.filter((x) => x.role === 'client');
-			accounts = accs;
-			policies = pols.policies;
-			if (!selectedAccId && accounts.length > 0) selectedAccId = accounts[0].id;
-			void app.refreshComponents();
-		} catch (e) {
-			app.notifyError(e instanceof APIError ? e.message : 'Ошибка загрузки клиентов');
-		} finally {
-			loading = false;
+	$effect(() => {
+		if (!selectedAccId && accounts.length > 0) {
+			selectedAccId = accounts[0].id;
 		}
-	}
+	});
 
-	function connectSSE() {
-		if (typeof EventSource === 'undefined') return;
-		es = new EventSource('/api/events');
-		es.addEventListener('log.line', (ev) => {
-			try {
-				const msg = JSON.parse((ev as MessageEvent).data) as { instanceId: string; ts: string; line: string };
-				if (!logInstId || msg.instanceId !== logInstId) return;
-				logLines = [...logLines, `${msg.ts} ${msg.line}`].slice(-300);
-				void tick().then(() => {
-					if (logPreEl) logPreEl.scrollTop = logPreEl.scrollHeight;
-				});
-			} catch {
-				// ignore
-			}
-		});
-		es.addEventListener('instance.state', () => {
-			void load();
-		});
+	$effect(() => {
+		if (!logInstId) return;
+		const cur = clients.find((c) => c.id === logInstId);
+		if (cur) {
+			logPid = cur.runtime.pid;
+			logState = cur.runtime.state;
+		}
+	});
+
+	async function load() {
+		await vkTurn.refreshInstances();
 	}
 
 	onMount(() => {
 		cliWorkers = archDefaultWorkers();
-		void load();
-		connectSSE();
+		void vkTurn.ensureLoaded();
+		unsubLogSSE = app.onSSE('log.line', (raw) => {
+			const msg = raw as { instanceId?: string; ts?: string; line?: string } | null;
+			if (!msg || !logInstId || msg.instanceId !== logInstId) return;
+			logLines = [...logLines, `${msg.ts ?? ''} ${msg.line ?? ''}`].slice(-300);
+			void tick().then(() => {
+				if (logPreEl) logPreEl.scrollTop = logPreEl.scrollHeight;
+			});
+		});
 	});
 
 	onDestroy(() => {
-		es?.close();
-		es = null;
+		unsubLogSSE?.();
+		unsubLogSSE = null;
 	});
 
 	function openAdd() {
