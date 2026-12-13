@@ -750,7 +750,7 @@
 					<span class="kl-meta-sep" aria-hidden="true">·</span>
 					<span>{hub.wgIface || 'WireGuard'} ({hub.hubSubnet})</span>
 					<span class="kl-meta-sep" aria-hidden="true">·</span>
-					<span>{hub.allowSpokeToSpoke ? 'Spoke-to-Spoke вкл.' : 'Spoke-to-Spoke выкл.'}</span>
+					<span>{hub.allowSpokeToSpoke ? 'Spoke-to-Spoke (вкл)' : 'Spoke-to-Spoke (выкл)'}</span>
 				</div>
 
 				<div class="kl-srv-actions">
@@ -828,7 +828,7 @@
 					<div>
 						{#each hub.nodes as node (node.id)}
 							{@const hasSubnets = Boolean(node.virtualSubnet || (node.approvedSubnets && node.approvedSubnets.length > 0))}
-							<div class="kl-user-flat-row">
+							<div class="kl-user-flat-row kl-hub-node-row">
 								<div class="kl-hub-node-left">
 									<div class="kl-hub-node-top">
 										<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
@@ -996,7 +996,7 @@
 					<span class="kl-meta-sep" aria-hidden="true">·</span>
 					<span>{sp.ndmsIface || 'WireGuard'} ({sp.nodeTunIp})</span>
 					<span class="kl-meta-sep" aria-hidden="true">·</span>
-					<span>Удалённое админ.: {sp.allowRemoteAdmin ? 'вкл' : 'выкл'}</span>
+					<span>Удалённое админ. ({sp.allowRemoteAdmin ? 'вкл' : 'выкл'})</span>
 				</div>
 
 				<div class="kl-srv-actions">
@@ -1095,14 +1095,17 @@
 							</span>
 						{/if}
 					</span>
-					<span class="text-[12px]" style="color: var(--text-muted);">
-						{sp.allowSpokeToSpoke ? 'Хаб и узлы Spoke-to-Spoke' : 'Главный роутер Хаба'}
+					<span class="inline-flex items-center gap-1.5 text-[12px]" style="color: var(--text-muted);" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+						<span>{sp.allowSpokeToSpoke ? 'Хаб и узлы Spoke-to-Spoke' : 'Только Хаб'}</span>
+						<InfoTip
+							text="Spoke-to-Spoke — прямая маршрутизация между подключёнными к Хабу узлами. Видимость других узлов и доступ к ним включаются и регулируются администратором на стороне Хаба."
+						/>
 					</span>
 				</summary>
 
 				<div>
 					<!-- Строка 1: сам Хаб -->
-					<div class="kl-user-flat-row">
+					<div class="kl-user-flat-row kl-hub-node-row">
 						<div class="kl-hub-node-left">
 							<div class="kl-hub-node-top">
 								<span class="kl-status-dot" class:up={sp.enabled && sp.online}></span>
@@ -1164,7 +1167,7 @@
 
 					<!-- Строки 2..N: соседние узлы Spoke-to-Spoke -->
 					{#each remotePeers as rp (rp.id)}
-						<div class="kl-user-flat-row">
+						<div class="kl-user-flat-row kl-hub-node-row">
 							<div class="kl-hub-node-left">
 								<div class="kl-hub-node-top">
 									<span class="kl-status-dot" class:up={sp.enabled && sp.online && rp.online}></span>

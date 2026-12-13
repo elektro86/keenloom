@@ -1640,6 +1640,27 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	gap: 4px;
 	flex: none;
 }
+@media (max-width: 720px) {
+	.kl-hub-node-row {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 10px;
+	}
+	.kl-hub-node-row .kl-user-flat-actions {
+		width: 100%;
+		flex-wrap: wrap;
+		gap: 6px;
+		padding-top: 8px;
+		border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+		justify-content: flex-start;
+	}
+	.kl-hub-node-row .kl-user-flat-actions .kl-act-divider {
+		display: none;
+	}
+	.kl-hub-node-row .kl-user-flat-actions input[type="checkbox"][switch] {
+		margin-left: auto;
+	}
+}
 @media (max-width: 640px) {
 	.kl-user-flat-left {
 		flex-direction: column;
