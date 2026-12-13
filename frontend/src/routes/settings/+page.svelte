@@ -48,9 +48,16 @@
 	let changelogBranch = $state('');
 	let changelogMd = $state('');
 
+	type ChangelogGroup = {
+		title: string;
+		paragraphs: string[];
+		items: string[];
+	};
+
 	type ChangelogSection = {
 		heading: string;
-		groups: { title: string; items: string[] }[];
+		paragraphs: string[];
+		groups: ChangelogGroup[];
 		items: string[];
 	};
 
@@ -58,32 +65,42 @@
 		if (!changelogMd) return [];
 		const sections: ChangelogSection[] = [];
 		let curSec: ChangelogSection | null = null;
-		let curGroup: { title: string; items: string[] } | null = null;
+		let curGroup: ChangelogGroup | null = null;
 
 		for (const rawLine of changelogMd.split(/\r?\n/)) {
 			const line = rawLine.trim();
 			if (!line) continue;
 			if (line.startsWith('## ')) {
-				curSec = { heading: line.slice(3).trim(), groups: [], items: [] };
+				curSec = { heading: line.slice(3).trim(), paragraphs: [], groups: [], items: [] };
 				curGroup = null;
 				sections.push(curSec);
 			} else if (line.startsWith('### ') && curSec) {
-				curGroup = { title: line.slice(4).trim(), items: [] };
+				curGroup = { title: line.slice(4).trim(), paragraphs: [], items: [] };
 				curSec.groups.push(curGroup);
 			} else if (line.startsWith('- ') && curSec) {
 				const text = line.slice(2).trim();
 				if (curGroup) curGroup.items.push(text);
 				else curSec.items.push(text);
+			} else if (curSec && !line.startsWith('#')) {
+				if (curGroup) curGroup.paragraphs.push(line);
+				else curSec.paragraphs.push(line);
 			}
 		}
-		return sections;
+
+		// Убираем пустые секции (например, пустой [Unreleased] на стабильной ветке main)
+		return sections
+			.map((s) => ({
+				...s,
+				groups: s.groups.filter((g) => g.items.length > 0 || g.paragraphs.length > 0)
+			}))
+			.filter((s) => s.items.length > 0 || s.paragraphs.length > 0 || s.groups.length > 0);
 	});
 
-	type MdToken = { kind: 'text' | 'bold' | 'code'; text: string };
+	type MdToken = { kind: 'text' | 'bold' | 'code' | 'link'; text: string; href?: string };
 
 	function tokenizeMdInline(input: string): MdToken[] {
 		const out: MdToken[] = [];
-		const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+		const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
 		let last = 0;
 		let m: RegExpExecArray | null;
 		while ((m = re.exec(input)) !== null) {
@@ -95,6 +112,13 @@
 				out.push({ kind: 'bold', text: tok.slice(2, -2) });
 			} else if (tok.startsWith('`') && tok.endsWith('`')) {
 				out.push({ kind: 'code', text: tok.slice(1, -1) });
+			} else if (tok.startsWith('[')) {
+				const sep = tok.indexOf('](');
+				if (sep > 1) {
+					out.push({ kind: 'link', text: tok.slice(1, sep), href: tok.slice(sep + 2, -1) });
+				} else {
+					out.push({ kind: 'text', text: tok });
+				}
 			}
 			last = re.lastIndex;
 		}
@@ -1214,26 +1238,21 @@
 			<div class="kl-tabpanel-body">
 				<div class="max-w-[700px]">
 					<div class="kl-card p-5 flex flex-col gap-4">
-						<div class="flex items-start justify-between gap-3 flex-wrap">
-							<div class="flex items-start gap-3">
-								<span class="kl-card-icon ok">
-									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-										<path d="M6 3v12" />
-										<circle cx="18" cy="6" r="3" />
-										<circle cx="6" cy="18" r="3" />
-										<path d="M18 9a9 9 0 0 1-9 9" />
-									</svg>
-								</span>
-								<div>
-									<h2 class="text-[16px] font-semibold m-0">Обновление KeenLoom</h2>
-									<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
-										Выберите <span class="mono">main</span> для стабильного релиза или ветку (<span class="mono">dev</span> и др.) для тестирования.
-									</p>
-								</div>
+						<div class="flex items-start gap-3">
+							<span class="kl-card-icon ok">
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+									<path d="M6 3v12" />
+									<circle cx="18" cy="6" r="3" />
+									<circle cx="6" cy="18" r="3" />
+									<path d="M18 9a9 9 0 0 1-9 9" />
+								</svg>
+							</span>
+							<div>
+								<h2 class="text-[16px] font-semibold m-0">Обновление KeenLoom</h2>
+								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
+									Выберите <span class="mono">main</span> для стабильного релиза или ветку (<span class="mono">dev</span> и др.) для тестирования.
+								</p>
 							</div>
-							<button type="button" class="kl-btn kl-btn-sm" onclick={openChangelog}>
-								Список изменений
-							</button>
 						</div>
 
 						<div class="flex flex-col gap-1.5">
@@ -1331,6 +1350,9 @@
 						<div class="flex items-center gap-2 flex-wrap">
 							<button type="button" class="kl-btn" disabled={checkingUpd || applyingUpd} onclick={checkUpdate}>
 								{checkingUpd ? 'Проверка…' : `Проверить (${effectiveBranch})`}
+							</button>
+							<button type="button" class="kl-btn" onclick={openChangelog}>
+								Список изменений
 							</button>
 							{#if updInfo}
 								<button
@@ -1730,12 +1752,19 @@
 					<h3 class="text-[15px] font-bold m-0 flex items-center gap-2">
 						<span>{sec.heading}</span>
 					</h3>
+					{#each sec.paragraphs as para}
+						<p class="m-0" style="color: var(--text-muted);">
+							{#each tokenizeMdInline(para) as tok}
+								{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else if tok.kind === 'link' && tok.href}<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline" style="color: var(--accent);">{tok.text}</a>{:else}{tok.text}{/if}
+							{/each}
+						</p>
+					{/each}
 					{#if sec.items.length > 0}
 						<ul class="m-0 pl-4 flex flex-col gap-1.5" style="color: var(--text-muted);">
 							{#each sec.items as item}
 								<li>
 									{#each tokenizeMdInline(item) as tok}
-										{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else}{tok.text}{/if}
+										{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else if tok.kind === 'link' && tok.href}<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline" style="color: var(--accent);">{tok.text}</a>{:else}{tok.text}{/if}
 									{/each}
 								</li>
 							{/each}
@@ -1744,22 +1773,46 @@
 					{#each sec.groups as grp (grp.title)}
 						<div class="flex flex-col gap-1.5">
 							<div class="text-[13px] font-semibold" style="color: var(--text);">{grp.title}</div>
-							<ul class="m-0 pl-4 flex flex-col gap-1.5" style="color: var(--text-muted);">
-								{#each grp.items as item}
-									<li>
-										{#each tokenizeMdInline(item) as tok}
-											{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else}{tok.text}{/if}
-										{/each}
-									</li>
-								{/each}
-							</ul>
+							{#each grp.paragraphs as para}
+								<p class="m-0" style="color: var(--text-muted);">
+									{#each tokenizeMdInline(para) as tok}
+										{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else if tok.kind === 'link' && tok.href}<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline" style="color: var(--accent);">{tok.text}</a>{:else}{tok.text}{/if}
+									{/each}
+								</p>
+							{/each}
+							{#if grp.items.length > 0}
+								<ul class="m-0 pl-4 flex flex-col gap-1.5" style="color: var(--text-muted);">
+									{#each grp.items as item}
+										<li>
+											{#each tokenizeMdInline(item) as tok}
+												{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else if tok.kind === 'link' && tok.href}<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline" style="color: var(--accent);">{tok.text}</a>{:else}{tok.text}{/if}
+											{/each}
+										</li>
+									{/each}
+								</ul>
+							{/if}
 						</div>
 					{/each}
 				</section>
 			{/each}
 		{/if}
 	</div>
-	<div class="px-5 py-3 border-t flex items-center justify-end gap-2" style="background: var(--surface-2); border-color: var(--border);">
-		<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={() => changelogDlg?.close()}>Закрыть</button>
+	<div class="px-5 py-3 border-t flex items-center justify-between gap-2 flex-wrap" style="background: var(--surface-2); border-color: var(--border);">
+		<div>
+			{#if updInfo?.updateAvailable && updInfo.branch === effectiveBranch}
+				<button
+					type="button"
+					class="kl-btn kl-btn-primary kl-btn-sm"
+					disabled={applyingUpd}
+					onclick={() => {
+						changelogDlg?.close();
+						void applyUpdate(false);
+					}}
+				>
+					Обновить keenloom до {updInfo.latestVersion}
+				</button>
+			{/if}
+		</div>
+		<button type="button" class="kl-btn kl-btn-sm" onclick={() => changelogDlg?.close()}>Закрыть</button>
 	</div>
 </dialog>

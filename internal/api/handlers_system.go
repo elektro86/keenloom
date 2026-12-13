@@ -434,6 +434,9 @@ func (h *SystemHandlers) CheckUpdate(w http.ResponseWriter, r *http.Request) {
 		h.updateCache = make(map[string]cachedUpdateCheck)
 	}
 	h.updateCache[cacheKey] = cachedUpdateCheck{info: info, fetchedAt: time.Now()}
+	if !useCache && h.changelogCache != nil {
+		delete(h.changelogCache, cacheKey)
+	}
 	h.cacheMu.Unlock()
 	writeJSON(w, http.StatusOK, info)
 }
@@ -452,7 +455,7 @@ func (h *SystemHandlers) UpdateChangelog(w http.ResponseWriter, r *http.Request)
 		branch = "main"
 	}
 	h.cacheMu.Lock()
-	if entry, ok := h.changelogCache[branch]; ok && time.Since(entry.fetchedAt) < 15*time.Minute {
+	if entry, ok := h.changelogCache[branch]; ok && time.Since(entry.fetchedAt) < 3*time.Minute {
 		h.cacheMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"branch":   branch,
