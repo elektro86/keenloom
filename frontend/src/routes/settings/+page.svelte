@@ -31,11 +31,7 @@
 	let uninstallPurgeData = $state(false);
 
 	let listenPort = $state(app.settings?.listenPort ?? 7780);
-	let feedUrl = $state(app.settings?.feedUrl ?? '');
-	let coresManifestUrl = $state(app.settings?.coresManifestUrl ?? '');
-	let githubRepo = $state(app.settings?.githubRepo || 'nikpsov/keenloom');
 	let selectedBranch = $state(app.settings?.updateBranch || 'main');
-	let customBranch = $state('');
 
 	let saving = $state(false);
 	let errorMsg = $state('');
@@ -45,6 +41,85 @@
 	let branches = $state<BranchInfo[]>([]);
 	let loadingBranches = $state(false);
 	let branchesErr = $state('');
+
+	let changelogDlg: HTMLDialogElement | undefined;
+	let changelogLoading = $state(false);
+	let changelogErr = $state('');
+	let changelogBranch = $state('');
+	let changelogMd = $state('');
+
+	type ChangelogSection = {
+		heading: string;
+		groups: { title: string; items: string[] }[];
+		items: string[];
+	};
+
+	const parsedChangelog = $derived.by<ChangelogSection[]>(() => {
+		if (!changelogMd) return [];
+		const sections: ChangelogSection[] = [];
+		let curSec: ChangelogSection | null = null;
+		let curGroup: { title: string; items: string[] } | null = null;
+
+		for (const rawLine of changelogMd.split(/\r?\n/)) {
+			const line = rawLine.trim();
+			if (!line) continue;
+			if (line.startsWith('## ')) {
+				curSec = { heading: line.slice(3).trim(), groups: [], items: [] };
+				curGroup = null;
+				sections.push(curSec);
+			} else if (line.startsWith('### ') && curSec) {
+				curGroup = { title: line.slice(4).trim(), items: [] };
+				curSec.groups.push(curGroup);
+			} else if (line.startsWith('- ') && curSec) {
+				const text = line.slice(2).trim();
+				if (curGroup) curGroup.items.push(text);
+				else curSec.items.push(text);
+			}
+		}
+		return sections;
+	});
+
+	type MdToken = { kind: 'text' | 'bold' | 'code'; text: string };
+
+	function tokenizeMdInline(input: string): MdToken[] {
+		const out: MdToken[] = [];
+		const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+		let last = 0;
+		let m: RegExpExecArray | null;
+		while ((m = re.exec(input)) !== null) {
+			if (m.index > last) {
+				out.push({ kind: 'text', text: input.slice(last, m.index) });
+			}
+			const tok = m[0];
+			if (tok.startsWith('**') && tok.endsWith('**')) {
+				out.push({ kind: 'bold', text: tok.slice(2, -2) });
+			} else if (tok.startsWith('`') && tok.endsWith('`')) {
+				out.push({ kind: 'code', text: tok.slice(1, -1) });
+			}
+			last = re.lastIndex;
+		}
+		if (last < input.length) {
+			out.push({ kind: 'text', text: input.slice(last) });
+		}
+		return out;
+	}
+
+	async function openChangelog() {
+		const br = effectiveBranch;
+		changelogBranch = br;
+		changelogErr = '';
+		changelogDlg?.showModal();
+		changelogLoading = true;
+		try {
+			const res = await api.updateChangelog(br);
+			changelogBranch = res.branch || br;
+			changelogMd = res.markdown ?? '';
+		} catch (e) {
+			changelogErr = e instanceof APIError ? e.message : 'Не удалось загрузить список изменений';
+		} finally {
+			changelogLoading = false;
+		}
+	}
 
 	let svcLogDlg: HTMLDialogElement | undefined;
 	let svcLogLines = $state<string[]>([]);
@@ -185,16 +260,19 @@
 	$effect(() => {
 		if (app.settings) {
 			listenPort = app.settings.listenPort;
-			feedUrl = app.settings.feedUrl;
-			coresManifestUrl = app.settings.coresManifestUrl;
-			githubRepo = app.settings.githubRepo || 'nikpsov/keenloom';
 			if (!selectedBranch) {
 				selectedBranch = app.settings.updateBranch || 'main';
 			}
 		}
 	});
 
-	const effectiveBranch = $derived(customBranch.trim() || selectedBranch || 'main');
+	$effect(() => {
+		if (!updInfo && app.updateInfo && app.updateInfo.branch === effectiveBranch) {
+			updInfo = app.updateInfo;
+		}
+	});
+
+	const effectiveBranch = $derived(selectedBranch || 'main');
 	const selectedBranchMeta = $derived(branches.find((b) => b.name === effectiveBranch) ?? null);
 	const savedBranch = $derived(app.settings?.updateBranch || 'main');
 
@@ -499,13 +577,8 @@
 		errorMsg = '';
 		restartNote = false;
 		try {
-			const normBranch = effectiveBranch === 'main' ? '' : effectiveBranch;
 			const res = await api.patchSettings({
-				listenPort: Number(listenPort),
-				feedUrl,
-				coresManifestUrl,
-				githubRepo: githubRepo.trim(),
-				updateBranch: normBranch
+				listenPort: Number(listenPort)
 			});
 			app.settings = res.settings;
 			restartNote = res.restartRequired;
@@ -521,7 +594,10 @@
 		checkingUpd = true;
 		updErr = '';
 		try {
-			updInfo = await api.checkSelfUpdate(effectiveBranch);
+			updInfo = await api.checkSelfUpdate(effectiveBranch, false);
+			if (updInfo.branch === (app.settings?.updateBranch || 'main')) {
+				app.updateInfo = updInfo;
+			}
 			if (updInfo.updateAvailable) {
 				app.notify(`Ветка ${updInfo.branch}: доступна сборка ${updInfo.latestVersion}`);
 			} else {
@@ -652,7 +728,7 @@
 				{#if t.id === 'components' && app.activeComponents.length > 0}
 					<span class="kl-tab-count tabular">{app.activeComponents.length}</span>
 				{/if}
-				{#if t.id === 'updates' && updInfo?.updateAvailable}
+				{#if t.id === 'updates' && (updInfo?.updateAvailable || app.updateInfo?.updateAvailable)}
 					<span class="kl-tab-count">1</span>
 				{/if}
 			</button>
@@ -1136,23 +1212,28 @@
 			use:syncBeforeMatch={'updates'}
 		>
 			<div class="kl-tabpanel-body">
-				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+				<div class="max-w-[700px]">
 					<div class="kl-card p-5 flex flex-col gap-4">
-						<div class="flex items-start gap-3">
-							<span class="kl-card-icon ok">
-								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<path d="M6 3v12" />
-									<circle cx="18" cy="6" r="3" />
-									<circle cx="6" cy="18" r="3" />
-									<path d="M18 9a9 9 0 0 1-9 9" />
-								</svg>
-							</span>
-							<div>
-								<h2 class="text-[16px] font-semibold m-0">Обновление KeenLoom (ветка GitHub)</h2>
-								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
-									Выберите <span class="mono">main</span> для стабильного релиза или любую ветку (<span class="mono">dev</span>, <span class="mono">feat/...</span>) для тестов.
-								</p>
+						<div class="flex items-start justify-between gap-3 flex-wrap">
+							<div class="flex items-start gap-3">
+								<span class="kl-card-icon ok">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M6 3v12" />
+										<circle cx="18" cy="6" r="3" />
+										<circle cx="6" cy="18" r="3" />
+										<path d="M18 9a9 9 0 0 1-9 9" />
+									</svg>
+								</span>
+								<div>
+									<h2 class="text-[16px] font-semibold m-0">Обновление KeenLoom</h2>
+									<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
+										Выберите <span class="mono">main</span> для стабильного релиза или ветку (<span class="mono">dev</span> и др.) для тестирования.
+									</p>
+								</div>
 							</div>
+							<button type="button" class="kl-btn kl-btn-sm" onclick={openChangelog}>
+								Список изменений
+							</button>
 						</div>
 
 						<div class="flex flex-col gap-1.5">
@@ -1168,7 +1249,6 @@
 								class="kl-select mono"
 								bind:value={selectedBranch}
 								onchange={() => {
-									customBranch = '';
 									updInfo = null;
 									updErr = '';
 								}}
@@ -1205,21 +1285,6 @@
 									{/if}
 								</div>
 							{/if}
-						</div>
-
-						<div class="flex flex-col gap-1.5">
-							<label for="customBranch" class="kl-label">Или указать имя ветки вручную (опционально)</label>
-							<input
-								id="customBranch"
-								class="kl-input mono"
-								type="text"
-								placeholder="Например: feat/my-test-branch"
-								bind:value={customBranch}
-								oninput={() => {
-									updInfo = null;
-									updErr = '';
-								}}
-							/>
 						</div>
 
 						{#if updErr}
@@ -1285,56 +1350,6 @@
 							{/if}
 						</div>
 					</div>
-
-					<form onsubmit={saveSettings} class="kl-card p-5 flex flex-col gap-4">
-						<div class="flex items-start gap-3">
-							<span class="kl-card-icon">
-								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
-									<path d="M12 12v9" />
-									<path d="m8 17 4 4 4-4" />
-								</svg>
-							</span>
-							<div>
-								<h2 class="text-[16px] font-semibold m-0">Источники обновлений</h2>
-								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
-									Репозиторий GitHub для сборок веток, стабильный OPKG-фид и манифест ядер.
-								</p>
-							</div>
-						</div>
-
-						<div class="flex flex-col gap-1.5">
-							<label for="githubRepo" class="kl-label">GitHub репозиторий (owner/repo)</label>
-							<input id="githubRepo" class="kl-input mono" type="text" bind:value={githubRepo} required />
-						</div>
-
-						<div class="flex flex-col gap-1.5">
-							<label for="feedUrl" class="kl-label">URL стабильного opkg-фида (main)</label>
-							<input id="feedUrl" class="kl-input mono" type="text" bind:value={feedUrl} required />
-						</div>
-
-						<div class="flex flex-col gap-1.5">
-							<label for="coresManifestUrl" class="kl-label">URL манифеста ядер (cores-manifest.json)</label>
-							<input id="coresManifestUrl" class="kl-input mono" type="text" bind:value={coresManifestUrl} required />
-							{#if app.systemInfo?.coresManifestBranchTag && app.systemInfo?.effectiveCoresManifestUrl}
-								<span class="kl-hint">
-									Для текущей веточной сборки автоматически используется <span class="mono">{app.systemInfo.coresManifestBranchTag}</span> (с откатом на <span class="mono">cores-latest</span>, если ядра в ветке не менялись).
-								</span>
-							{/if}
-						</div>
-
-						{#if errorMsg}
-							<div class="text-[13px] px-3 py-2 rounded-md" style="background: var(--err-soft); color: var(--err);">
-								{errorMsg}
-							</div>
-						{/if}
-
-						<div class="flex justify-end">
-							<button type="submit" class="kl-btn kl-btn-primary" disabled={saving}>
-								{saving ? 'Сохранение…' : 'Сохранить источники и ветку'}
-							</button>
-						</div>
-					</form>
 				</div>
 			</div>
 		</div>
@@ -1679,5 +1694,72 @@
 			<a href="/api/system/diagnostics/logs" download class="kl-btn kl-btn-sm no-underline">Скачать диагностику</a>
 		</div>
 		<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={() => svcLogDlg?.close()}>Закрыть</button>
+	</div>
+</dialog>
+
+<!-- Changelog Modal -->
+<dialog
+	bind:this={changelogDlg}
+	closedby="any"
+	aria-labelledby="changelogTitle"
+	class="kl-dialog kl-dialog-top"
+	style="width: min(720px, calc(100vw - 24px));"
+	onclick={(e) => { if (e.target === changelogDlg) changelogDlg?.close(); }}
+>
+	<div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
+		<div class="flex items-center gap-2 min-w-0">
+			<h2 id="changelogTitle" class="text-[16px] font-bold m-0 truncate">Список изменений</h2>
+			{#if changelogBranch}
+				<span class="kl-badge mono">{changelogBranch}</span>
+			{/if}
+		</div>
+		<button type="button" class="kl-icon-btn" onclick={() => changelogDlg?.close()} aria-label="Закрыть">✕</button>
+	</div>
+	<div class="kl-dialog-scroll p-5 flex flex-col gap-5 max-h-[65dvh] overflow-y-auto text-[13.5px] leading-relaxed">
+		{#if changelogLoading && parsedChangelog.length === 0}
+			<div style="color: var(--text-muted);">Загрузка истории изменений…</div>
+		{:else if changelogErr}
+			<div class="px-3.5 py-2.5 rounded-md" style="background: var(--err-soft); color: var(--err);">
+				{changelogErr}
+			</div>
+		{:else if parsedChangelog.length === 0}
+			<div style="color: var(--text-muted);">История изменений пуста.</div>
+		{:else}
+			{#each parsedChangelog as sec (sec.heading)}
+				<section class="flex flex-col gap-2.5 pb-4 border-b last:border-b-0 last:pb-0" style="border-color: var(--border);">
+					<h3 class="text-[15px] font-bold m-0 flex items-center gap-2">
+						<span>{sec.heading}</span>
+					</h3>
+					{#if sec.items.length > 0}
+						<ul class="m-0 pl-4 flex flex-col gap-1.5" style="color: var(--text-muted);">
+							{#each sec.items as item}
+								<li>
+									{#each tokenizeMdInline(item) as tok}
+										{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else}{tok.text}{/if}
+									{/each}
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					{#each sec.groups as grp (grp.title)}
+						<div class="flex flex-col gap-1.5">
+							<div class="text-[13px] font-semibold" style="color: var(--text);">{grp.title}</div>
+							<ul class="m-0 pl-4 flex flex-col gap-1.5" style="color: var(--text-muted);">
+								{#each grp.items as item}
+									<li>
+										{#each tokenizeMdInline(item) as tok}
+											{#if tok.kind === 'bold'}<strong style="color: var(--text);">{tok.text}</strong>{:else if tok.kind === 'code'}<code class="mono px-1 py-0.5 rounded text-[12px]" style="background: var(--surface-2); color: var(--text);">{tok.text}</code>{:else}{tok.text}{/if}
+										{/each}
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/each}
+				</section>
+			{/each}
+		{/if}
+	</div>
+	<div class="px-5 py-3 border-t flex items-center justify-end gap-2" style="background: var(--surface-2); border-color: var(--border);">
+		<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={() => changelogDlg?.close()}>Закрыть</button>
 	</div>
 </dialog>

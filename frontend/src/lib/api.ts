@@ -466,9 +466,18 @@ export const api = {
 			`/api/modules/vk-turn/instances/${encodeURIComponent(id)}/users/${encodeURIComponent(uid)}/link`
 		),
 	listUpdateBranches: () => request<UpdateBranchesResponse>('/api/system/update/branches'),
-	checkSelfUpdate: (branch?: string) =>
-		request<UpdateInfo>(
-			branch ? `/api/system/update?branch=${encodeURIComponent(branch)}` : '/api/system/update'
+	checkSelfUpdate: (branch?: string, cached = false) => {
+		const params = new URLSearchParams();
+		if (branch) params.set('branch', branch);
+		if (cached) params.set('cached', '1');
+		const qs = params.toString();
+		return request<UpdateInfo>(qs ? `/api/system/update?${qs}` : '/api/system/update');
+	},
+	updateChangelog: (branch?: string) =>
+		request<{ branch: string; markdown: string }>(
+			branch
+				? `/api/system/update/changelog?branch=${encodeURIComponent(branch)}`
+				: '/api/system/update/changelog'
 		),
 	applySelfUpdate: (opts?: { branch?: string; force?: boolean; saveBranch?: boolean }) =>
 		request<{ updated: boolean; version?: string; branch?: string; message: string }>(

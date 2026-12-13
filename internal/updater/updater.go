@@ -71,6 +71,7 @@ type Updater struct {
 	httpClient    *http.Client
 	githubAPIBase string
 	githubBase    string
+	githubRawBase string
 }
 
 func NewUpdater(arch string, httpClient *http.Client) *Updater {
@@ -85,6 +86,7 @@ func NewUpdater(arch string, httpClient *http.Client) *Updater {
 		httpClient:    httpClient,
 		githubAPIBase: "https://api.github.com",
 		githubBase:    "https://github.com",
+		githubRawBase: "https://raw.githubusercontent.com",
 	}
 }
 
@@ -97,6 +99,53 @@ func (u *Updater) WithGitHubBases(apiBase, webBase string) *Updater {
 		u.githubBase = strings.TrimRight(webBase, "/")
 	}
 	return u
+}
+
+// FetchChangelog загружает CHANGELOG.md из указанной ветки GitHub-репозитория (с откатом на main при 404).
+func (u *Updater) FetchChangelog(ctx context.Context, repo, branch string) (string, error) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		repo = "nikpsov/keenloom"
+	}
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		branch = "main"
+	}
+	rawBase := u.githubRawBase
+	if rawBase == "" {
+		rawBase = "https://raw.githubusercontent.com"
+	}
+
+	tryFetch := func(br string) (string, int, error) {
+		url := fmt.Sprintf("%s/%s/%s/CHANGELOG.md", strings.TrimRight(rawBase, "/"), repo, br)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return "", 0, err
+		}
+		req.Header.Set("User-Agent", "keenloom/"+version.Version)
+		resp, err := u.httpClient.Do(req)
+		if err != nil {
+			return "", 0, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return "", resp.StatusCode, fmt.Errorf("CHANGELOG.md HTTP %d", resp.StatusCode)
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		if err != nil {
+			return "", resp.StatusCode, err
+		}
+		return string(data), resp.StatusCode, nil
+	}
+
+	content, status, err := tryFetch(branch)
+	if err != nil && status == http.StatusNotFound && branch != "main" {
+		content, _, err = tryFetch("main")
+	}
+	if err != nil {
+		return "", err
+	}
+	return content, nil
 }
 
 // BranchSlug преобразует имя ветки GitHub в безопасный суффикс тега (совпадает с branch-build.yml).

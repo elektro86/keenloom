@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/components"
@@ -21,6 +22,16 @@ import (
 	"github.com/nikpsov/keenloom/internal/updater"
 	"github.com/nikpsov/keenloom/internal/version"
 )
+
+type cachedUpdateCheck struct {
+	info      updater.UpdateInfo
+	fetchedAt time.Time
+}
+
+type cachedChangelog struct {
+	markdown  string
+	fetchedAt time.Time
+}
 
 type SystemHandlers struct {
 	settings       *config.SettingsStore
@@ -36,6 +47,9 @@ type SystemHandlers struct {
 	startedAt      time.Time
 	memInfoFn      func() (totalMB, freeMB int)
 	sampler        *sysmon.Sampler
+	cacheMu        sync.Mutex
+	updateCache    map[string]cachedUpdateCheck
+	changelogCache map[string]cachedChangelog
 }
 
 func (h *SystemHandlers) SetDiagnostics(compMgr *components.Manager, logsDir, entwareArch string) {
@@ -395,12 +409,74 @@ func (h *SystemHandlers) CheckUpdate(w http.ResponseWriter, r *http.Request) {
 	if branch == "" {
 		branch = cfg.UpdateBranch
 	}
+	cacheKey := branch
+	if cacheKey == "" {
+		cacheKey = "main"
+	}
+	useCache := r.URL.Query().Get("cached") == "1" || r.URL.Query().Get("cached") == "true"
+	if useCache {
+		h.cacheMu.Lock()
+		if entry, ok := h.updateCache[cacheKey]; ok && time.Since(entry.fetchedAt) < time.Hour {
+			h.cacheMu.Unlock()
+			writeJSON(w, http.StatusOK, entry.info)
+			return
+		}
+		h.cacheMu.Unlock()
+	}
+
 	info, err := h.updater.CheckBranch(r.Context(), cfg.FeedURL, cfg.GitHubRepo, branch)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error(), "UPDATE_CHECK_FAILED")
 		return
 	}
+	h.cacheMu.Lock()
+	if h.updateCache == nil {
+		h.updateCache = make(map[string]cachedUpdateCheck)
+	}
+	h.updateCache[cacheKey] = cachedUpdateCheck{info: info, fetchedAt: time.Now()}
+	h.cacheMu.Unlock()
 	writeJSON(w, http.StatusOK, info)
+}
+
+func (h *SystemHandlers) UpdateChangelog(w http.ResponseWriter, r *http.Request) {
+	if h.updater == nil {
+		writeError(w, http.StatusServiceUnavailable, "updater не инициализирован", "UNAVAILABLE")
+		return
+	}
+	cfg := h.settings.Get()
+	branch := strings.TrimSpace(r.URL.Query().Get("branch"))
+	if branch == "" {
+		branch = strings.TrimSpace(cfg.UpdateBranch)
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	h.cacheMu.Lock()
+	if entry, ok := h.changelogCache[branch]; ok && time.Since(entry.fetchedAt) < 15*time.Minute {
+		h.cacheMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"branch":   branch,
+			"markdown": entry.markdown,
+		})
+		return
+	}
+	h.cacheMu.Unlock()
+
+	md, err := h.updater.FetchChangelog(r.Context(), cfg.GitHubRepo, branch)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error(), "CHANGELOG_FETCH_FAILED")
+		return
+	}
+	h.cacheMu.Lock()
+	if h.changelogCache == nil {
+		h.changelogCache = make(map[string]cachedChangelog)
+	}
+	h.changelogCache[branch] = cachedChangelog{markdown: md, fetchedAt: time.Now()}
+	h.cacheMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"branch":   branch,
+		"markdown": md,
+	})
 }
 
 func (h *SystemHandlers) ApplyUpdate(w http.ResponseWriter, r *http.Request) {

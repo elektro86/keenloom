@@ -4,7 +4,8 @@ import {
 	type ComponentCategory,
 	type ComponentInfo,
 	type Settings,
-	type SystemInfo
+	type SystemInfo,
+	type UpdateInfo
 } from './api';
 
 export type ToastKind = 'info' | 'success' | 'error' | 'warn';
@@ -43,10 +44,12 @@ function createAppStore() {
 	let sseConnected = $state(false);
 	let toasts = $state<ToastItem[]>([]);
 	let coreProgress = $state<Record<string, number>>({});
+	let updateInfo = $state<UpdateInfo | null>(null);
 
 	let es: EventSource | null = null;
 	let toastSeq = 0;
 	let compRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	let updateCheckTimer: ReturnType<typeof setInterval> | null = null;
 	const sseListeners = new Map<string, Set<(data: unknown) => void>>();
 
 	function onSSE(event: string, handler: (data: unknown) => void): () => void {
@@ -133,7 +136,46 @@ function createAppStore() {
 		notify(text, 'success');
 	}
 
+	function stopUpdatePolling() {
+		if (updateCheckTimer) {
+			clearInterval(updateCheckTimer);
+			updateCheckTimer = null;
+		}
+	}
+
+	async function checkUpdateInBackground() {
+		if (!auth.authenticated) return;
+		try {
+			const branch = settings?.updateBranch || 'main';
+			const info = await api.checkSelfUpdate(branch, true);
+			updateInfo = info;
+			if (info.updateAvailable && typeof sessionStorage !== 'undefined') {
+				const key = `${info.branch}:${info.latestVersion}:${info.latestCommit ?? ''}`;
+				if (sessionStorage.getItem('kl_notified_update') !== key) {
+					sessionStorage.setItem('kl_notified_update', key);
+					notify(
+						`Доступно обновление keenloom ${info.latestVersion} — перейдите в «Настройки → Обновления»`,
+						'info'
+					);
+				}
+			}
+		} catch {
+			// silent background check
+		}
+	}
+
+	function startUpdatePolling() {
+		stopUpdatePolling();
+		if (typeof window === 'undefined') return;
+		setTimeout(() => void checkUpdateInBackground(), 1200);
+		updateCheckTimer = setInterval(() => {
+			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+			void checkUpdateInBackground();
+		}, 2 * 60 * 60 * 1000);
+	}
+
 	function disconnectSSE() {
+		stopUpdatePolling();
 		if (es) {
 			es.close();
 			es = null;
@@ -221,6 +263,7 @@ function createAppStore() {
 		components = comps;
 		componentsLoaded = true;
 		connectSSE();
+		startUpdatePolling();
 	}
 
 	async function bootstrap() {
@@ -254,6 +297,7 @@ function createAppStore() {
 		settings = null;
 		components = [];
 		componentsLoaded = false;
+		updateInfo = null;
 	}
 
 	async function refreshSystemInfo() {
@@ -302,6 +346,12 @@ function createAppStore() {
 		get coreProgress() {
 			return coreProgress;
 		},
+		get updateInfo() {
+			return updateInfo;
+		},
+		set updateInfo(v: UpdateInfo | null) {
+			updateInfo = v;
+		},
 		getComponent,
 		isComponentActive,
 		bootstrap,
@@ -309,6 +359,7 @@ function createAppStore() {
 		logout,
 		refreshSystemInfo,
 		refreshComponents,
+		checkUpdateInBackground,
 		notify,
 		notifyError,
 		notifySuccess,

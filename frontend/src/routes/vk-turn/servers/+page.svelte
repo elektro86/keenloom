@@ -799,8 +799,8 @@
 					</div>
 				{/if}
 
-				<!-- Collapsible Flat Users List -->
-				<details class="kl-srv-details" open>
+				<!-- Collapsible Flat Users List (collapsed by default) -->
+				<details class="kl-srv-details">
 					<summary>
 						<span class="inline-flex items-center gap-2 font-semibold flex-wrap">
 							<span class="kl-chev" aria-hidden="true">▸</span>
