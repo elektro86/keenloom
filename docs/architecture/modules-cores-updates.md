@@ -20,6 +20,7 @@ flowchart TD
 |---|---|
 | `internal/components/{manager,store,types}.go` | Реестр модулей (`Module`), жизненный цикл (`Init`/`Start`/`Stop`/`PurgeData`), хранение состояния в `components.json`, проксирование `MountAPIs` с `requireComponentActive` |
 | `internal/modules/vkturn/module.go` | Изолированный модуль `vk-turn`: собирает `Vault`, `Broker`, `EngineRegistry`, `instances.Manager`, монтирует API и отдаёт `RunningProcesses()` для `sysmon` |
+| `internal/modules/hub/` | Подключаемый модуль `hub` (Site-to-Site и удалённое администрирование): роли Хаб/Узел, инвайты `klhub://`, HTTPS Control API (`/hub/checkin` с SPKI pin), нативный `WireGuard` KeeneticOS и мульти-транспорт `VK TURN`, Reverse Proxy и 1:1 Prefix NAT |
 | `internal/cores/{manager,manifest}.go` | Загрузка `cores-manifest.json`, проверка подписи **Ed25519** и **SHA-256**, проверка `minKeenloomVersion`, атомарная распаковка `.tar.gz` с откатом |
 | `internal/updater/updater.go` | Проверка обновлений через `Packages.gz` (канал `main`) или `branch-manifest.json` (тестовые ветки), загрузка `.ipk`, проверка SHA-256, detached-установка через `opkg` |
 | `cmd/sign-manifest/main.go` | Утилита генерации ключей (`-keygen`) и подписи `cores-manifest.json` ключом Ed25519 |

@@ -24,6 +24,7 @@ flowchart LR
 | `internal/ndms/client.go` | 3-уровневый RCI-клиент, семафор конкурентности (`defaultCap=16`), рекурсивный парсер ошибок внутри HTTP 200, определение версии/модели роутера |
 | `internal/ndms/scgi.go`, `token.go`, `version.go` | Транспорт SCGI (KeeneticOS 5.01.C.9), выпуск/кэш `X-NDMA-TKN` (`5.02+`, `/opt/etc/keenloom/rci.token`), парсинг версий `ndmc` / `components.xml` |
 | `internal/ndms/opkgtun.go` | Выделение, создание, настройка и удаление интерфейсов `OpkgTunN`, чтение политик, WAN и подсетей |
+| `internal/ndms/routes.go`, `wireguard.go` | Синхронизация статических маршрутов (`SyncRoutes`), проверка пересечений CIDR и управление нативными интерфейсами `WireguardN` (+ `asc`) через RCI для компонента «Хаб» |
 | `internal/ndms/hooks.go` | Установка zero-fork хука `55-keenloom.sh` и чтение спула с ротацией через `rename` |
 | `internal/netctrl/tun_linux.go` | Открытие `/dev/net/tun` (`TUNSETIFF`, `IFF_TUN | IFF_NO_PI`) и проверка занятости через `/proc/*/fdinfo/*` (`IsTUNHeld`) |
 | `internal/netctrl/fdpass_linux.go` | `FDPassServer`: передача открытого TUN FD дочернему движку через Unix-сокет (`SCM_RIGHTS`) |

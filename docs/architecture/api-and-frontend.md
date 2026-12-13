@@ -45,6 +45,12 @@ flowchart LR
 - **Инстансы:** CRUD клиентов и серверов, `start`/`stop`/`restart`, `decode-link`, `suggest`, `presence`, логи инстанса, управление пользователями сервера и генерация их ссылок (`mrtt://`, `qwdtt://`, `wdtt://`)
 - **Ядра:** статус, установка, загрузка и удаление ядер через `handlers_cores.go`
 
+### Маршруты модуля `hub` (`/api/modules/hub/...`)
+- **Статус и подбор:** `GET /status`, `GET /suggest`
+- **Хаб и узлы:** `POST|PATCH|DELETE /hub`, `POST /hub/nodes`, `PATCH|DELETE /hub/nodes/{id}`, `POST /hub/nodes/{id}/approve-subnets`, `GET /hub/nodes/{id}/invite`
+- **Узел (Spoke):** `POST /invite/decode`, `POST /spoke/connect`, `PATCH|DELETE /spoke`, `POST /spoke/checkin`
+- **Удалённое администрирование:** `ANY /nodes/{id}/proxy/{keenloom|ndms}/{rest...}` (встроенный Reverse Proxy под `RequireSession`)
+
 ## Карта крупных страниц Frontend (Hotspot Map)
 
 Крупные `.svelte`-страницы содержат по 600–1 700 строк. Чтобы не читать файл целиком, ориентируйся по секциям и ищи через `grep` по ключевым маркерам:
