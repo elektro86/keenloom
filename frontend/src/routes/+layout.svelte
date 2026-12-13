@@ -926,8 +926,7 @@
 		}
 
 		.kl-brand-model,
-		.kl-brand-ver,
-		.kl-brand-branch {
+		.kl-brand-ver {
 			display: none;
 		}
 	}
