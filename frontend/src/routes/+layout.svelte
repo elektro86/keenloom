@@ -452,7 +452,7 @@
 				</div>
 			</nav>
 
-			<div class="kl-sidebar-footer">
+			<div class="kl-sidebar-gh">
 				<a
 					href="https://github.com/nikpsov/keenloom"
 					target="_blank"
@@ -465,6 +465,9 @@
 					</svg>
 					<span>GitHub</span>
 				</a>
+			</div>
+
+			<div class="kl-sidebar-footer">
 				<button
 					type="button"
 					class="kl-collapse-btn"
@@ -743,12 +746,13 @@
 		border-color: var(--accent-border);
 	}
 
+	.kl-sidebar-gh {
+		padding: 6px 12px 8px;
+	}
+
 	.kl-sidebar-footer {
 		border-top: 1px solid var(--border);
 		padding: 10px 12px;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
 	}
 
 	.kl-footer-link {

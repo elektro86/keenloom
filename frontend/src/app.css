@@ -1640,25 +1640,88 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	gap: 4px;
 	flex: none;
 }
+.kl-hub-node-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		'head ctrl'
+		'meta ctrl';
+	align-items: center;
+	gap: 6px 12px;
+	padding: 9px 14px;
+	border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+	transition: background-color 120ms;
+}
+.kl-hub-node-grid:first-child {
+	border-top: 0;
+}
+.kl-hub-node-grid:last-child {
+	border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+.kl-hub-node-grid:hover {
+	background: color-mix(in srgb, var(--bg-hover) 50%, transparent);
+}
+.kl-hub-node-head {
+	grid-area: head;
+	display: flex;
+	align-items: center;
+	gap: 6px 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+	line-height: 1.25;
+}
+.kl-hub-node-meta {
+	grid-area: meta;
+	display: flex;
+	align-items: center;
+	gap: 6px 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+	font-size: 13px;
+	line-height: 1.25;
+}
+.kl-hub-node-ctrl {
+	grid-area: ctrl;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	justify-self: end;
+	flex: none;
+}
+.kl-hub-node-links {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
 @media (max-width: 720px) {
-	.kl-hub-node-row {
-		flex-direction: column;
-		align-items: stretch;
-		gap: 10px;
+	.kl-hub-node-grid {
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			'head ctrl'
+			'meta meta';
+		align-items: start;
+		gap: 8px 10px;
 	}
-	.kl-hub-node-row .kl-user-flat-actions {
-		width: 100%;
-		flex-wrap: wrap;
-		gap: 6px;
-		padding-top: 8px;
-		border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-		justify-content: flex-start;
+	.kl-hub-node-ctrl {
+		align-self: center;
 	}
-	.kl-hub-node-row .kl-user-flat-actions .kl-act-divider {
+	.kl-hub-node-ctrl .kl-hub-node-links {
 		display: none;
 	}
-	.kl-hub-node-row .kl-user-flat-actions input[type="checkbox"][switch] {
-		margin-left: auto;
+	.kl-hub-node-meta {
+		padding-top: 8px;
+		border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+		justify-content: space-between;
+	}
+	.kl-hub-node-links-mobile {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+}
+@media (min-width: 721px) {
+	.kl-hub-node-links-mobile {
+		display: none;
 	}
 }
 @media (max-width: 640px) {
