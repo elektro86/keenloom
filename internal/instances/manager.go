@@ -18,6 +18,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/cores"
 	"github.com/nikpsov/keenloom/internal/engines"
+	"github.com/nikpsov/keenloom/internal/engines/qwdtt"
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
@@ -55,6 +56,10 @@ type Manager struct {
 	mu      sync.Mutex
 	running map[string]*runningEntry
 	logs    map[string]*runtime.RingLog
+
+	presenceMu    sync.Mutex
+	presenceCache map[string]ServerPresence
+	presenceAt    time.Time
 }
 
 func NewManager(
@@ -661,6 +666,11 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		var fw engines.ServerFirewallPorts
 		spec, fw, buildErr = adapter.BuildServerSpec(ctx, &inst, stateDir, m.cores.BinaryPath, accs)
 		if buildErr == nil {
+			if inst.Engine == "qwdtt" && qwdtt.SupportsUnixAdmin(spec.Binary) {
+				if aerr := qwdtt.AttachUnixAdmin(spec, m.paths.RunDir, inst.ID); aerr != nil {
+					log.Printf("[keenloom] qwdtt unix admin (%s): %v", inst.ID, aerr)
+				}
+			}
 			internalUDPPorts = append([]int(nil), fw.InternalUDPPorts...)
 			dnsTarget := fw.DNSTarget
 			if fw.DNSMode == engines.DNSModeAuto && dnsTarget == "" && m.opkgTun != nil {
@@ -913,6 +923,10 @@ func (m *Manager) Stop(ctx context.Context, id string) {
 			log.Printf("[keenloom] OpkgTun SetDown(%s) on stop: %v", inst.NDMSIface, derr)
 		}
 	}
+	sockPath, tokPath := qwdtt.AdminSocketPaths(m.paths.RunDir, id)
+	_ = os.Remove(sockPath)
+	_ = os.Remove(tokPath)
+	m.invalidatePresenceCache()
 	m.emitState(engines.RuntimeStatus{ID: id, State: "stopped"})
 }
 

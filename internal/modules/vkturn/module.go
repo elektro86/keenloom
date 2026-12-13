@@ -296,6 +296,9 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /instances", func(w http.ResponseWriter, r *http.Request) {
 		m.withInst(w, r, func(h *instanceHandlers) { h.List(w, r) })
 	})
+	mux.HandleFunc("GET /servers/presence", func(w http.ResponseWriter, r *http.Request) {
+		m.withInst(w, r, func(h *instanceHandlers) { h.ServersPresence(w, r) })
+	})
 	mux.HandleFunc("GET /instances/suggest", func(w http.ResponseWriter, r *http.Request) {
 		m.withInst(w, r, func(h *instanceHandlers) { h.Suggest(w, r) })
 	})

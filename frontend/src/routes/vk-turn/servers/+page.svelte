@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { api, APIError, type ExternalHostInfo, type InstanceView, type RouterDNSInfo } from '$lib/api';
+	import { api, APIError, type ExternalHostInfo, type InstanceView, type RouterDNSInfo, type ServerPresence } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { vkTurn } from '$lib/vkturn.svelte';
 	import { copyText } from '$lib/clipboard';
@@ -42,6 +42,34 @@
 	let logLines = $state<string[]>([]);
 	let logPreEl: HTMLPreElement | undefined;
 	let unsubLogSSE: (() => void) | null = null;
+
+	let presence = $state<Record<string, ServerPresence>>({});
+	let presenceTimer: ReturnType<typeof setInterval> | null = null;
+	let presenceInFlight = false;
+
+	function formatTraffic(bytes: number): string {
+		if (!Number.isFinite(bytes) || bytes <= 0) return '0 Б';
+		if (bytes < 1024) return `${bytes} Б`;
+		if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} КБ`;
+		if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+		return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} ГБ`;
+	}
+
+	async function refreshPresence() {
+		if (presenceInFlight) return;
+		if (!servers.some((s) => s.runtime.state === 'up')) {
+			if (Object.keys(presence).length > 0) presence = {};
+			return;
+		}
+		presenceInFlight = true;
+		try {
+			presence = await api.serversPresence();
+		} catch {
+			// keep last snapshot on transient error
+		} finally {
+			presenceInFlight = false;
+		}
+	}
 
 	type QwdttServerMode = 'dual' | 'raw' | 'wg';
 	type ServerDNSMode = 'auto' | 'custom' | 'passthrough';
@@ -208,7 +236,7 @@
 	}
 
 	onMount(() => {
-		void vkTurn.ensureLoaded();
+		void vkTurn.ensureLoaded().then(() => void refreshPresence());
 		unsubLogSSE = app.onSSE('log.line', (raw) => {
 			const msg = raw as { instanceId?: string; ts?: string; line?: string } | null;
 			if (!msg || !logInstId || msg.instanceId !== logInstId) return;
@@ -217,11 +245,32 @@
 				if (logPreEl) logPreEl.scrollTop = logPreEl.scrollHeight;
 			});
 		});
+		const onVis = () => {
+			if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+				void refreshPresence();
+			}
+		};
+		if (typeof document !== 'undefined') {
+			document.addEventListener('visibilitychange', onVis);
+		}
+		presenceTimer = setInterval(() => {
+			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+			void refreshPresence();
+		}, 5000);
+		return () => {
+			if (typeof document !== 'undefined') {
+				document.removeEventListener('visibilitychange', onVis);
+			}
+		};
 	});
 
 	onDestroy(() => {
 		unsubLogSSE?.();
 		unsubLogSSE = null;
+		if (presenceTimer) {
+			clearInterval(presenceTimer);
+			presenceTimer = null;
+		}
 		if (copyResetTimer) clearTimeout(copyResetTimer);
 	});
 
@@ -644,6 +693,7 @@
 			{@const directPort = typeof s.config?.directPort === 'number' && s.config.directPort < 0 ? 0 : Number(s.config?.directPort || dtlsPort + 2)}
 			{@const rawPort = Number(s.config?.rawPort || dtlsPort + 3)}
 			{@const coreReady = isCoreInstalled(s.engine)}
+			{@const srvPres = s.runtime.state === 'up' ? presence[s.id] : undefined}
 			<article class="kl-card overflow-hidden">
 				<!-- Compact Unified Header (status dot + name + 1 engine badge; icon actions + switch) -->
 				<div class="px-3.5 py-2.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
@@ -754,9 +804,15 @@
 				<!-- Clearly Separated Nested Users Section -->
 				<div class="kl-users-section">
 					<div class="flex items-center justify-between gap-2">
-						<span class="inline-flex items-center gap-1.5 text-[13px] font-semibold" style="color: var(--text-muted);">
+						<span class="inline-flex items-center gap-1.5 text-[13px] font-semibold flex-wrap" style="color: var(--text-muted);">
 							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
 							<span>Пользователи · {s.users?.length ?? 0}</span>
+							{#if srvPres?.supported && srvPres.onlineUsers > 0}
+								<span class="kl-badge kl-badge-ok">
+									<span class="kl-active-dot"></span>
+									{srvPres.onlineUsers} онлайн
+								</span>
+							{/if}
 						</span>
 						<button type="button" class="kl-btn kl-btn-sm !py-1 !px-2.5" onclick={() => openAddUser(s)}>
 							+ Добавить
@@ -766,10 +822,32 @@
 					{#if s.users && s.users.length > 0}
 						<div class="kl-users-list">
 							{#each s.users as u (u.id)}
+								{@const up = srvPres?.supported ? srvPres.users?.[u.id] : undefined}
 								<div class="kl-user-row">
 									<div class="flex items-center gap-2.5 flex-wrap min-w-0">
+										{#if srvPres?.supported && u.enabled}
+											<span
+												class="kl-status-dot"
+												class:up={up?.online}
+												title={up?.online ? `Онлайн (устройств: ${up.activeDevices})` : 'Оффлайн'}
+											></span>
+										{/if}
 										<strong class="truncate" style={!u.enabled ? 'opacity: 0.5; text-decoration: line-through;' : ''}>{u.name}</strong>
+										{#if srvPres?.supported && u.enabled}
+											{#if up?.online}
+												<span class="kl-badge kl-badge-ok">
+													{up.activeDevices > 1 ? `Онлайн (${up.activeDevices})` : 'Онлайн'}
+												</span>
+											{:else}
+												<span class="text-[12px]" style="color: var(--text-faint);">Оффлайн</span>
+											{/if}
+										{/if}
 										<span class="mono text-[13px]" style="color: var(--text-muted);">{u.maxWorkers} потоков</span>
+										{#if up && (up.downBytes > 0 || up.upBytes > 0)}
+											<span class="mono text-[12px]" style="color: var(--text-faint);" title="Суммарный трафик пользователя">
+												↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}
+											</span>
+										{/if}
 									</div>
 									<div class="flex items-center gap-1.5">
 										<button

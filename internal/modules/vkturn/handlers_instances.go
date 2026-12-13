@@ -21,6 +21,10 @@ func newInstanceHandlers(mgr *instances.Manager) *instanceHandlers {
 	return &instanceHandlers{mgr: mgr}
 }
 
+func (h *instanceHandlers) ServersPresence(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.mgr.ServersPresence(r.Context()))
+}
+
 func (h *instanceHandlers) DecodeLink(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Link string `json:"link"`

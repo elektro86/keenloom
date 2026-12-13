@@ -276,6 +276,19 @@ export interface RouterDNSInfo {
 	localListeners?: string[];
 }
 
+export interface UserPresence {
+	online: boolean;
+	activeDevices: number;
+	downBytes: number;
+	upBytes: number;
+}
+
+export interface ServerPresence {
+	supported: boolean;
+	onlineUsers: number;
+	users: Record<string, UserPresence>;
+}
+
 export class APIError extends Error {
 	status: number;
 	code: string;
@@ -406,6 +419,7 @@ export const api = {
 	decodeLink: (link: string) =>
 		request<DecodedLink>('/api/modules/vk-turn/links/decode', { method: 'POST', body: JSON.stringify({ link }) }),
 	listInstances: () => request<InstanceView[]>('/api/modules/vk-turn/instances'),
+	serversPresence: () => request<Record<string, ServerPresence>>('/api/modules/vk-turn/servers/presence'),
 	suggestServer: (engine: string) =>
 		request<ServerSuggestion>(`/api/modules/vk-turn/instances/suggest?engine=${encodeURIComponent(engine)}`),
 	createInstance: (payload: Record<string, unknown>) =>

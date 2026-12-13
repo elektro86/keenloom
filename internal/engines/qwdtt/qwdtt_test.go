@@ -287,3 +287,24 @@ func TestQWDTTClientWGAndDirectSpecs(t *testing.T) {
 		t.Fatalf("unexpected dtls wgtun args: %v", specDTLS.Args)
 	}
 }
+
+func TestVersionSupportsUnixAdmin(t *testing.T) {
+	cases := []struct {
+		ver  string
+		want bool
+	}{
+		{"1.5.1-kl2", false},
+		{"1.5.1-kl3", false},
+		{"1.5.1-kl4", true},
+		{"1.5.1-kl10", true},
+		{"1.5.2-kl1", true},
+		{"1.6.0", true},
+		{"manual-upload", true},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := versionSupportsUnixAdmin(tc.ver); got != tc.want {
+			t.Errorf("versionSupportsUnixAdmin(%q) = %v, want %v", tc.ver, got, tc.want)
+		}
+	}
+}

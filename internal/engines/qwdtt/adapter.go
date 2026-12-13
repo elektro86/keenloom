@@ -2,7 +2,9 @@ package qwdtt
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -549,4 +551,79 @@ func (a *Adapter) FatalLogSignatures() []string {
 		"all streams down",
 		"сессия разорвана",
 	}
+}
+
+// AdminSocketPaths возвращает пути Unix-сокета и файла токена локального Admin API qwdtt-server в tmpfs.
+func AdminSocketPaths(runDir, instanceID string) (sockPath, tokenPath string) {
+	return filepath.Join(runDir, "qwdtt-admin-"+instanceID+".sock"),
+		filepath.Join(runDir, "qwdtt-admin-"+instanceID+".token")
+}
+
+// SupportsUnixAdmin проверяет по meta.json рядом с бинарником qwdtt-server, поддерживает ли ядро
+// -admin-listen unix:<path> (появилось в 1.5.1-kl4). Для старых ядер возвращает false, чтобы не ломать запуск.
+func SupportsUnixAdmin(binPath string) bool {
+	if goRuntime.GOOS != "linux" || strings.TrimSpace(binPath) == "" {
+		return false
+	}
+	metaPath := filepath.Join(filepath.Dir(binPath), "meta.json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return false
+	}
+	var meta struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return false
+	}
+	return versionSupportsUnixAdmin(meta.Version)
+}
+
+func versionSupportsUnixAdmin(ver string) bool {
+	v := strings.ToLower(strings.TrimSpace(ver))
+	if v == "" {
+		return false
+	}
+	if v == "manual" || v == "manual-upload" {
+		return true
+	}
+	// Разбираем "X.Y.Z-klN"
+	base, suffix, hasDash := strings.Cut(strings.TrimPrefix(v, "v"), "-")
+	parts := strings.Split(base, ".")
+	if len(parts) < 3 {
+		return false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	min, err2 := strconv.Atoi(parts[1])
+	pat, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	if maj > 1 || (maj == 1 && min > 5) || (maj == 1 && min == 5 && pat > 1) {
+		return true
+	}
+	if maj == 1 && min == 5 && pat == 1 && hasDash && strings.HasPrefix(suffix, "kl") {
+		n, err := strconv.Atoi(strings.TrimPrefix(suffix, "kl"))
+		return err == nil && n >= 4
+	}
+	return false
+}
+
+// AttachUnixAdmin создаёт одноразовый токен в runDir (tmpfs) и добавляет флаги -admin-listen unix:...
+// к процессу qwdtt-server для безопасного on-demand опроса статуса пользователей без TCP-порта и TLS.
+func AttachUnixAdmin(spec *runtime.ProcessSpec, runDir, instanceID string) error {
+	if spec == nil || runDir == "" || instanceID == "" {
+		return nil
+	}
+	sockPath, tokenPath := AdminSocketPaths(runDir, instanceID)
+	_ = os.Remove(sockPath)
+	var tok [24]byte
+	if _, err := rand.Read(tok[:]); err != nil {
+		return err
+	}
+	if err := config.WriteFileAtomic(tokenPath, []byte(hex.EncodeToString(tok[:])+"\n"), 0o600); err != nil {
+		return err
+	}
+	spec.Args = append(spec.Args, "-admin-listen", "unix:"+sockPath, "-admin-token-file", tokenPath)
+	return nil
 }
