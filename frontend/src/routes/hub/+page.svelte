@@ -81,7 +81,7 @@
 	};
 
 	const profileTip =
-		'• Только администрирование — доступ только к веб-панелям роутера, локальные сети изолированы.\n• Хаб → Узел — доступ к подсети узла со стороны Хаба.\n• Объединение подсетей — двусторонняя маршрутизация (Site-to-Site).';
+		'• Только администрирование — доступ только к веб-панелям и SSH роутера, локальные сети изолированы.\n• Хаб → Узел — доступ к подсети узла со стороны Хаба.\n• Объединение подсетей — двусторонняя маршрутизация между сетями.';
 
 	const routeModeTip =
 		'• Напрямую — подключение к внешнему хосту Хаба.\n• Через туннель — подключение поверх активного клиентского туннеля (например, VK TURN).';
@@ -505,7 +505,7 @@
 						<span class="kl-badge kl-badge-accent">Сервер Хаба</span>
 					</div>
 					<p class="kl-hint m-0">
-						Объединение локальных подсетей роутеров (Site-to-Site) и централизованное удалённое администрирование.
+						Объединение локальных подсетей роутеров и централизованное удалённое администрирование.
 					</p>
 				</div>
 				<button type="button" class="kl-btn kl-btn-primary w-full" onclick={openCreateHubModal}>
@@ -1292,7 +1292,7 @@
 					<select id="newNodeProf" class="kl-select" bind:value={newNodeProfile}>
 						<option value="admin_only">Только администрирование</option>
 						<option value="hub_to_spoke">Хаб → Узел (односторонний)</option>
-						<option value="bidirectional">Объединение подсетей (Site-to-Site)</option>
+						<option value="bidirectional">Объединение подсетей</option>
 					</select>
 				</div>
 				{#if status?.hub?.allowSpokeToSpoke && newNodeProfile === 'bidirectional'}
@@ -1340,7 +1340,7 @@
 					<select id="editNodeProf" class="kl-select" bind:value={editNodeProfile}>
 						<option value="admin_only">Только администрирование</option>
 						<option value="hub_to_spoke">Хаб → Узел (односторонний)</option>
-						<option value="bidirectional">Объединение подсетей (Site-to-Site)</option>
+						<option value="bidirectional">Объединение подсетей</option>
 					</select>
 				</div>
 				<div class="flex flex-col gap-1.5">

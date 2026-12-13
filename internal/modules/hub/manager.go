@@ -2,9 +2,11 @@ package hub
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"strings"
@@ -826,6 +828,8 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 				adminPorts = append(adminPorts, hp)
 			}
 		}
+		// Явно разрешаем SSH Keenetic (22) и SSH Entware (222) со стороны туннеля Хаба.
+		adminPorts = append(adminPorts, 22, 222)
 	}
 
 	var remoteSubs []string
@@ -1548,18 +1552,47 @@ func pickFreeTCPPort(start int) int {
 	return start
 }
 
-// generateDefaultASC генерирует валидный набор параметров обфускации AmneziaWG (KeeneticOS wireguard asc).
+// generateDefaultASC генерирует случайный валидный набор параметров обфускации AmneziaWG 1.0
+// (совместимый со всеми прошивками KeeneticOS 5.0.x / 5.1.x / 5.2.x).
 func generateDefaultASC() *ndms.WireGuardASC {
-	// Детерминированно безопасные диапазоны, совместимые с AmneziaWG 1.0 и KeeneticOS 5.x (S1+56 != S2).
-	return &ndms.WireGuardASC{
-		Jc:   4,
-		Jmin: 40,
-		Jmax: 70,
-		S1:   28,
-		S2:   44,
-		H1:   1048577,
-		H2:   2097153,
-		H3:   3145729,
-		H4:   4194305,
+	jc := randIntRange(3, 6)
+	jmin := randIntRange(40, 55)
+	jmax := randIntRange(70, 110)
+	s1 := randIntRange(15, 120)
+	s2 := randIntRange(15, 120)
+	for s1+56 == s2 {
+		s2 = randIntRange(15, 120)
 	}
+	usedH := map[int]bool{}
+	nextH := func() int {
+		for {
+			h := randIntRange(5, 2147483647)
+			if !usedH[h] {
+				usedH[h] = true
+				return h
+			}
+		}
+	}
+	return &ndms.WireGuardASC{
+		Jc:   jc,
+		Jmin: jmin,
+		Jmax: jmax,
+		S1:   s1,
+		S2:   s2,
+		H1:   nextH(),
+		H2:   nextH(),
+		H3:   nextH(),
+		H4:   nextH(),
+	}
+}
+
+func randIntRange(minVal, maxVal int) int {
+	if maxVal <= minVal {
+		return minVal
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(maxVal-minVal+1)))
+	if err != nil {
+		return minVal
+	}
+	return minVal + int(n.Int64())
 }

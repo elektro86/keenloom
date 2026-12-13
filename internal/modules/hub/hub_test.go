@@ -320,3 +320,17 @@ func TestHubNodeReverseProxy(t *testing.T) {
 		t.Fatalf("unexpected proxy response: code=%d body=%q", rec.Code, rec.Body.String())
 	}
 }
+
+func TestGenerateDefaultASC(t *testing.T) {
+	a := generateDefaultASC()
+	if !a.IsSet() {
+		t.Fatal("expected ASC to be set")
+	}
+	if a.Jc < 3 || a.Jc > 6 || a.Jmin >= a.Jmax || a.S1+56 == a.S2 {
+		t.Fatalf("invalid ASC bounds: %+v", a)
+	}
+	seen := map[int]bool{a.H1: true, a.H2: true, a.H3: true, a.H4: true}
+	if len(seen) != 4 {
+		t.Fatalf("expected 4 unique H1..H4 values, got %+v", a)
+	}
+}

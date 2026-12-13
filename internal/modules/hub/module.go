@@ -25,11 +25,11 @@ func NewModule() *Module {
 func (m *Module) Descriptor() components.Descriptor {
 	return components.Descriptor{
 		ID:              ModuleID,
-		Name:            "Хаб (Site-to-Site)",
-		Description:     "Объединение подсетей нескольких роутеров Keenetic и удалённое администрирование поверх нативного WireGuard KeeneticOS (напрямую или через любой туннель VK TURN).",
+		Name:            "Хаб",
+		Description:     "Объединение подсетей нескольких роутеров Keenetic и удалённое администрирование поверх нативного WireGuard KeeneticOS (напрямую или через туннель VK TURN).",
 		Category:        components.CategoryRouting,
 		Status:          "beta",
-		Badge:           "Site-to-Site",
+		Badge:           "WireGuard",
 		RequiresOSMajor: 5,
 		Nav: &components.NavItem{
 			Group:         components.CategoryRouting,

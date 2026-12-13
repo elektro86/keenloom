@@ -36,7 +36,7 @@
 				};
 			case '/hub':
 				return {
-					title: 'Хаб (Site-to-Site)',
+					title: 'Хаб',
 					sub: 'Объединение подсетей роутеров Keenetic и удалённое администрирование.',
 					badge: ''
 				};
