@@ -1025,6 +1025,9 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		if err := m.store.Save(cfg); err == nil {
 			_ = m.applySpokeRuntime(ctx)
 		}
+		if !wasErr {
+			m.publish("hub.updated", map[string]any{"role": RoleSpoke})
+		}
 	}
 	return nil
 }

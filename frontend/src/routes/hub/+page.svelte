@@ -155,10 +155,13 @@
 		}
 	}
 
-	async function refreshSilent() {
+	async function refreshSilent(syncForms = false) {
+		const prevRole = hubStore.status?.role ?? '';
 		try {
 			await hubStore.refresh();
-			syncFormFromStore();
+			if (syncForms || (hubStore.status?.role ?? '') !== prevRole) {
+				syncFormFromStore();
+			}
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		}
@@ -171,14 +174,20 @@
 			.then(() => syncFormFromStore())
 			.catch((err) => app.notifyError(errMsg(err)));
 		const offUpd = app.onSSE('hub.updated', () => {
-			void refreshSilent();
+			void refreshSilent(false);
 		});
 		const offNode = app.onSSE('hub.node.changed', () => {
-			void refreshSilent();
+			void refreshSilent(false);
 		});
+		const pollTimer = setInterval(() => {
+			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+			if (!hubStore.status?.role) return;
+			void hubStore.refresh().catch(() => {});
+		}, 20_000);
 		return () => {
 			offUpd();
 			offNode();
+			clearInterval(pollTimer);
 			stopLogPolling();
 		};
 	});

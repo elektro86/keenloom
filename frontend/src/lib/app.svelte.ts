@@ -51,6 +51,18 @@ function createAppStore() {
 	let compRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 	let updateCheckTimer: ReturnType<typeof setInterval> | null = null;
 	const sseListeners = new Map<string, Set<(data: unknown) => void>>();
+	const attachedSSEEvents = new Set<string>();
+
+	function attachEventSourceListener(src: EventSource, event: string) {
+		if (attachedSSEEvents.has(event)) return;
+		attachedSSEEvents.add(event);
+		src.addEventListener(event, (e) => {
+			dispatchSSE(event, (e as MessageEvent).data);
+			if (event === 'hub.updated' || event === 'hub.node.changed') {
+				scheduleRefreshComponents();
+			}
+		});
+	}
 
 	function onSSE(event: string, handler: (data: unknown) => void): () => void {
 		let set = sseListeners.get(event);
@@ -59,6 +71,9 @@ function createAppStore() {
 			sseListeners.set(event, set);
 		}
 		set.add(handler);
+		if (es) {
+			attachEventSourceListener(es, event);
+		}
 		return () => {
 			set?.delete(handler);
 		};
@@ -180,6 +195,7 @@ function createAppStore() {
 			es.close();
 			es = null;
 		}
+		attachedSSEEvents.clear();
 		sseConnected = false;
 	}
 
@@ -209,17 +225,23 @@ function createAppStore() {
 			dispatchSSE(evName, (e as MessageEvent).data);
 			scheduleRefreshComponents();
 		};
-		src.addEventListener('instance.state', onActivity('instance.state'));
-		src.addEventListener('account.state', onActivity('account.state'));
-		src.addEventListener('account.deleted', onActivity('account.deleted'));
+		for (const evName of ['instance.state', 'account.state', 'account.deleted', 'hub.updated', 'hub.node.changed']) {
+			attachedSSEEvents.add(evName);
+			src.addEventListener(evName, onActivity(evName));
+		}
+		attachedSSEEvents.add('log.line');
 		src.addEventListener('log.line', (e) => {
 			dispatchSSE('log.line', (e as MessageEvent).data);
 		});
+		attachedSSEEvents.add('exit.state');
 		src.addEventListener('exit.state', (e) => {
 			dispatchSSE('exit.state', (e as MessageEvent).data);
 			void refreshSystemInfo();
 			scheduleRefreshComponents();
 		});
+		for (const evName of sseListeners.keys()) {
+			attachEventSourceListener(src, evName);
+		}
 		src.addEventListener('core.progress', (e) => {
 			try {
 				const data = JSON.parse((e as MessageEvent).data) as { engine?: string; percent?: number };
