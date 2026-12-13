@@ -932,22 +932,24 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 	m.mu.Unlock()
 
 	go func() {
-		// Первый check-in через 3 секунды после поднятия интерфейса.
-		select {
-		case <-loopCtx.Done():
-			return
-		case <-time.After(3 * time.Second):
-		}
-		_ = m.TriggerSpokeCheckin(loopCtx)
-
-		ticker := time.NewTicker(60 * time.Second)
-		defer ticker.Stop()
+		// Быстрые ретраи при первичном поднятии туннеля (3s -> 5s -> 8s -> 15s),
+		// затем спокойный heartbeat раз в 60 секунд.
+		backoff := []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 15 * time.Second}
+		attempt := 0
 		for {
+			wait := 60 * time.Second
+			if attempt < len(backoff) {
+				wait = backoff[attempt]
+			}
 			select {
 			case <-loopCtx.Done():
 				return
-			case <-ticker.C:
-				_ = m.TriggerSpokeCheckin(loopCtx)
+			case <-time.After(wait):
+			}
+			if err := m.TriggerSpokeCheckin(loopCtx); err == nil {
+				attempt = len(backoff) // связь установлена -> переходим на 60s heartbeat
+			} else if attempt < len(backoff)-1 {
+				attempt++
 			}
 		}
 	}()
@@ -984,15 +986,23 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 	resp, err := SendCheckin(ctx, sp.HubTunIP, sp.CtrlPort, sp.CtrlPin, sp.NodeToken, req)
 	m.mu.Lock()
 	if err != nil {
+		prevErr := m.lastSpokeErr
 		m.lastSpokeErr = err.Error()
 		m.mu.Unlock()
 		m.logf("check-in -> %s:%d error: %v", sp.HubTunIP, sp.CtrlPort, err)
+		if prevErr != err.Error() {
+			m.publish("hub.updated", map[string]any{"role": RoleSpoke})
+		}
 		return err
 	}
+	wasErr := m.lastSpokeErr != "" || m.lastSpokeCheckin.IsZero()
 	m.lastSpokeCheckin = time.Now()
 	m.lastSpokeErr = ""
 	m.mu.Unlock()
 	m.logf("check-in -> %s:%d OK (profile=%s, hubSubnets=%v)", sp.HubTunIP, sp.CtrlPort, resp.Profile, resp.HubSubnets)
+	if wasErr {
+		m.publish("hub.updated", map[string]any{"role": RoleSpoke})
+	}
 
 	changed := false
 	if resp.Profile != "" && resp.Profile != sp.Profile {
@@ -1083,8 +1093,8 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 		if err := m.applyHubRuntime(ctx); err != nil {
 			log.Printf("[hub] applyHubRuntime after checkin(%s): %v", n.ID, err)
 		}
-		m.publish("hub.node.changed", map[string]any{"nodeId": n.ID})
 	}
+	m.publish("hub.node.changed", map[string]any{"nodeId": n.ID})
 
 	var remoteNodeSubnets []string
 	if cfg.Hub.AllowSpokeToSpoke && n.AllowSpokeToSpoke && n.Profile == ProfileBidirectional {

@@ -217,8 +217,13 @@ func (m *OpkgTunManager) SyncWireGuardPeers(ctx context.Context, ifaceName strin
 	for _, oldKey := range prevPubKeys {
 		oldKey = strings.TrimSpace(oldKey)
 		if oldKey != "" && !desiredSet[oldKey] {
-			cmd := fmt.Sprintf("interface %s wireguard no peer %s", ifaceName, oldKey)
-			_ = m.rci.Post(ctx, map[string]any{"parse": cmd}, nil)
+			// В KeeneticOS CLI удаление пира: `interface WireguardN no wireguard peer <PubKey>`.
+			cmd := fmt.Sprintf("interface %s no wireguard peer %s", ifaceName, oldKey)
+			if err := m.rci.Post(ctx, map[string]any{"parse": cmd}, nil); err != nil && !IsToleratedDeleteError(err) {
+				// Fallback на альтернативный порядок `wireguard no peer` для совместимости.
+				alt := fmt.Sprintf("interface %s wireguard no peer %s", ifaceName, oldKey)
+				_ = m.rci.Post(ctx, map[string]any{"parse": alt}, nil)
+			}
 		}
 	}
 

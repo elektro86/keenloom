@@ -40,7 +40,7 @@ func (h *apiHandlers) ProxyNode(w http.ResponseWriter, r *http.Request) {
 	var port int
 	switch targetKind {
 	case "keenloom":
-		port = 9000
+		port = 7780
 		if node.Meta != nil && node.Meta.KeenloomPort > 0 {
 			port = node.Meta.KeenloomPort
 		}
