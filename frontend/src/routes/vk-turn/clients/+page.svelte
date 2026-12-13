@@ -612,7 +612,7 @@
 	bind:this={addDlg}
 	closedby="any"
 	aria-labelledby="addCliTitle"
-	class="kl-dialog"
+	class="kl-dialog kl-dialog-top"
 	onclick={(e) => { if (e.target === addDlg) addDlg?.close(); }}
 >
 	<div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border);">
@@ -692,7 +692,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="cliAuthMode" class="kl-label">Способ авторизации</label>
-							<InfoTip text="Определяет, как клиент получает доступ к TURN-серверам VK или MAX." />
+							<InfoTip text="Через какой аккаунт клиент подключается к звонкам VK или MAX." />
 						</div>
 						<div class="flex gap-2">
 							<select id="cliAuthMode" name="cliAuthMode" class="kl-select flex-1" bind:value={cliAuthMode}>
@@ -733,7 +733,7 @@
 					<div class="kl-section-head">
 						<span class="kl-section-title flex items-center gap-1.5">
 							Keenetic
-							<InfoTip text="Управляет отображением интерфейса OpkgTun в «Приоритетах подключений» роутера и автоматическим добавлением в политики." />
+							<InfoTip text="Показывать туннель в «Приоритетах подключений» роутера и автоматически добавлять в выбранные политики." />
 						</span>
 						<input type="checkbox" switch bind:checked={cliExposeInNdms} aria-label="Показывать в Keenetic" />
 					</div>
@@ -777,7 +777,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="cliQwdttMode" class="kl-label">Режим работы</label>
-								<InfoTip text="Сейчас активен RAW (встроенный TUN). Режим WireGuard появится в следующих версиях." />
+								<InfoTip text="Сейчас работает режим RAW. Поддержка WireGuard появится позже." />
 							</div>
 							<select id="cliQwdttMode" class="kl-select" value="raw">
 								<option value="raw">RAW (встроенный TUN)</option>
@@ -798,21 +798,21 @@
 								<div class="kl-label-row">
 									<span class="kl-active-dot"></span>
 									<label for="cliPort" class="kl-label">Порт RAW</label>
-									<InfoTip text="Активный UDP-порт (канонически peer + 3, например 56003). Сейчас KeenLoom работает через него в режиме rawtun." />
+									<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
 								</div>
 								<input id="cliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={cliPort} oninput={() => (cliRawPortExplicit = true)} required />
 							</div>
 							<div class="flex flex-col gap-1.5 kl-field-dim">
 								<div class="kl-label-row">
 									<label for="cliDtls" class="kl-label">Порт DTLS</label>
-									<InfoTip text="Базовый UDP-порт сервера (peer + 0, например 56000): ping/диагностика и будущий режим WireGuard." />
+									<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
 								</div>
 								<input id="cliDtls" class="kl-input mono" type="number" min="0" max="65535" bind:value={cliDtlsPort} />
 							</div>
 							<div class="flex flex-col gap-1.5 kl-field-dim">
 								<div class="kl-label-row">
 									<label for="cliDirect" class="kl-label">Порт Direct</label>
-									<InfoTip text="Прямой UDP-порт без DTLS / -notls (канонически peer + 2, например 56002). Зарезервирован для будущего режима WireGuard." />
+									<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
 								</div>
 								<input id="cliDirect" class="kl-input mono" type="number" min="0" max="65535" bind:value={cliDirectPort} />
 							</div>
@@ -836,7 +836,7 @@
 								<div class="flex flex-col gap-1.5">
 									<div class="kl-label-row">
 										<label for="cliBindPort" class="kl-label">Порт привязки (TCP)</label>
-										<InfoTip text="TCP-порт Server-Binding API. Может совпадать с UDP-портом." />
+										<InfoTip text="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом." />
 									</div>
 									<input id="cliBindPort" class="kl-input mono" type="number" min="1" max="65535" bind:value={cliBindPort} />
 								</div>
@@ -860,7 +860,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="cliTransport" class="kl-label">Транспорт</label>
-								<InfoTip text="UDP быстрее; TCP помогает, если провайдер блокирует UDP 19302." />
+								<InfoTip text="UDP быстрее; выберите TCP, если провайдер блокирует UDP-трафик." />
 							</div>
 							<select id="cliTransport" class="kl-select" bind:value={cliTransport}>
 								<option value="udp">UDP</option>
@@ -901,7 +901,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="cliNativeSrtp" class="kl-label">Режим SRTP</label>
-								<InfoTip text="DTLS-SRTP маскируется под WebRTC-звонок (требуется MRTT 1.8+ на сервере); «Авто» откатится на WRAP при ошибке." />
+								<InfoTip text="Маскировка под WebRTC-звонок. «Авто» попробует DTLS-SRTP и при ошибке переключится на обычный режим." />
 							</div>
 							<select id="cliNativeSrtp" class="kl-select" bind:value={cliNativeSrtp}>
 								<option value="">По умолчанию (WRAP)</option>
@@ -914,7 +914,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="cliGoDns" class="kl-label">DNS для VK</label>
-								<InfoTip text="DNS-резолвер, через который qWDTT обращается к серверам VK Calls." />
+								<InfoTip text="DNS-сервер для поиска адресов VK." />
 							</div>
 							<select id="cliGoDns" class="kl-select mono" bind:value={cliGoDns}>
 								<option value="yandex">yandex</option>
@@ -946,7 +946,7 @@
 	bind:this={editDlg}
 	closedby="any"
 	aria-labelledby="editCliTitle"
-	class="kl-dialog"
+	class="kl-dialog kl-dialog-top"
 	onclick={(e) => { if (e.target === editDlg) editDlg?.close(); }}
 >
 	<div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
@@ -1096,21 +1096,21 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="editCliPort" class="kl-label">Порт RAW</label>
-								<InfoTip text="Активный UDP-порт (канонически peer + 3, например 56003). Сейчас KeenLoom работает через него в режиме rawtun." />
+								<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
 							</div>
 							<input id="editCliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editPort} oninput={() => (editRawPortExplicit = true)} required />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="editCliDtls" class="kl-label">Порт DTLS</label>
-								<InfoTip text="Базовый UDP-порт сервера (peer + 0, например 56000): ping/диагностика и будущий режим WireGuard." />
+								<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
 							</div>
 							<input id="editCliDtls" class="kl-input mono" type="number" min="0" max="65535" bind:value={editDtlsPort} />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="editCliDirect" class="kl-label">Порт Direct</label>
-								<InfoTip text="Прямой UDP-порт без DTLS / -notls (канонически peer + 2, например 56002). Зарезервирован для будущего режима WireGuard." />
+								<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
 							</div>
 							<input id="editCliDirect" class="kl-input mono" type="number" min="0" max="65535" bind:value={editDirectPort} />
 						</div>
@@ -1134,7 +1134,7 @@
 							<div class="flex flex-col gap-1.5">
 								<div class="kl-label-row">
 									<label for="editCliBindPort" class="kl-label">Порт привязки (TCP)</label>
-									<InfoTip text="TCP-порт Server-Binding API. Может совпадать с UDP-портом." />
+									<InfoTip text="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом." />
 								</div>
 								<input id="editCliBindPort" class="kl-input mono" type="number" min="1" max="65535" bind:value={editBindPort} />
 							</div>
@@ -1177,7 +1177,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="editCliTransport" class="kl-label">Транспорт</label>
-							<InfoTip text="UDP быстрее; TCP помогает, если провайдер блокирует UDP 19302." />
+							<InfoTip text="UDP быстрее; выберите TCP, если провайдер блокирует UDP-трафик." />
 						</div>
 						<select id="editCliTransport" class="kl-select" bind:value={editTransport}>
 							<option value="udp">UDP</option>
@@ -1219,7 +1219,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="editNativeSrtp" class="kl-label">Режим SRTP</label>
-								<InfoTip text="DTLS-SRTP маскируется под WebRTC-звонок (требуется MRTT 1.8+ на сервере); «Авто» откатится на WRAP при ошибке." />
+								<InfoTip text="Маскировка под WebRTC-звонок. «Авто» попробует DTLS-SRTP и при ошибке переключится на обычный режим." />
 							</div>
 							<select id="editNativeSrtp" class="kl-select" bind:value={editNativeSrtp}>
 								<option value="">По умолчанию (WRAP)</option>
@@ -1232,7 +1232,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="editCliGoDns" class="kl-label">DNS для VK</label>
-								<InfoTip text="DNS-резолвер, через который qWDTT обращается к серверам VK Calls." />
+								<InfoTip text="DNS-сервер для поиска адресов VK." />
 							</div>
 							<select id="editCliGoDns" class="kl-select mono" bind:value={editGoDns}>
 								<option value="yandex">yandex</option>

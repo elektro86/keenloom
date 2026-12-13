@@ -720,7 +720,7 @@
 	bind:this={addDlg}
 	closedby="any"
 	aria-labelledby="addSrvTitle"
-	class="kl-dialog"
+	class="kl-dialog kl-dialog-top"
 	onclick={(e) => { if (e.target === addDlg) addDlg?.close(); }}
 >
 	<div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border);">
@@ -743,7 +743,10 @@
 						<input id="srvName" class="kl-input" type="text" bind:value={srvName} required />
 					</div>
 					<div class="flex flex-col gap-1.5">
-						<label for="srvEng" class="kl-label">Движок</label>
+						<div class="kl-label-row">
+							<label for="srvEng" class="kl-label">Движок</label>
+							<InfoTip text="MRTT / CSQTT — поддерживает выдачу доступа клиентам без их аккаунта VK/MAX и экспорт в оба формата ссылок. qWDTT — туннель в режиме RAW." />
+						</div>
 						<select
 							id="srvEng"
 							name="srvEng"
@@ -751,29 +754,29 @@
 							bind:value={srvEngine}
 							onchange={() => applySuggestion(srvEngine, true)}
 						>
-							<option value="qwdtt">qWDTT (Raw-IP + DTLS)</option>
-							<option value="mrtt">MRTT 1.5 (Server-Binding)</option>
+							<option value="qwdtt">qWDTT (RAW)</option>
+							<option value="mrtt">MRTT / CSQTT</option>
 						</select>
 					</div>
 				</div>
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="srvAccessMode" class="kl-label">Доступ клиентов сервера</label>
-							<InfoTip text="«Только интернет» блокирует доступ клиентов сервера к домашней сети LAN и сервисам роутера." />
+							<label for="srvAccessMode" class="kl-label">Доступ клиентов</label>
+							<InfoTip text="«Полный доступ» — интернет и ваша домашняя сеть; «Только интернет» — без доступа к домашней сети и настройкам роутера." />
 						</div>
 						<select id="srvAccessMode" name="srvAccessMode" class="kl-select" bind:value={srvAccessMode}>
-							<option value="full">Полный доступ (Интернет + LAN)</option>
-							<option value="internet">Только интернет (изоляция LAN)</option>
+							<option value="full">Полный доступ</option>
+							<option value="internet">Только интернет</option>
 						</select>
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="srvRoutingPolicy" class="kl-label">Политика маршрутизации</label>
-							<InfoTip text="Привязывает серверный интерфейс OpkgTun к политике доступа Keenetic (ip hotspot policy), чтобы клиенты сервера шли через правила sing-box или выбранный выход." />
+							<InfoTip text="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель)." />
 						</div>
 						<select id="srvRoutingPolicy" name="srvRoutingPolicy" class="kl-select" bind:value={srvRoutingPolicy}>
-							<option value="">По умолчанию (системная)</option>
+							<option value="">По умолчанию</option>
 							{#each policies as p}
 								<option value={p.id}>{p.description ? `${p.description} (${p.id})` : p.id}</option>
 							{/each}
@@ -825,7 +828,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<span class="kl-label">Пул аккаунтов VK / MAX</span>
-							<InfoTip text="Сервер MRTT раздаёт TURN-креды клиентам из выбранных аккаунтов." />
+							<InfoTip text="Аккаунты, через которые сервер выдаёт доступ к звонкам клиентам без их собственного аккаунта." />
 						</div>
 						<div class="flex flex-wrap gap-2">
 							{#each accounts as a}
@@ -861,7 +864,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="srvQwdttMode" class="kl-label">Режим работы</label>
-							<InfoTip text="Сейчас активен RAW (встроенный TUN). Режим WireGuard появится в следующих версиях." />
+							<InfoTip text="Сейчас работает режим RAW. Поддержка WireGuard появится позже." />
 						</div>
 						<select id="srvQwdttMode" class="kl-select" value="raw">
 							<option value="raw">RAW (встроенный TUN)</option>
@@ -874,7 +877,7 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="srvUdp" class="kl-label">DTLS</label>
-								<InfoTip text="Базовый UDP-порт сервера (peer + 0): ping/диагностика и WG-over-DTLS." />
+								<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
 							</div>
 							<input
 								id="srvUdp"
@@ -894,14 +897,14 @@
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="srvWgPort" class="kl-label">WG</label>
-								<InfoTip text="Канонический порт WireGuard (peer + 1). Зарезервирован под будущий режим WG, в RAW-режиме не открывается." />
+								<InfoTip text="Порт WireGuard (основной + 1). Зарезервирован, в режиме RAW не используется." />
 							</div>
 							<input id="srvWgPort" class="kl-input mono" type="number" value={Math.min(65535, Number(srvUdp) + 1)} disabled />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="srvDirectPort" class="kl-label">Direct</label>
-								<InfoTip text="Канонический порт Direct / -notls (peer + 2). Зарезервирован под будущий режим WG, в RAW-режиме не открывается." />
+								<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
 							</div>
 							<input id="srvDirectPort" class="kl-input mono" type="number" value={Math.min(65535, Number(srvUdp) + 2)} disabled />
 						</div>
@@ -909,7 +912,7 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="srvRawPort" class="kl-label">RAW</label>
-								<InfoTip text="Активный UDP-порт RAW-туннеля (канонически peer + 3)." />
+								<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
 							</div>
 							<input
 								id="srvRawPort"
@@ -943,7 +946,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="srvBind" class="kl-label">Порт TCP</label>
-								<InfoTip text="TCP-порт Server-Binding API. Может совпадать с UDP-портом." />
+								<InfoTip text="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом." />
 							</div>
 							<input id="srvBind" class="kl-input mono" type="number" min="0" max="65535" bind:value={srvBind} />
 						</div>
@@ -976,7 +979,7 @@
 	bind:this={editDlg}
 	closedby="any"
 	aria-labelledby="editSrvTitle"
-	class="kl-dialog"
+	class="kl-dialog kl-dialog-top"
 	onclick={(e) => { if (e.target === editDlg) editDlg?.close(); }}
 >
 	<div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
@@ -1012,21 +1015,21 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="editSrvAccessMode" class="kl-label">Доступ клиентов</label>
-							<InfoTip text="«Только интернет» изолирует домашнюю сеть LAN и веб-интерфейс роутера от подключённых клиентов." />
+							<InfoTip text="«Полный доступ» — интернет и ваша домашняя сеть; «Только интернет» — без доступа к домашней сети и настройкам роутера." />
 						</div>
 						<select id="editSrvAccessMode" name="editSrvAccessMode" class="kl-select" bind:value={editAccessMode}>
-							<option value="full">Полный доступ (Интернет + LAN)</option>
+							<option value="full">Полный доступ</option>
 							<option value="internet">Только интернет</option>
 						</select>
 					</div>
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
-						<label for="editSrvRoutingPolicy" class="kl-label">Политика маршрутизации Keenetic</label>
-						<InfoTip text="Привязывает серверный интерфейс OpkgTun к политике доступа Keenetic (ip hotspot policy), чтобы трафик клиентов сервера шёл через выбранную политику / правила sing-box." />
+						<label for="editSrvRoutingPolicy" class="kl-label">Политика маршрутизации</label>
+						<InfoTip text="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель)." />
 					</div>
 					<select id="editSrvRoutingPolicy" name="editSrvRoutingPolicy" class="kl-select" bind:value={editRoutingPolicy}>
-						<option value="">По умолчанию (системная)</option>
+						<option value="">По умолчанию</option>
 						{#each policies as p}
 							<option value={p.id}>{p.description ? `${p.description} (${p.id})` : p.id}</option>
 						{/each}
@@ -1113,7 +1116,7 @@
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="editQwdttMode" class="kl-label">Режим работы</label>
-							<InfoTip text="Сейчас активен RAW (встроенный TUN). Режим WireGuard появится в следующих версиях." />
+							<InfoTip text="Сейчас работает режим RAW. Поддержка WireGuard появится позже." />
 						</div>
 						<select id="editQwdttMode" class="kl-select" value="raw">
 							<option value="raw">RAW (встроенный TUN)</option>
@@ -1126,21 +1129,21 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="editSrvUdp" class="kl-label">DTLS</label>
-								<InfoTip text="Базовый UDP-порт сервера (peer + 0): ping/диагностика и WG-over-DTLS." />
+								<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
 							</div>
 							<input id="editSrvUdp" class="kl-input mono kl-port-active" type="number" min="1" max="65532" bind:value={editUdp} required />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="editSrvWgPort" class="kl-label">WG</label>
-								<InfoTip text="Канонический порт WireGuard (peer + 1). Зарезервирован под будущий режим WG, в RAW-режиме не открывается." />
+								<InfoTip text="Порт WireGuard (основной + 1). Зарезервирован, в режиме RAW не используется." />
 							</div>
 							<input id="editSrvWgPort" class="kl-input mono" type="number" value={Math.min(65535, Number(editUdp) + 1)} disabled />
 						</div>
 						<div class="flex flex-col gap-1.5 kl-field-dim">
 							<div class="kl-label-row">
 								<label for="editSrvDirectPort" class="kl-label">Direct</label>
-								<InfoTip text="Канонический порт Direct / -notls (peer + 2). Зарезервирован под будущий режим WG, в RAW-режиме не открывается." />
+								<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
 							</div>
 							<input id="editSrvDirectPort" class="kl-input mono" type="number" value={Math.min(65535, Number(editUdp) + 2)} disabled />
 						</div>
@@ -1148,7 +1151,7 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="editSrvRawPort" class="kl-label">RAW</label>
-								<InfoTip text="Активный UDP-порт RAW-туннеля (канонически peer + 3)." />
+								<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
 							</div>
 							<input id="editSrvRawPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editRawPort} required />
 						</div>
@@ -1173,7 +1176,7 @@
 						<div class="flex flex-col gap-1.5">
 							<div class="kl-label-row">
 								<label for="editSrvBind" class="kl-label">Порт TCP</label>
-								<InfoTip text="TCP-порт Server-Binding API. Может совпадать с UDP-портом." />
+								<InfoTip text="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом." />
 							</div>
 							<input id="editSrvBind" class="kl-input mono" type="number" min="0" max="65535" bind:value={editBind} />
 						</div>
@@ -1314,27 +1317,21 @@
 					class="kl-btn kl-btn-sm flex-1"
 					style={activeLinkFormat === 'primary' ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);' : 'background: transparent; border-color: transparent;'}
 					onclick={() => { activeLinkFormat = 'primary'; linkCopied = false; }}
-				>MRTT (основная)</button>
+				>MRTT</button>
 				<button
 					type="button"
 					class="kl-btn kl-btn-sm flex-1"
 					style={activeLinkFormat === 'ios' ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);' : 'background: transparent; border-color: transparent;'}
 					onclick={() => { activeLinkFormat = 'ios'; linkCopied = false; }}
-				>iOS · csqtt://</button>
+				>CSQTT</button>
 			</div>
 		{/if}
 		{#if displayedLinkQR}
 			<div class="flex flex-col items-center gap-2">
 				<div class="p-3 rounded-lg bg-white border" style="border-color: var(--border);">
-					<img src={displayedLinkQR} alt="QR-код ссылки подключения" class="w-[220px] h-[220px] block" />
+					<img src={displayedLinkQR} alt="QR-код ссылки подключения" class="w-[220px] h-[220px] block" style="image-rendering: pixelated;" />
 				</div>
-				<span class="kl-hint">
-					{#if activeLinkFormat === 'ios' && activeIosLink}
-						Формат <span class="mono">csqtt://</span> для iOS-клиентов (<span class="mono">vk-turn-proxy-ios</span>, <span class="mono">YPtun</span>)
-					{:else}
-						Отсканируйте камерой в Rawline / qWDTT / MRTT
-					{/if}
-				</span>
+				<span class="kl-hint">Отсканируйте камерой в клиентском приложении</span>
 			</div>
 		{/if}
 		<textarea

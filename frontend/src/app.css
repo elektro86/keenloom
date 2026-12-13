@@ -921,6 +921,10 @@ dialog.kl-dialog::backdrop {
 	background: rgba(8, 13, 21, 0.65);
 	backdrop-filter: blur(3px);
 }
+dialog.kl-dialog.kl-dialog-top {
+	margin: clamp(28px, 10vh, 88px) auto auto;
+	max-height: calc(100dvh - clamp(56px, 20vh, 176px));
+}
 
 /* Variant B Modal Sections, Port Status & Top-Layer Popover Tooltips */
 .kl-section {
