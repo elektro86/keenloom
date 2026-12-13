@@ -510,15 +510,17 @@ select.kl-select option {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	padding: 2px 8px;
+	height: 22px;
+	padding: 0 8px;
 	border-radius: 5px;
 	font-size: var(--fs-badge);
 	font-weight: 600;
-	line-height: 1.45;
+	line-height: 1;
 	white-space: nowrap;
 	background: var(--surface-2);
 	color: var(--text-muted);
 	border: 1px solid var(--border);
+	box-sizing: border-box;
 }
 .kl-badge-blue {
 	background: var(--accent-soft);
@@ -1202,26 +1204,31 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 .kl-proto-tag {
 	display: inline-flex;
 	align-items: center;
-	padding: 2px 7px;
+	height: 22px;
+	padding: 0 8px;
 	border-radius: 5px;
-	font-size: 11.5px;
+	font-size: var(--fs-badge);
 	font-weight: 600;
+	line-height: 1;
 	letter-spacing: 0.02em;
 	color: var(--text-muted);
 	background: var(--surface-2);
 	border: 1px solid var(--border);
 	white-space: nowrap;
+	box-sizing: border-box;
 }
 
 .kl-online-pill {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	font-size: 11.5px;
+	height: 20px;
+	font-size: var(--fs-badge);
 	font-weight: 600;
+	line-height: 1;
 	color: var(--ok);
 	background: var(--ok-soft);
-	padding: 1px 7px;
+	padding: 0 8px;
 	border-radius: 999px;
 	white-space: nowrap;
 }
@@ -1486,6 +1493,7 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	gap: 6px 8px;
 	flex-wrap: wrap;
 	min-width: 0;
+	line-height: 1.25;
 }
 .kl-srv-actions {
 	grid-area: actions;
@@ -1500,7 +1508,8 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	align-items: center;
 	gap: 3px 12px;
 	flex-wrap: wrap;
-	font-size: 12.5px;
+	font-size: 13px;
+	line-height: 1.3;
 	color: var(--text-muted);
 }
 @media (max-width: 640px) {
@@ -1580,6 +1589,33 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	flex: 1;
 	flex-wrap: wrap;
 	font-size: 13px;
+	line-height: 1.25;
+}
+.kl-hub-node-left {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	min-width: 0;
+	flex: 1;
+	font-size: 13px;
+	line-height: 1.25;
+}
+.kl-hub-node-top {
+	display: flex;
+	align-items: center;
+	gap: 6px 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+	max-width: 100%;
+	line-height: 1.25;
+}
+.kl-hub-node-sub {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	min-width: 0;
 }
 .kl-user-flat-meta {
 	display: inline-flex;

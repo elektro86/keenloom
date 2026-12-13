@@ -829,25 +829,25 @@
 						{#each hub.nodes as node (node.id)}
 							{@const hasSubnets = Boolean(node.virtualSubnet || (node.approvedSubnets && node.approvedSubnets.length > 0))}
 							<div class="kl-user-flat-row">
-								<div class="kl-user-flat-left gap-1.5">
-									<div class="flex items-center gap-2 min-w-0 max-w-full flex-wrap">
+								<div class="kl-hub-node-left">
+									<div class="kl-hub-node-top">
 										<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
-										<strong class="truncate">{node.name}</strong>
-										<code class="mono" style="color: var(--text-muted);">{node.tunnelIp}</code>
+										<strong class="text-[14px] leading-none truncate">{node.name}</strong>
+										<code class="mono leading-none" style="color: var(--text-muted);">{node.tunnelIp}</code>
 										<span class="kl-badge">{profileLabels[node.profile] ?? node.profile}</span>
 										{#if node.meta?.model}
-											<span class="text-[12.5px]" style="color: var(--text-muted);" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
+											<span class="text-[13px] leading-none" style="color: var(--text-muted);" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
 												{node.meta.model}
 											</span>
 										{/if}
 										{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-											<span class="mono text-[12.5px]" style="color: var(--text-muted);">
+											<span class="mono text-[13px] leading-none" style="color: var(--text-muted);">
 												↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}
 											</span>
 										{/if}
 										{#if !node.enabled}<span class="kl-badge kl-badge-warn">Выключен</span>{/if}
 									</div>
-									<div class="flex flex-wrap items-center gap-1.5">
+									<div class="kl-hub-node-sub">
 										{#if node.virtualSubnet}
 											<span class="kl-badge kl-badge-ok mono" title="Виртуальная подсеть 1:1 (совпадение локальной подсети с Хабом)">
 												{node.virtualSourceBridge ? `${node.virtualSourceBridge} → ` : ''}{node.virtualSubnet} · 1:1
@@ -862,7 +862,7 @@
 									</div>
 								</div>
 
-								<div class="flex items-center gap-1.5 flex-wrap">
+								<div class="kl-user-flat-actions">
 									{#if node.meta?.remoteAdmin !== false}
 										<a
 											class="kl-btn kl-btn-sm"
@@ -870,7 +870,7 @@
 											href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}"
 											target="_blank"
 											rel="noopener noreferrer"
-											title="Прямой вход в KeenLoom"
+											title="Открыть KeenLoom"
 										>
 											KeenLoom ↗
 										</a>
@@ -880,7 +880,7 @@
 											href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}"
 											target="_blank"
 											rel="noopener noreferrer"
-											title="Веб-интерфейс Keenetic"
+											title="Открыть веб-интерфейс Keenetic"
 										>
 											Keenetic ↗
 										</a>
@@ -908,36 +908,17 @@
 											<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
 										</svg>
 									</button>
-									<details class="kl-more-menu">
-										<summary title="Ещё действия" aria-label="Ещё действия для {node.name}">
-											<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-												<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-											</svg>
-										</summary>
-										<div class="kl-more-menu-pop">
-											{#if node.meta?.remoteAdmin !== false}
-												<a
-													class="kl-more-menu-item"
-													href="/api/modules/hub/nodes/{encodeURIComponent(node.id)}/proxy/keenloom/"
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													KeenLoom через прокси ↗
-												</a>
-												<a
-													class="kl-more-menu-item"
-													href="/api/modules/hub/nodes/{encodeURIComponent(node.id)}/proxy/ndms/"
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													Keenetic через прокси ↗
-												</a>
-											{/if}
-											<button type="button" class="kl-more-menu-item is-danger" onclick={() => handleDeleteNode(node)}>
-												Удалить узел
-											</button>
-										</div>
-									</details>
+									<button
+										type="button"
+										class="kl-ghost-btn is-danger"
+										title="Удалить узел"
+										aria-label="Удалить {node.name}"
+										onclick={() => handleDeleteNode(node)}
+									>
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" />
+										</svg>
+									</button>
 									<span class="kl-act-divider" aria-hidden="true"></span>
 									<input
 										type="checkbox"
@@ -1122,19 +1103,19 @@
 				<div>
 					<!-- Строка 1: сам Хаб -->
 					<div class="kl-user-flat-row">
-						<div class="kl-user-flat-left gap-1.5">
-							<div class="flex items-center gap-2 min-w-0 max-w-full flex-wrap">
+						<div class="kl-hub-node-left">
+							<div class="kl-hub-node-top">
 								<span class="kl-status-dot" class:up={sp.enabled && sp.online}></span>
-								<strong class="truncate">{sp.hubName}</strong>
-								<code class="mono" style="color: var(--text-muted);">{sp.hubTunIp}</code>
+								<strong class="text-[14px] leading-none truncate">{sp.hubName}</strong>
+								<code class="mono leading-none" style="color: var(--text-muted);">{sp.hubTunIp}</code>
 								<span class="kl-badge kl-badge-accent">Хаб</span>
 								{#if sp.hubModel}
-									<span class="text-[12.5px]" style="color: var(--text-muted);" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
+									<span class="text-[13px] leading-none" style="color: var(--text-muted);" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
 										{sp.hubModel}
 									</span>
 								{/if}
 							</div>
-							<div class="flex flex-wrap items-center gap-1.5">
+							<div class="kl-hub-node-sub">
 								{#if sp.profile === 'bidirectional'}
 									{#each sp.hubSubnets ?? [] as hs (hs)}
 										{@const isConflict = (status.localSubnets ?? []).some((ls) => ls.cidr === hs)}
@@ -1156,7 +1137,7 @@
 						</div>
 
 						{#if sp.profile === 'bidirectional'}
-							<div class="flex items-center gap-1.5 flex-wrap">
+							<div class="kl-user-flat-actions">
 								<a
 									class="kl-btn kl-btn-sm"
 									class:opacity-45={!sp.enabled || !sp.online}
@@ -1184,19 +1165,19 @@
 					<!-- Строки 2..N: соседние узлы Spoke-to-Spoke -->
 					{#each remotePeers as rp (rp.id)}
 						<div class="kl-user-flat-row">
-							<div class="kl-user-flat-left gap-1.5">
-								<div class="flex items-center gap-2 min-w-0 max-w-full flex-wrap">
+							<div class="kl-hub-node-left">
+								<div class="kl-hub-node-top">
 									<span class="kl-status-dot" class:up={sp.enabled && sp.online && rp.online}></span>
-									<strong class="truncate">{rp.name}</strong>
-									<code class="mono" style="color: var(--text-muted);">{rp.tunnelIp}</code>
+									<strong class="text-[14px] leading-none truncate">{rp.name}</strong>
+									<code class="mono leading-none" style="color: var(--text-muted);">{rp.tunnelIp}</code>
 									<span class="kl-badge">Узел</span>
 									{#if rp.model}
-										<span class="text-[12.5px]" style="color: var(--text-muted);" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
+										<span class="text-[13px] leading-none" style="color: var(--text-muted);" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
 											{rp.model}
 										</span>
 									{/if}
 								</div>
-								<div class="flex flex-wrap items-center gap-1.5">
+								<div class="kl-hub-node-sub">
 									{#if rp.virtualSubnet}
 										<span class="kl-badge kl-badge-ok mono">
 											{rp.virtualSourceBridge ? `${rp.virtualSourceBridge} → ` : ''}{rp.virtualSubnet} · 1:1
@@ -1212,7 +1193,7 @@
 							</div>
 
 							{#if rp.remoteAdmin}
-								<div class="flex items-center gap-1.5 flex-wrap">
+								<div class="kl-user-flat-actions">
 									<a
 										class="kl-btn kl-btn-sm"
 										class:opacity-45={!sp.enabled || !sp.online || !rp.online}
