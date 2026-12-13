@@ -26,9 +26,12 @@
 	let editNodeDlg = $state<HTMLDialogElement | undefined>(undefined);
 	let inviteDlg = $state<HTMLDialogElement | undefined>(undefined);
 	let logDlg = $state<HTMLDialogElement | undefined>(undefined);
+	let logPreEl = $state<HTMLPreElement | undefined>(undefined);
 
 	let logLines = $state<string[]>([]);
 	let logLoading = $state(false);
+	let logOpen = $state(false);
+	let logTimer: ReturnType<typeof setInterval> | null = null;
 
 	// Табы модалок создания и редактирования Хаба
 	let createTab = $state<'main' | 'net'>('main');
@@ -176,6 +179,7 @@
 		return () => {
 			offUpd();
 			offNode();
+			stopLogPolling();
 		};
 	});
 
@@ -531,20 +535,41 @@
 		app.notifyError('Не удалось скопировать — выделите текст вручную');
 	}
 
-	async function openLogsModal() {
-		openDialog(logDlg);
-		await refreshLogs();
+	function stopLogPolling() {
+		logOpen = false;
+		if (logTimer) {
+			clearInterval(logTimer);
+			logTimer = null;
+		}
 	}
 
-	async function refreshLogs() {
-		logLoading = true;
+	async function openLogsModal() {
+		openDialog(logDlg);
+		logOpen = true;
+		await refreshLogs();
+		if (!logTimer) {
+			logTimer = setInterval(() => {
+				if (logOpen && logDlg?.open) {
+					void refreshLogs(true);
+				} else {
+					stopLogPolling();
+				}
+			}, 2000);
+		}
+	}
+
+	async function refreshLogs(silent = false) {
+		if (!silent) logLoading = true;
 		try {
 			const res = await api.hubLogs(250);
 			logLines = res.lines ?? [];
+			queueMicrotask(() => {
+				if (logPreEl) logPreEl.scrollTop = logPreEl.scrollHeight;
+			});
 		} catch (err) {
-			app.notifyError(errMsg(err));
+			if (!silent) app.notifyError(errMsg(err));
 		} finally {
-			logLoading = false;
+			if (!silent) logLoading = false;
 		}
 	}
 </script>
@@ -1492,34 +1517,41 @@
 	</div>
 </dialog>
 
-<!-- Модалка: Логи Хаба / Узла -->
+<!-- Единая модалка живого лога (как в VK TURN) -->
 <dialog
 	bind:this={logDlg}
+	onclose={stopLogPolling}
 	aria-labelledby="hubLogTitle"
-	class="kl-dialog kl-dialog-top"
-	style="width: min(760px, calc(100vw - 24px));"
+	class="kl-dialog"
+	style="width: min(680px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, logDlg)}
 >
-	<div class="px-5 py-3.5 border-b flex items-center justify-between" style="border-color: var(--border);">
-		<h2 id="hubLogTitle" class="text-[16px] font-bold m-0">Логи Хаба</h2>
+	<div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
+		<div class="flex items-center gap-2.5 min-w-0">
+			<span
+				class="kl-status-dot"
+				class:up={status?.role === 'hub' || Boolean(status?.spoke?.online)}
+				class:err={Boolean(status?.spoke?.lastError)}
+			></span>
+			<h2 id="hubLogTitle" class="text-[16px] font-bold m-0 truncate">
+				Живой лог: {status?.hub?.name || status?.spoke?.hubName || 'Хаб'}
+			</h2>
+		</div>
 		<button type="button" class="kl-icon-btn" aria-label="Закрыть" onclick={() => closeDialog(logDlg)}>✕</button>
 	</div>
-	<div class="kl-dialog-body">
-		{#if logLoading && logLines.length === 0}
-			<div class="kl-hint">Загрузка логов…</div>
-		{:else if logLines.length === 0}
-			<div class="kl-hint">Записей пока нет.</div>
-		{:else}
-			<pre class="mono p-3 rounded-lg border overflow-x-auto m-0" style="background: var(--bg-code); border-color: var(--border); max-height: 55vh; white-space: pre-wrap; word-break: break-word;">{logLines.join('\n')}</pre>
-		{/if}
+	<div class="p-0">
+		<pre
+			bind:this={logPreEl}
+			class="mono text-[13px] leading-relaxed p-4 overflow-auto max-h-[380px] m-0 whitespace-pre-wrap break-all"
+			style="background: var(--bg-code); color: var(--text-muted);"
+		>{logLines.length ? logLines.join('\n') : (logLoading ? 'Загрузка логов…' : 'Лог пока пуст.')}</pre>
 	</div>
-	<div class="kl-dialog-footer">
-		<button type="button" class="kl-btn" onclick={() => closeDialog(logDlg)}>Закрыть</button>
-		<div class="flex gap-2">
-			<button type="button" class="kl-btn" disabled={logLoading} onclick={() => void refreshLogs()}>Обновить</button>
-			<button type="button" class="kl-btn kl-btn-primary" disabled={logLines.length === 0} onclick={() => copyText(logLines.join('\n'))}>
-				Копировать
-			</button>
+	<div class="px-5 py-3 border-t flex items-center justify-between gap-2" style="background: var(--surface-2); border-color: var(--border);">
+		<div class="flex items-center gap-2">
+			<button type="button" class="kl-btn kl-btn-sm" disabled={logLoading} onclick={() => void refreshLogs()}>Обновить</button>
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => (logLines = [])}>Очистить</button>
+			<button type="button" class="kl-btn kl-btn-sm" disabled={logLines.length === 0} onclick={() => copyText(logLines.join('\n'))}>Копировать</button>
 		</div>
+		<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={() => closeDialog(logDlg)}>Закрыть</button>
 	</div>
 </dialog>
