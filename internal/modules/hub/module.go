@@ -162,6 +162,9 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /spoke", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.UpdateSpoke(w, r) })
 	})
+	mux.HandleFunc("POST /spoke/toggle", func(w http.ResponseWriter, r *http.Request) {
+		m.withAPI(w, func(h *apiHandlers) { h.ToggleSpoke(w, r) })
+	})
 	mux.HandleFunc("DELETE /spoke", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.DisconnectSpoke(w, r) })
 	})

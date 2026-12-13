@@ -441,12 +441,16 @@ func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
 			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -d %s -o %s -m comment --comment %s -j MASQUERADE\n", mNet, hr.KernelIface, tag)
 		}
 	}
-	// На Узле: ядерный 1:1 NETMAP между виртуальной подсетью (192.168.109.0/24) и реальной LAN (192.168.1.0/24).
+	// Ядерный 1:1 NETMAP между виртуальной подсетью (10.100.X.0/24) и реальной LAN (192.168.1.0/24).
+	// На Узле нужны оба направления (PREROUTING + POSTROUTING), а на Хабе — только PREROUTING
+	// (чтобы не ломать прямой source IP для узлов с неконфликтующими подсетями; для конфликтующих узлов выше стоит MASQUERADE).
 	realNet, _ := normalizeSubnet(hr.NetmapRealCIDR)
 	virtNet, _ := normalizeSubnet(hr.NetmapVirtualCIDR)
 	if realNet != "" && virtNet != "" {
 		fmt.Fprintf(b, "        ensure_top_rule nat PREROUTING -i %s -d %s -m comment --comment %s -j NETMAP --to %s\n", hr.KernelIface, virtNet, tag, realNet)
-		fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -o %s -s %s -m comment --comment %s -j NETMAP --to %s\n", hr.KernelIface, realNet, tag, virtNet)
+		if !strings.EqualFold(hr.Role, "hub") {
+			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -o %s -s %s -m comment --comment %s -j NETMAP --to %s\n", hr.KernelIface, realNet, tag, virtNet)
+		}
 	}
 }
 

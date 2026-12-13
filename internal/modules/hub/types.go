@@ -62,33 +62,54 @@ type HubWGConfig struct {
 }
 
 type HubNode struct {
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	Enabled           bool      `json:"enabled"`
-	Transport         string    `json:"transport"` // "ndms-wg"
-	TunnelIP          string    `json:"tunnelIp"`  // статический IP, например "10.188.0.2"
-	Profile           string    `json:"profile"`   // "admin_only" | "hub_to_spoke" | "bidirectional"
-	AllowSpokeToSpoke bool      `json:"allowSpokeToSpoke"`
-	Token             string    `json:"token"`
-	WGPublicKey       string    `json:"wgPublicKey,omitempty"`
-	WGPrivateKey      string    `json:"wgPrivateKey,omitempty"` // хранится для повторной выдачи инвайта
-	ApprovedSubnets   []string  `json:"approvedSubnets,omitempty"`
-	PendingSubnets    []string  `json:"pendingSubnets,omitempty"`
-	VirtualSubnet     string    `json:"virtualSubnet,omitempty"` // 1:1 Prefix NAT при совпадении подсетей
-	Meta              *NodeMeta `json:"meta,omitempty"`
+	ID                  string            `json:"id"`
+	Name                string            `json:"name"`
+	Enabled             bool              `json:"enabled"`
+	Transport           string            `json:"transport"` // "ndms-wg"
+	TunnelIP            string            `json:"tunnelIp"`  // статический IP, например "10.100.0.2"
+	Profile             string            `json:"profile"`   // "admin_only" | "hub_to_spoke" | "bidirectional"
+	AllowSpokeToSpoke   bool              `json:"allowSpokeToSpoke"`
+	Token               string            `json:"token"`
+	WGPublicKey         string            `json:"wgPublicKey,omitempty"`
+	WGPrivateKey        string            `json:"wgPrivateKey,omitempty"` // хранится для повторной выдачи инвайта
+	ApprovedSubnets     []string          `json:"approvedSubnets,omitempty"`
+	PendingSubnets      []string          `json:"pendingSubnets,omitempty"`
+	SubnetNames         map[string]string `json:"subnetNames,omitempty"`         // CIDR -> BridgeN
+	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`       // 1:1 Prefix NAT при совпадении подсетей
+	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"` // имя бриджа, смапленного в VirtualSubnet
+	Meta                *NodeMeta         `json:"meta,omitempty"`
 }
 
 type NodeMeta struct {
-	Model        string    `json:"model,omitempty"`
-	OSVersion    string    `json:"osVersion,omitempty"`
-	KeenloomVer  string    `json:"keenloomVer,omitempty"`
-	KeenloomPort int       `json:"keenloomPort,omitempty"`
-	NDMSHTTPPort int       `json:"ndmsHttpPort,omitempty"`
-	RemoteAdmin  bool      `json:"remoteAdmin"`
-	LastCheckin  time.Time `json:"lastCheckin,omitempty"`
+	Model          string    `json:"model,omitempty"`
+	OSVersion      string    `json:"osVersion,omitempty"`
+	KeenloomVer    string    `json:"keenloomVer,omitempty"`
+	KeenloomPort   int       `json:"keenloomPort,omitempty"`
+	NDMSHTTPPort   int       `json:"ndmsHttpPort,omitempty"`
+	RemoteAdmin    bool      `json:"remoteAdmin"`
+	LastCheckin    time.Time `json:"lastCheckin,omitempty"`
+	DisconnectedAt time.Time `json:"disconnectedAt,omitempty"`
+}
+
+// RemotePeerInfo — компактная информация о соседнем узле Spoke-to-Spoke для отображения на Узле.
+type RemotePeerInfo struct {
+	ID                  string            `json:"id"`
+	Name                string            `json:"name"`
+	TunnelIP            string            `json:"tunnelIp"`
+	Model               string            `json:"model,omitempty"`
+	OSVersion           string            `json:"osVersion,omitempty"`
+	Online              bool              `json:"online"`
+	RemoteAdmin         bool              `json:"remoteAdmin"`
+	KeenloomPort        int               `json:"keenloomPort,omitempty"`
+	NDMSHTTPPort        int               `json:"ndmsHttpPort,omitempty"`
+	Subnets             []string          `json:"subnets,omitempty"`
+	SubnetNames         map[string]string `json:"subnetNames,omitempty"`
+	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`
+	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"`
 }
 
 type SpokeConfig struct {
+	Enabled           *bool              `json:"enabled,omitempty"` // nil трактуется как true
 	HubName           string             `json:"hubName"`
 	HubHost           string             `json:"hubHost"`
 	HubLanIP          string             `json:"hubLanIp,omitempty"`         // подсказка LAN IP Хаба (например 192.168.10.1) для режима «Через туннель»
@@ -98,8 +119,8 @@ type SpokeConfig struct {
 	ViaEndpointRoute  string             `json:"viaEndpointRoute,omitempty"` // применённый host-маршрут EndpointOverride/32 -> ViaExitIface
 	Transport         string             `json:"transport"`                  // "ndms-wg"
 	Port              int                `json:"port"`
-	HubTunIP          string             `json:"hubTunIp"`  // "10.188.0.1"
-	NodeTunIP         string             `json:"nodeTunIp"` // "10.188.0.2/32"
+	HubTunIP          string             `json:"hubTunIp"`  // "10.100.0.1"
+	NodeTunIP         string             `json:"nodeTunIp"` // "10.100.0.2/32"
 	CtrlPort          int                `json:"ctrlPort"`
 	CtrlPin           string             `json:"ctrlPin"`
 	NodeToken         string             `json:"nodeToken"`
@@ -108,7 +129,14 @@ type SpokeConfig struct {
 	AllowSpokeToSpoke bool               `json:"allowSpokeToSpoke"`
 	LocalSubnets      []string           `json:"localSubnets,omitempty"`
 	HubSubnets        []string           `json:"hubSubnets,omitempty"`
+	HubSubnetNames    map[string]string  `json:"hubSubnetNames,omitempty"`
+	HubVirtualSubnet  string             `json:"hubVirtualSubnet,omitempty"` // 10.100.1.0/24 (1:1 NETMAP Хаба при конфликте)
+	HubModel          string             `json:"hubModel,omitempty"`
+	HubOSVersion      string             `json:"hubOsVersion,omitempty"`
+	HubKeenloomPort   int                `json:"hubKeenloomPort,omitempty"`
+	HubNDMSHTTPPort   int                `json:"hubNdmsHttpPort,omitempty"`
 	RemoteNodeSubnets []string           `json:"remoteNodeSubnets,omitempty"`
+	RemotePeers       []RemotePeerInfo   `json:"remotePeers,omitempty"`
 	VirtualSubnet     string             `json:"virtualSubnet,omitempty"`
 	NDMSIface         string             `json:"ndmsIface,omitempty"`
 	KernelIface       string             `json:"kernelIface,omitempty"`
@@ -116,6 +144,13 @@ type SpokeConfig struct {
 	WGHubPubKey       string             `json:"wgHubPubKey,omitempty"`
 	ASC               *ndms.WireGuardASC `json:"asc,omitempty"`
 	AppliedRoutes     []string           `json:"appliedRoutes,omitempty"`
+}
+
+func (s *SpokeConfig) IsEnabled() bool {
+	if s == nil {
+		return false
+	}
+	return s.Enabled == nil || *s.Enabled
 }
 
 // InvitePayload — полезная нагрузка ссылки-приглашения `klhub://<base64url(json)>`.
@@ -180,47 +215,58 @@ func DecodeInvite(raw string) (*InvitePayload, error) {
 
 // CheckinRequest — запрос от узла к Control API Хаба.
 type CheckinRequest struct {
-	Model           string   `json:"model,omitempty"`
-	OSVersion       string   `json:"osVersion,omitempty"`
-	KeenloomVer     string   `json:"keenloomVer,omitempty"`
-	KeenloomPort    int      `json:"keenloomPort,omitempty"`
-	NDMSHTTPPort    int      `json:"ndmsHttpPort,omitempty"`
-	RemoteAdmin     bool     `json:"remoteAdmin"`
-	ReportedSubnets []string `json:"reportedSubnets,omitempty"`
-	VirtualSubnet   string   `json:"virtualSubnet,omitempty"`
+	Model               string            `json:"model,omitempty"`
+	OSVersion           string            `json:"osVersion,omitempty"`
+	KeenloomVer         string            `json:"keenloomVer,omitempty"`
+	KeenloomPort        int               `json:"keenloomPort,omitempty"`
+	NDMSHTTPPort        int               `json:"ndmsHttpPort,omitempty"`
+	RemoteAdmin         bool              `json:"remoteAdmin"`
+	ReportedSubnets     []string          `json:"reportedSubnets,omitempty"`
+	SubnetNames         map[string]string `json:"subnetNames,omitempty"`
+	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`
+	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"`
 }
 
 // CheckinResponse — ответ Хаба узлу с актуальными маршрутами и политикой.
 type CheckinResponse struct {
-	OK                bool     `json:"ok"`
-	HubName           string   `json:"hubName"`
-	Profile           string   `json:"profile"`
-	AllowSpokeToSpoke bool     `json:"allowSpokeToSpoke"`
-	HubSubnets        []string `json:"hubSubnets,omitempty"`
-	RemoteNodeSubnets []string `json:"remoteNodeSubnets,omitempty"`
-	ApprovedSubnets   []string `json:"approvedSubnets,omitempty"`
-	PendingSubnets    []string `json:"pendingSubnets,omitempty"`
-	VirtualSubnet     string   `json:"virtualSubnet,omitempty"`
+	OK                bool              `json:"ok"`
+	HubName           string            `json:"hubName"`
+	HubModel          string            `json:"hubModel,omitempty"`
+	HubOSVersion      string            `json:"hubOsVersion,omitempty"`
+	HubKeenloomPort   int               `json:"hubKeenloomPort,omitempty"`
+	HubNDMSHTTPPort   int               `json:"hubNdmsHttpPort,omitempty"`
+	Profile           string            `json:"profile"`
+	AllowSpokeToSpoke bool              `json:"allowSpokeToSpoke"`
+	HubSubnets        []string          `json:"hubSubnets,omitempty"`
+	HubSubnetNames    map[string]string `json:"hubSubnetNames,omitempty"`
+	HubVirtualSubnet  string            `json:"hubVirtualSubnet,omitempty"`
+	RemoteNodeSubnets []string          `json:"remoteNodeSubnets,omitempty"`
+	RemotePeers       []RemotePeerInfo  `json:"remotePeers,omitempty"`
+	ApprovedSubnets   []string          `json:"approvedSubnets,omitempty"`
+	PendingSubnets    []string          `json:"pendingSubnets,omitempty"`
+	VirtualSubnet     string            `json:"virtualSubnet,omitempty"`
 }
 
 // NodeRuntimeView — безопасное представление узла для Web UI (без секретов).
 type NodeRuntimeView struct {
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	Enabled           bool      `json:"enabled"`
-	Transport         string    `json:"transport"`
-	TunnelIP          string    `json:"tunnelIp"`
-	Profile           string    `json:"profile"`
-	AllowSpokeToSpoke bool      `json:"allowSpokeToSpoke"`
-	ApprovedSubnets   []string  `json:"approvedSubnets,omitempty"`
-	PendingSubnets    []string  `json:"pendingSubnets,omitempty"`
-	VirtualSubnet     string    `json:"virtualSubnet,omitempty"`
-	Meta              *NodeMeta `json:"meta,omitempty"`
-	Online            bool      `json:"online"`
-	LastHandshake     int64     `json:"lastHandshake,omitempty"`
-	RxBytes           int64     `json:"rxBytes,omitempty"`
-	TxBytes           int64     `json:"txBytes,omitempty"`
-	RemoteEndpoint    string    `json:"remoteEndpoint,omitempty"`
+	ID                  string            `json:"id"`
+	Name                string            `json:"name"`
+	Enabled             bool              `json:"enabled"`
+	Transport           string            `json:"transport"`
+	TunnelIP            string            `json:"tunnelIp"`
+	Profile             string            `json:"profile"`
+	AllowSpokeToSpoke   bool              `json:"allowSpokeToSpoke"`
+	ApprovedSubnets     []string          `json:"approvedSubnets,omitempty"`
+	PendingSubnets      []string          `json:"pendingSubnets,omitempty"`
+	SubnetNames         map[string]string `json:"subnetNames,omitempty"`
+	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`
+	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"`
+	Meta                *NodeMeta         `json:"meta,omitempty"`
+	Online              bool              `json:"online"`
+	LastHandshake       int64             `json:"lastHandshake,omitempty"`
+	RxBytes             int64             `json:"rxBytes,omitempty"`
+	TxBytes             int64             `json:"txBytes,omitempty"`
+	RemoteEndpoint      string            `json:"remoteEndpoint,omitempty"`
 }
 
 func normalizeProfile(p string) string {

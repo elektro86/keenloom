@@ -123,6 +123,20 @@ func csumUpdate16(oldCsum, oldVal, newVal uint16) uint16 {
 	return ^uint16(sum)
 }
 
+// DeriveHubVirtualSubnet вычисляет виртуальную 1:1 /24 подсеть для самого Хаба
+// (например, для "10.100.0.1/24" -> "10.100.1.0/24"), чтобы узлы с совпадающей LAN (192.168.1.0/24)
+// могли обращаться к устройствам Хаба по адресам 10.100.1.X.
+func DeriveHubVirtualSubnet(hubSubnet string) string {
+	raw := strings.TrimSpace(hubSubnet)
+	if idx := strings.IndexByte(raw, '/'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	if ip := net.ParseIP(raw).To4(); ip != nil {
+		return fmt.Sprintf("%d.%d.1.0/24", ip[0], ip[1])
+	}
+	return "10.100.1.0/24"
+}
+
 // DeriveNodeVirtualSubnet вычисляет детерминированную виртуальную /24 подсеть для узла
 // по его служебному IP в Хабе: например, для "10.100.0.2/32" -> "10.100.2.0/24".
 // Гарантирует отсутствие конфликтов между узлами и простое запоминание (10.100.0.N <-> 10.100.N.X).

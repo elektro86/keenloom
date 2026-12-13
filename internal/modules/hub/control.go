@@ -18,13 +18,14 @@ import (
 )
 
 type checkinHandlerFn func(ctx context.Context, token string, req CheckinRequest) (*CheckinResponse, int, error)
+type goodbyeHandlerFn func(ctx context.Context, token string) (int, error)
 
 type controlServer struct {
 	srv *http.Server
 	ln  net.Listener
 }
 
-func startControlServer(port int, certPath, keyPath string, onCheckin checkinHandlerFn) (*controlServer, error) {
+func startControlServer(port int, certPath, keyPath string, onCheckin checkinHandlerFn, onGoodbye goodbyeHandlerFn) (*controlServer, error) {
 	if port <= 0 {
 		port = DefaultControlPort
 	}
@@ -55,6 +56,25 @@ func startControlServer(port int, certPath, keyPath string, onCheckin checkinHan
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(resp)
+	})
+	mux.HandleFunc("POST /hub/goodbye", func(w http.ResponseWriter, r *http.Request) {
+		authHdr := strings.TrimSpace(r.Header.Get("Authorization"))
+		token := strings.TrimSpace(strings.TrimPrefix(authHdr, "Bearer "))
+		if token == "" || !strings.HasPrefix(authHdr, "Bearer ") {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if onGoodbye != nil {
+			if status, err := onGoodbye(r.Context(), token); err != nil {
+				if status == 0 {
+					status = http.StatusInternalServerError
+				}
+				http.Error(w, err.Error(), status)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", port))
@@ -93,6 +113,36 @@ func constantTimeEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+func newPinnedControlClient(expectedPin string, timeout time.Duration) *http.Client {
+	pin := strings.TrimSpace(expectedPin)
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true, // проверяем вручную через VerifyPeerCertificate (SPKI pin)
+				MinVersion:         tls.VersionTLS12,
+				VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+					if pin == "" {
+						return nil
+					}
+					if len(rawCerts) == 0 {
+						return errors.New("сервер Хаба не прислал TLS-сертификат")
+					}
+					cert, err := x509.ParseCertificate(rawCerts[0])
+					if err != nil {
+						return err
+					}
+					gotPin := spkiPinFromCert(cert)
+					if !constantTimeEqual(gotPin, pin) {
+						return fmt.Errorf("SPKI pin Хаба не совпадает (ожидался %s)", pin)
+					}
+					return nil
+				},
+			},
+		},
+	}
+}
+
 // SendCheckin отправляет check-in запрос от узла к Control API Хаба с проверкой SPKI pin.
 func SendCheckin(ctx context.Context, hubTunIP string, ctrlPort int, ctrlPin, nodeToken string, req CheckinRequest) (*CheckinResponse, error) {
 	if ctrlPort <= 0 {
@@ -110,34 +160,7 @@ func SendCheckin(ctx context.Context, hubTunIP string, ctrlPort int, ctrlPin, no
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(nodeToken))
 
-	expectedPin := strings.TrimSpace(ctrlPin)
-	client := &http.Client{
-		Timeout: 8 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, // проверяем вручную через VerifyPeerCertificate (SPKI pin)
-				MinVersion:         tls.VersionTLS12,
-				VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-					if expectedPin == "" {
-						return nil
-					}
-					if len(rawCerts) == 0 {
-						return errors.New("сервер Хаба не прислал TLS-сертификат")
-					}
-					cert, err := x509.ParseCertificate(rawCerts[0])
-					if err != nil {
-						return err
-					}
-					gotPin := spkiPinFromCert(cert)
-					if !constantTimeEqual(gotPin, expectedPin) {
-						return fmt.Errorf("SPKI pin Хаба не совпадает (ожидался %s)", expectedPin)
-					}
-					return nil
-				},
-			},
-		},
-	}
-
+	client := newPinnedControlClient(ctrlPin, 8*time.Second)
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, err
@@ -152,4 +175,26 @@ func SendCheckin(ctx context.Context, hubTunIP string, ctrlPort int, ctrlPin, no
 		return nil, err
 	}
 	return &out, nil
+}
+
+// SendGoodbye уведомляет Хаб о штатном отключении/паузе узла, чтобы статус мгновенно стал «Оффлайн».
+func SendGoodbye(ctx context.Context, hubTunIP string, ctrlPort int, ctrlPin, nodeToken string) error {
+	if ctrlPort <= 0 {
+		ctrlPort = DefaultControlPort
+	}
+	endpoint := fmt.Sprintf("https://%s:%d/hub/goodbye", strings.TrimSpace(hubTunIP), ctrlPort)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+strings.TrimSpace(nodeToken))
+
+	client := newPinnedControlClient(ctrlPin, 2*time.Second)
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
 }

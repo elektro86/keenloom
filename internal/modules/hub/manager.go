@@ -654,6 +654,9 @@ type UpdateSpokeRequest struct {
 	HasLocalSubnets  bool     `json:"hasLocalSubnets,omitempty"`
 	AllowRemoteAdmin *bool    `json:"allowRemoteAdmin,omitempty"`
 	VirtualSubnet    *string  `json:"virtualSubnet,omitempty"`
+	ViaExitIface     *string  `json:"viaExitIface,omitempty"`
+	ViaExitName      *string  `json:"viaExitName,omitempty"`
+	EndpointOverride *string  `json:"endpointOverride,omitempty"`
 }
 
 func (m *Manager) UpdateSpoke(ctx context.Context, req UpdateSpokeRequest) error {
@@ -661,19 +664,44 @@ func (m *Manager) UpdateSpoke(ctx context.Context, req UpdateSpokeRequest) error
 	if cfg.Role != RoleSpoke || cfg.Spoke == nil {
 		return ErrNotConfigured
 	}
+	sp := cfg.Spoke
 	if req.HasLocalSubnets || req.LocalSubnets != nil {
-		cfg.Spoke.LocalSubnets = normalizeCIDRList(req.LocalSubnets)
+		sp.LocalSubnets = normalizeCIDRList(req.LocalSubnets)
 	}
 	if req.AllowRemoteAdmin != nil {
-		cfg.Spoke.AllowRemoteAdmin = *req.AllowRemoteAdmin
+		sp.AllowRemoteAdmin = *req.AllowRemoteAdmin
 	}
 	if req.VirtualSubnet != nil {
 		vs := strings.TrimSpace(*req.VirtualSubnet)
 		if vs == "" {
-			cfg.Spoke.VirtualSubnet = ""
+			sp.VirtualSubnet = ""
 		} else if canon, _, _, err := ndms.NormalizeNetworkCIDR(vs); err == nil {
-			cfg.Spoke.VirtualSubnet = canon
+			sp.VirtualSubnet = canon
 		}
+	}
+	if req.ViaExitIface != nil {
+		viaIface := strings.TrimSpace(*req.ViaExitIface)
+		if viaIface != sp.ViaExitIface && sp.ViaEndpointRoute != "" && sp.ViaExitIface != "" && m.pctx.OpkgTun != nil {
+			_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
+			sp.ViaEndpointRoute = ""
+		}
+		sp.ViaExitIface = viaIface
+		if viaIface == "" {
+			sp.ViaExitName = ""
+			sp.EndpointOverride = ""
+		} else {
+			if req.ViaExitName != nil {
+				sp.ViaExitName = strings.TrimSpace(*req.ViaExitName)
+			}
+			if req.EndpointOverride != nil {
+				sp.EndpointOverride = strings.TrimSpace(*req.EndpointOverride)
+			}
+			if sp.EndpointOverride == "" && sp.HubLanIP != "" {
+				sp.EndpointOverride = sp.HubLanIP
+			}
+		}
+	} else if req.EndpointOverride != nil && sp.ViaExitIface != "" {
+		sp.EndpointOverride = strings.TrimSpace(*req.EndpointOverride)
 	}
 	if err := m.store.Save(cfg); err != nil {
 		return err
@@ -685,7 +713,46 @@ func (m *Manager) UpdateSpoke(ctx context.Context, req UpdateSpokeRequest) error
 	return nil
 }
 
+// ToggleSpoke включает или приостанавливает подключение Узла без удаления конфигурации и ссылки.
+func (m *Manager) ToggleSpoke(ctx context.Context, enabled bool) error {
+	cfg := m.store.Get()
+	if cfg.Role != RoleSpoke || cfg.Spoke == nil {
+		return ErrNotConfigured
+	}
+	sp := cfg.Spoke
+	if !enabled && sp.IsEnabled() {
+		m.sendSpokeGoodbyeBestEffort(ctx, sp)
+	}
+	v := enabled
+	sp.Enabled = &v
+	if err := m.store.Save(cfg); err != nil {
+		return err
+	}
+	if err := m.applySpokeRuntime(ctx); err != nil {
+		return err
+	}
+	m.publish("hub.updated", map[string]any{"role": RoleSpoke})
+	return nil
+}
+
+func (m *Manager) sendSpokeGoodbyeBestEffort(ctx context.Context, sp *SpokeConfig) {
+	if sp == nil || sp.HubTunIP == "" || sp.NodeToken == "" {
+		return
+	}
+	gbCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := SendGoodbye(gbCtx, sp.HubTunIP, sp.CtrlPort, sp.CtrlPin, sp.NodeToken); err != nil {
+		m.logf("goodbye -> %s:%d (best-effort): %v", sp.HubTunIP, sp.CtrlPort, err)
+	} else {
+		m.logf("goodbye -> %s:%d отправлен", sp.HubTunIP, sp.CtrlPort)
+	}
+}
+
 func (m *Manager) DisconnectSpoke(ctx context.Context) error {
+	cfg := m.store.Get()
+	if cfg.Role == RoleSpoke && cfg.Spoke != nil && cfg.Spoke.IsEnabled() {
+		m.sendSpokeGoodbyeBestEffort(ctx, cfg.Spoke)
+	}
 	m.PurgeAll(ctx)
 	m.publish("hub.updated", map[string]any{"role": RoleNone})
 	return nil
@@ -711,7 +778,7 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 	// Запускаем Control API (если ещё не запущен).
 	m.mu.Lock()
 	if m.ctrlSrv == nil {
-		srv, err := startControlServer(hubCfg.ControlPort, certPath, keyPath, m.handleCheckin)
+		srv, err := startControlServer(hubCfg.ControlPort, certPath, keyPath, m.handleCheckin, m.handleGoodbye)
 		if err != nil {
 			m.mu.Unlock()
 			return err
@@ -755,7 +822,25 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 			hubCfg.AppliedRoutes[hubCfg.WG.NDMSIface] = desiredRoutes
 		}
 
-		fwRules = append(fwRules, buildHubFirewallRule(hubCfg, "wg", hubCfg.WG.KernelIface, hubCfg.WG.ListenPort, nil, 0, TransportNDMSWG))
+		fwRule := buildHubFirewallRule(hubCfg, "wg", hubCfg.WG.KernelIface, hubCfg.WG.ListenPort, nil, 0, TransportNDMSWG)
+		// Симметричный 1:1 NETMAP для основного LAN-сегмента Хаба (например 10.100.1.0/24 -> 192.168.1.0/24),
+		// чтобы узлы с совпадающей локальной подсетью могли обращаться к устройствам Хаба.
+		if hubReal := m.resolvePrimaryHubLAN(ctx, hubCfg); hubReal != "" {
+			fwRule.NetmapRealCIDR = hubReal
+			fwRule.NetmapVirtualCIDR = DeriveHubVirtualSubnet(hubCfg.HubSubnet)
+		}
+		// Открываем веб-панели Хаба (KeenLoom + Keenetic) со стороны туннеля для узлов с объединением подсетей.
+		if m.pctx.Settings != nil {
+			if lp := m.pctx.Settings.Get().ListenPort; lp > 0 {
+				fwRule.AdminPorts = append(fwRule.AdminPorts, lp)
+			}
+		}
+		if m.pctx.OpkgTun != nil {
+			if hp, ok := m.pctx.OpkgTun.GetHTTPPort(ctx); ok && hp > 0 {
+				fwRule.AdminPorts = append(fwRule.AdminPorts, hp)
+			}
+		}
+		fwRules = append(fwRules, fwRule)
 	}
 
 	_ = m.store.Save(cfg)
@@ -775,26 +860,83 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 	}
 	sp := cfg.Spoke
 
+	// Если узел поставлен на паузу (тумблер выключен) — останавливаем check-in, гасим WG и очищаем маршруты/фаервол, сохраняя конфиг.
+	if !sp.IsEnabled() {
+		m.mu.Lock()
+		if m.spokeCancel != nil {
+			m.spokeCancel()
+			m.spokeCancel = nil
+		}
+		m.lastSpokeCheckin = time.Time{}
+		m.lastSpokeErr = ""
+		m.mu.Unlock()
+		if m.pctx.OpkgTun != nil {
+			if sp.NDMSIface != "" {
+				for _, r := range sp.AppliedRoutes {
+					_ = m.pctx.OpkgTun.RemoveRoute(ctx, r, sp.NDMSIface)
+				}
+				_ = m.pctx.OpkgTun.SafeDeleteWireGuard(ctx, sp.NDMSIface)
+			}
+			if sp.ViaEndpointRoute != "" && sp.ViaExitIface != "" {
+				_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
+				sp.ViaEndpointRoute = ""
+			}
+		}
+		sp.AppliedRoutes = nil
+		_ = m.store.Save(cfg)
+		if m.pctx.Firewall != nil {
+			_ = m.pctx.Firewall.SetHubRules(ModuleID, nil)
+		}
+		m.logf("Узел %s приостановлен (тумблер выключен)", sp.HubName)
+		return nil
+	}
+
 	nodeIP, _, err := ndms.CIDRToIPMask(sp.NodeTunIP)
 	if err != nil {
 		nodeIP = strings.Split(sp.NodeTunIP, "/")[0]
 	}
 
-	desiredRoutes := []string{sp.HubTunIP + "/32"}
-	if sp.Profile == ProfileBidirectional {
-		for _, s := range sp.HubSubnets {
-			if !overlapsAny(s, sp.LocalSubnets) {
-				desiredRoutes = append(desiredRoutes, s)
-			}
-		}
-		if sp.AllowSpokeToSpoke {
-			for _, s := range sp.RemoteNodeSubnets {
-				if !overlapsAny(s, sp.LocalSubnets) {
-					desiredRoutes = append(desiredRoutes, s)
+	// Собираем реальные локальные LAN-подсети роутера, чтобы точно определять конфликт с Хабом.
+	var routerLANSubnets []string
+	if m.pctx.OpkgTun != nil {
+		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
+			for _, s := range subs {
+				if isLANInterface(s.Name) {
+					routerLANSubnets = append(routerLANSubnets, s.CIDR)
 				}
 			}
 		}
 	}
+	conflictCheckSet := append(append([]string(nil), sp.LocalSubnets...), routerLANSubnets...)
+
+	desiredRoutes := []string{sp.HubTunIP + "/32"}
+	if sp.Profile == ProfileBidirectional {
+		hubConflict := false
+		for _, s := range sp.HubSubnets {
+			if overlapsAny(s, conflictCheckSet) {
+				hubConflict = true
+			} else {
+				desiredRoutes = append(desiredRoutes, s)
+			}
+		}
+		// Если локальная подсеть Хаба (например 192.168.1.0/24) совпадает с нашей — маршрутизируем виртуальную 1:1 подсеть Хаба (10.100.1.0/24).
+		if hubConflict && sp.HubVirtualSubnet != "" && !overlapsAny(sp.HubVirtualSubnet, conflictCheckSet) {
+			desiredRoutes = append(desiredRoutes, sp.HubVirtualSubnet)
+		}
+		if sp.AllowSpokeToSpoke {
+			for _, s := range sp.RemoteNodeSubnets {
+				if !overlapsAny(s, conflictCheckSet) {
+					desiredRoutes = append(desiredRoutes, s)
+				}
+			}
+			for _, rp := range sp.RemotePeers {
+				if rp.TunnelIP != "" {
+					desiredRoutes = append(desiredRoutes, rp.TunnelIP+"/32")
+				}
+			}
+		}
+	}
+	desiredRoutes = normalizeCIDRList(desiredRoutes)
 
 	if m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
 		endpointHost := sp.HubHost
@@ -863,6 +1005,9 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 
 	var remoteSubs []string
 	remoteSubs = append(remoteSubs, sp.HubSubnets...)
+	if sp.HubVirtualSubnet != "" {
+		remoteSubs = append(remoteSubs, sp.HubVirtualSubnet)
+	}
 	if sp.AllowSpokeToSpoke {
 		remoteSubs = append(remoteSubs, sp.RemoteNodeSubnets...)
 	}
@@ -933,11 +1078,11 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 
 	go func() {
 		// Быстрые ретраи при первичном поднятии туннеля (3s -> 5s -> 8s -> 15s),
-		// затем спокойный heartbeat раз в 60 секунд.
+		// затем heartbeat раз в 30 секунд.
 		backoff := []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 15 * time.Second}
 		attempt := 0
 		for {
-			wait := 60 * time.Second
+			wait := 30 * time.Second
 			if attempt < len(backoff) {
 				wait = backoff[attempt]
 			}
@@ -947,7 +1092,7 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 			case <-time.After(wait):
 			}
 			if err := m.TriggerSpokeCheckin(loopCtx); err == nil {
-				attempt = len(backoff) // связь установлена -> переходим на 60s heartbeat
+				attempt = len(backoff) // связь установлена -> переходим на 30s heartbeat
 			} else if attempt < len(backoff)-1 {
 				attempt++
 			}
@@ -962,6 +1107,9 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		return ErrNotConfigured
 	}
 	sp := cfg.Spoke
+	if !sp.IsEnabled() {
+		return nil
+	}
 
 	req := CheckinRequest{
 		KeenloomVer:     version.Version,
@@ -975,6 +1123,28 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 	if m.pctx.OpkgTun != nil {
 		if hp, ok := m.pctx.OpkgTun.GetHTTPPort(ctx); ok {
 			req.NDMSHTTPPort = hp
+		}
+		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
+			names := map[string]string{}
+			for _, s := range subs {
+				if isLANInterface(s.Name) {
+					names[s.CIDR] = s.Name
+					if sp.VirtualSubnet != "" && req.VirtualSourceBridge == "" && overlapsAny(s.CIDR, sp.HubSubnets) {
+						req.VirtualSourceBridge = s.Name
+					}
+				}
+			}
+			if sp.VirtualSubnet != "" && req.VirtualSourceBridge == "" {
+				for _, s := range subs {
+					if s.Name == "Bridge0" {
+						req.VirtualSourceBridge = s.Name
+						break
+					}
+				}
+			}
+			if len(names) > 0 {
+				req.SubnetNames = names
+			}
 		}
 	}
 	if m.pctx.NDMS != nil {
@@ -1004,25 +1174,54 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		m.publish("hub.updated", map[string]any{"role": RoleSpoke})
 	}
 
-	changed := false
+	routesChanged := false
+	metaChanged := false
 	if resp.Profile != "" && resp.Profile != sp.Profile {
 		sp.Profile = resp.Profile
-		changed = true
+		routesChanged = true
 	}
 	if resp.AllowSpokeToSpoke != sp.AllowSpokeToSpoke {
 		sp.AllowSpokeToSpoke = resp.AllowSpokeToSpoke
-		changed = true
+		routesChanged = true
 	}
 	if !equalStringSlices(sp.HubSubnets, resp.HubSubnets) {
 		sp.HubSubnets = resp.HubSubnets
-		changed = true
+		routesChanged = true
+	}
+	if resp.HubVirtualSubnet != sp.HubVirtualSubnet {
+		sp.HubVirtualSubnet = resp.HubVirtualSubnet
+		routesChanged = true
 	}
 	if !equalStringSlices(sp.RemoteNodeSubnets, resp.RemoteNodeSubnets) {
 		sp.RemoteNodeSubnets = resp.RemoteNodeSubnets
-		changed = true
+		routesChanged = true
 	}
-	if changed {
-		if err := m.store.Save(cfg); err == nil {
+	if resp.HubName != "" && resp.HubName != sp.HubName {
+		sp.HubName = resp.HubName
+		metaChanged = true
+	}
+	if resp.HubModel != sp.HubModel || resp.HubOSVersion != sp.HubOSVersion ||
+		resp.HubKeenloomPort != sp.HubKeenloomPort || resp.HubNDMSHTTPPort != sp.HubNDMSHTTPPort {
+		sp.HubModel = resp.HubModel
+		sp.HubOSVersion = resp.HubOSVersion
+		sp.HubKeenloomPort = resp.HubKeenloomPort
+		sp.HubNDMSHTTPPort = resp.HubNDMSHTTPPort
+		metaChanged = true
+	}
+	if !equalStringMap(sp.HubSubnetNames, resp.HubSubnetNames) {
+		sp.HubSubnetNames = resp.HubSubnetNames
+		metaChanged = true
+	}
+	if !equalRemotePeers(sp.RemotePeers, resp.RemotePeers) {
+		prevPeerCount := len(sp.RemotePeers)
+		sp.RemotePeers = resp.RemotePeers
+		metaChanged = true
+		if len(resp.RemotePeers) != prevPeerCount {
+			routesChanged = true
+		}
+	}
+	if routesChanged || metaChanged {
+		if err := m.store.Save(cfg); err == nil && routesChanged {
 			_ = m.applySpokeRuntime(ctx)
 		}
 		if !wasErr {
@@ -1062,6 +1261,12 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 		RemoteAdmin:  req.RemoteAdmin,
 		LastCheckin:  time.Now(),
 	}
+	if len(req.SubnetNames) > 0 {
+		n.SubnetNames = req.SubnetNames
+	}
+	if br := strings.TrimSpace(req.VirtualSourceBridge); br != "" {
+		n.VirtualSourceBridge = br
+	}
 
 	safeReported := filterSafeSubnets(req.ReportedSubnets, cfg.Hub.LocalSubnets)
 	routesChanged := false
@@ -1100,26 +1305,100 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 	m.publish("hub.node.changed", map[string]any{"nodeId": n.ID})
 
 	var remoteNodeSubnets []string
+	var remotePeers []RemotePeerInfo
 	if cfg.Hub.AllowSpokeToSpoke && n.AllowSpokeToSpoke && n.Profile == ProfileBidirectional {
 		for _, other := range cfg.Hub.Nodes {
 			if other.ID == n.ID || !other.Enabled || !other.AllowSpokeToSpoke || other.Profile != ProfileBidirectional {
 				continue
 			}
 			remoteNodeSubnets = append(remoteNodeSubnets, effectiveNodeSubnets(other)...)
+			rp := RemotePeerInfo{
+				ID:                  other.ID,
+				Name:                other.Name,
+				TunnelIP:            other.TunnelIP,
+				Online:              isNodeMetaOnline(other),
+				Subnets:             other.ApprovedSubnets,
+				SubnetNames:         other.SubnetNames,
+				VirtualSubnet:       other.VirtualSubnet,
+				VirtualSourceBridge: other.VirtualSourceBridge,
+			}
+			if other.Meta != nil {
+				rp.Model = other.Meta.Model
+				rp.OSVersion = other.Meta.OSVersion
+				rp.RemoteAdmin = other.Meta.RemoteAdmin
+				rp.KeenloomPort = other.Meta.KeenloomPort
+				rp.NDMSHTTPPort = other.Meta.NDMSHTTPPort
+			}
+			remotePeers = append(remotePeers, rp)
 		}
+	}
+
+	var hubModel, hubOS string
+	if m.pctx.NDMS != nil {
+		info := m.pctx.NDMS.DetectRouter(ctx)
+		hubModel = info.Model
+		hubOS = info.Release
+	}
+	var hubKLPort, hubNDMSPort int
+	if m.pctx.Settings != nil {
+		hubKLPort = m.pctx.Settings.Get().ListenPort
+	}
+	if m.pctx.OpkgTun != nil {
+		if hp, ok := m.pctx.OpkgTun.GetHTTPPort(ctx); ok {
+			hubNDMSPort = hp
+		}
+	}
+	hubVirt := ""
+	if m.resolvePrimaryHubLAN(ctx, cfg.Hub) != "" {
+		hubVirt = DeriveHubVirtualSubnet(cfg.Hub.HubSubnet)
 	}
 
 	return &CheckinResponse{
 		OK:                true,
 		HubName:           cfg.Hub.Name,
+		HubModel:          hubModel,
+		HubOSVersion:      hubOS,
+		HubKeenloomPort:   hubKLPort,
+		HubNDMSHTTPPort:   hubNDMSPort,
 		Profile:           n.Profile,
 		AllowSpokeToSpoke: cfg.Hub.AllowSpokeToSpoke && n.AllowSpokeToSpoke,
 		HubSubnets:        cfg.Hub.LocalSubnets,
+		HubSubnetNames:    m.collectLANSubnetNames(ctx),
+		HubVirtualSubnet:  hubVirt,
 		RemoteNodeSubnets: remoteNodeSubnets,
+		RemotePeers:       remotePeers,
 		ApprovedSubnets:   n.ApprovedSubnets,
 		PendingSubnets:    n.PendingSubnets,
 		VirtualSubnet:     n.VirtualSubnet,
 	}, http.StatusOK, nil
+}
+
+// handleGoodbye обрабатывает штатное отключение/паузу узла — мгновенно переводит узел в «Оффлайн».
+func (m *Manager) handleGoodbye(_ context.Context, token string) (int, error) {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil {
+		return http.StatusServiceUnavailable, ErrNotConfigured
+	}
+	idx := -1
+	for i := range cfg.Hub.Nodes {
+		if constantTimeEqual(cfg.Hub.Nodes[i].Token, token) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return http.StatusUnauthorized, errors.New("invalid node token")
+	}
+	n := &cfg.Hub.Nodes[idx]
+	if n.Meta == nil {
+		n.Meta = &NodeMeta{}
+	}
+	n.Meta.LastCheckin = time.Time{}
+	n.Meta.DisconnectedAt = time.Now()
+	_ = m.store.Save(cfg)
+	m.logf("узел %s (%s) отключился (goodbye)", n.Name, n.TunnelIP)
+	m.publish("hub.node.changed", map[string]any{"nodeId": n.ID})
+	return http.StatusOK, nil
 }
 
 // --- Статус и подсказки для Web UI ---
@@ -1149,26 +1428,35 @@ type HubPublicView struct {
 }
 
 type SpokePublicView struct {
-	HubName           string    `json:"hubName"`
-	HubHost           string    `json:"hubHost"`
-	ViaExitIface      string    `json:"viaExitIface,omitempty"`
-	ViaExitName       string    `json:"viaExitName,omitempty"`
-	EndpointOverride  string    `json:"endpointOverride,omitempty"`
-	Transport         string    `json:"transport"`
-	Port              int       `json:"port"`
-	HubTunIP          string    `json:"hubTunIp"`
-	NodeTunIP         string    `json:"nodeTunIp"`
-	Profile           string    `json:"profile"`
-	AllowRemoteAdmin  bool      `json:"allowRemoteAdmin"`
-	AllowSpokeToSpoke bool      `json:"allowSpokeToSpoke"`
-	LocalSubnets      []string  `json:"localSubnets"`
-	HubSubnets        []string  `json:"hubSubnets"`
-	RemoteNodeSubnets []string  `json:"remoteNodeSubnets"`
-	VirtualSubnet     string    `json:"virtualSubnet,omitempty"`
-	NDMSIface         string    `json:"ndmsIface,omitempty"`
-	Online            bool      `json:"online"`
-	LastCheckin       time.Time `json:"lastCheckin,omitempty"`
-	LastError         string    `json:"lastError,omitempty"`
+	Enabled           bool              `json:"enabled"`
+	HubName           string            `json:"hubName"`
+	HubHost           string            `json:"hubHost"`
+	HubModel          string            `json:"hubModel,omitempty"`
+	HubOSVersion      string            `json:"hubOsVersion,omitempty"`
+	HubKeenloomPort   int               `json:"hubKeenloomPort,omitempty"`
+	HubNDMSHTTPPort   int               `json:"hubNdmsHttpPort,omitempty"`
+	ViaExitIface      string            `json:"viaExitIface,omitempty"`
+	ViaExitName       string            `json:"viaExitName,omitempty"`
+	EndpointOverride  string            `json:"endpointOverride,omitempty"`
+	Transport         string            `json:"transport"`
+	Port              int               `json:"port"`
+	HubTunIP          string            `json:"hubTunIp"`
+	NodeTunIP         string            `json:"nodeTunIp"`
+	Profile           string            `json:"profile"`
+	AllowRemoteAdmin  bool              `json:"allowRemoteAdmin"`
+	AllowSpokeToSpoke bool              `json:"allowSpokeToSpoke"`
+	LocalSubnets      []string          `json:"localSubnets"`
+	HubSubnets        []string          `json:"hubSubnets"`
+	HubSubnetNames    map[string]string `json:"hubSubnetNames,omitempty"`
+	HubVirtualSubnet  string            `json:"hubVirtualSubnet,omitempty"`
+	RemoteNodeSubnets []string          `json:"remoteNodeSubnets"`
+	RemotePeers       []RemotePeerInfo  `json:"remotePeers,omitempty"`
+	VirtualSubnet     string            `json:"virtualSubnet,omitempty"`
+	NDMSIface         string            `json:"ndmsIface,omitempty"`
+	ASC               *ndms.WireGuardASC `json:"asc,omitempty"`
+	Online            bool              `json:"online"`
+	LastCheckin       time.Time         `json:"lastCheckin,omitempty"`
+	LastError         string            `json:"lastError,omitempty"`
 }
 
 func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
@@ -1201,27 +1489,36 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		nodes := make([]NodeRuntimeView, 0, len(h.Nodes))
 		for _, n := range h.Nodes {
 			nv := NodeRuntimeView{
-				ID:                n.ID,
-				Name:              n.Name,
-				Enabled:           n.Enabled,
-				Transport:         n.Transport,
-				TunnelIP:          n.TunnelIP,
-				Profile:           n.Profile,
-				AllowSpokeToSpoke: n.AllowSpokeToSpoke,
-				ApprovedSubnets:   n.ApprovedSubnets,
-				PendingSubnets:    n.PendingSubnets,
-				VirtualSubnet:     n.VirtualSubnet,
-				Meta:              n.Meta,
+				ID:                  n.ID,
+				Name:                n.Name,
+				Enabled:             n.Enabled,
+				Transport:           n.Transport,
+				TunnelIP:            n.TunnelIP,
+				Profile:             n.Profile,
+				AllowSpokeToSpoke:   n.AllowSpokeToSpoke,
+				ApprovedSubnets:     n.ApprovedSubnets,
+				PendingSubnets:      n.PendingSubnets,
+				SubnetNames:         n.SubnetNames,
+				VirtualSubnet:       n.VirtualSubnet,
+				VirtualSourceBridge: n.VirtualSourceBridge,
+				Meta:                n.Meta,
 			}
+			// Если узел прислал штатный goodbye, игнорируем старый WG handshake до следующего check-in.
+			gracefullyDisconnected := n.Meta != nil && !n.Meta.DisconnectedAt.IsZero() && n.Meta.LastCheckin.IsZero()
 			if st, ok := wgStats[n.WGPublicKey]; ok {
-				nv.Online = st.Online
 				nv.LastHandshake = st.LastHandshake
 				nv.RxBytes = st.RxBytes
 				nv.TxBytes = st.TxBytes
 				nv.RemoteEndpoint = st.Remote
+				if !gracefullyDisconnected {
+					nv.Online = st.Online
+				}
 			}
-			if !nv.Online && n.Meta != nil && time.Since(n.Meta.LastCheckin) < 2*time.Minute {
+			if !gracefullyDisconnected && !nv.Online && isNodeMetaOnline(n) {
 				nv.Online = true
+			}
+			if !n.Enabled {
+				nv.Online = false
 			}
 			nodes = append(nodes, nv)
 		}
@@ -1245,20 +1542,29 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		view.Hub = hp
 	} else if cfg.Role == RoleSpoke && cfg.Spoke != nil {
 		sp := cfg.Spoke
+		enabled := sp.IsEnabled()
 		m.mu.Lock()
 		lastCheckin := m.lastSpokeCheckin
 		lastErr := m.lastSpokeErr
 		m.mu.Unlock()
 
-		online := !lastCheckin.IsZero() && time.Since(lastCheckin) < 2*time.Minute
-		if !online && sp.Transport == TransportNDMSWG && sp.NDMSIface != "" && m.pctx.OpkgTun != nil {
-			if stats, err := m.pctx.OpkgTun.GetWireGuardStatus(ctx, sp.NDMSIface); err == nil && len(stats) > 0 {
-				online = stats[0].Online
+		online := false
+		if enabled {
+			online = !lastCheckin.IsZero() && time.Since(lastCheckin) < 90*time.Second
+			if !online && sp.Transport == TransportNDMSWG && sp.NDMSIface != "" && m.pctx.OpkgTun != nil {
+				if stats, err := m.pctx.OpkgTun.GetWireGuardStatus(ctx, sp.NDMSIface); err == nil && len(stats) > 0 {
+					online = stats[0].Online
+				}
 			}
 		}
 		view.Spoke = &SpokePublicView{
+			Enabled:           enabled,
 			HubName:           sp.HubName,
 			HubHost:           sp.HubHost,
+			HubModel:          sp.HubModel,
+			HubOSVersion:      sp.HubOSVersion,
+			HubKeenloomPort:   sp.HubKeenloomPort,
+			HubNDMSHTTPPort:   sp.HubNDMSHTTPPort,
 			ViaExitIface:      sp.ViaExitIface,
 			ViaExitName:       sp.ViaExitName,
 			EndpointOverride:  sp.EndpointOverride,
@@ -1271,9 +1577,13 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			AllowSpokeToSpoke: sp.AllowSpokeToSpoke,
 			LocalSubnets:      sp.LocalSubnets,
 			HubSubnets:        sp.HubSubnets,
+			HubSubnetNames:    sp.HubSubnetNames,
+			HubVirtualSubnet:  sp.HubVirtualSubnet,
 			RemoteNodeSubnets: sp.RemoteNodeSubnets,
+			RemotePeers:       sp.RemotePeers,
 			VirtualSubnet:     sp.VirtualSubnet,
 			NDMSIface:         sp.NDMSIface,
+			ASC:               sp.ASC,
 			Online:            online,
 			LastCheckin:       lastCheckin,
 			LastError:         lastErr,
@@ -1350,7 +1660,7 @@ func (m *Manager) Summary() components.RuntimeSummary {
 		total := len(cfg.Hub.Nodes)
 		active := 0
 		for _, n := range cfg.Hub.Nodes {
-			if n.Enabled && n.Meta != nil && time.Since(n.Meta.LastCheckin) < 2*time.Minute {
+			if isNodeMetaOnline(n) {
 				active++
 			}
 		}
@@ -1373,9 +1683,10 @@ func (m *Manager) Summary() components.RuntimeSummary {
 			},
 		}
 	case RoleSpoke:
+		enabled := cfg.Spoke != nil && cfg.Spoke.IsEnabled()
 		m.mu.Lock()
-		ok := !m.lastSpokeCheckin.IsZero() && time.Since(m.lastSpokeCheckin) < 2*time.Minute
-		hasErr := m.lastSpokeErr != ""
+		ok := enabled && !m.lastSpokeCheckin.IsZero() && time.Since(m.lastSpokeCheckin) < 90*time.Second
+		hasErr := enabled && m.lastSpokeErr != ""
 		m.mu.Unlock()
 		health := "idle"
 		active := 0
@@ -1658,4 +1969,79 @@ func randIntRange(minVal, maxVal int) int {
 		return minVal
 	}
 	return minVal + int(n.Int64())
+}
+
+func (m *Manager) collectLANSubnetNames(ctx context.Context) map[string]string {
+	if m.pctx.OpkgTun == nil {
+		return nil
+	}
+	subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx)
+	if err != nil || len(subs) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(subs))
+	for _, s := range subs {
+		if isLANInterface(s.Name) {
+			out[s.CIDR] = s.Name
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (m *Manager) resolvePrimaryHubLAN(ctx context.Context, h *HubConfig) string {
+	if h == nil || len(h.LocalSubnets) == 0 {
+		return ""
+	}
+	if m.pctx.OpkgTun != nil {
+		if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
+			locSet := toSet(h.LocalSubnets)
+			for _, s := range subs {
+				if s.Name == "Bridge0" && locSet[s.CIDR] {
+					return s.CIDR
+				}
+			}
+		}
+	}
+	return h.LocalSubnets[0]
+}
+
+func isNodeMetaOnline(n HubNode) bool {
+	if !n.Enabled || n.Meta == nil {
+		return false
+	}
+	if !n.Meta.DisconnectedAt.IsZero() && n.Meta.LastCheckin.IsZero() {
+		return false
+	}
+	return !n.Meta.LastCheckin.IsZero() && time.Since(n.Meta.LastCheckin) < 90*time.Second
+}
+
+func equalStringMap(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+func equalRemotePeers(a, b []RemotePeerInfo) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].Name != b[i].Name || a[i].TunnelIP != b[i].TunnelIP ||
+			a[i].Online != b[i].Online || a[i].Model != b[i].Model || a[i].RemoteAdmin != b[i].RemoteAdmin ||
+			a[i].KeenloomPort != b[i].KeenloomPort || a[i].NDMSHTTPPort != b[i].NDMSHTTPPort ||
+			a[i].VirtualSubnet != b[i].VirtualSubnet || a[i].VirtualSourceBridge != b[i].VirtualSourceBridge ||
+			!equalStringSlices(a[i].Subnets, b[i].Subnets) || !equalStringMap(a[i].SubnetNames, b[i].SubnetNames) {
+			return false
+		}
+	}
+	return true
 }

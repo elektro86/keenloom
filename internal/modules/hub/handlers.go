@@ -223,6 +223,21 @@ func (h *apiHandlers) UpdateSpoke(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.mgr.GetStatus(r.Context()))
 }
 
+func (h *apiHandlers) ToggleSpoke(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "BAD_REQUEST")
+		return
+	}
+	if err := h.mgr.ToggleSpoke(r.Context(), req.Enabled); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "TOGGLE_SPOKE_FAILED")
+		return
+	}
+	writeJSON(w, http.StatusOK, h.mgr.GetStatus(r.Context()))
+}
+
 func (h *apiHandlers) DisconnectSpoke(w http.ResponseWriter, r *http.Request) {
 	if err := h.mgr.DisconnectSpoke(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "DISCONNECT_SPOKE_FAILED")
