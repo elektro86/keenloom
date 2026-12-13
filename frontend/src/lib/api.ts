@@ -289,6 +289,129 @@ export interface ServerPresence {
 	users: Record<string, UserPresence>;
 }
 
+export interface HubIfaceSubnet {
+	name: string;
+	description?: string;
+	cidr: string;
+}
+
+export interface HubWGASC {
+	jc?: number;
+	jmin?: number;
+	jmax?: number;
+	s1?: number;
+	s2?: number;
+	h1?: number;
+	h2?: number;
+	h3?: number;
+	h4?: number;
+}
+
+export interface HubNodeMeta {
+	model?: string;
+	osVersion?: string;
+	keenloomVer?: string;
+	keenloomPort?: number;
+	ndmsHttpPort?: number;
+	remoteAdmin: boolean;
+	lastCheckin?: string;
+}
+
+export interface HubNodeView {
+	id: string;
+	name: string;
+	enabled: boolean;
+	transport: string;
+	tunnelIp: string;
+	profile: 'admin_only' | 'hub_to_spoke' | 'bidirectional' | string;
+	allowSpokeToSpoke: boolean;
+	approvedSubnets?: string[];
+	pendingSubnets?: string[];
+	virtualSubnet?: string;
+	meta?: HubNodeMeta;
+	online: boolean;
+	lastHandshake?: number;
+	rxBytes?: number;
+	txBytes?: number;
+	remoteEndpoint?: string;
+}
+
+export interface HubPublicView {
+	name: string;
+	externalHost: string;
+	hubSubnet: string;
+	controlPort: number;
+	localSubnets: string[];
+	autoApproveSubnets: boolean;
+	allowSpokeToSpoke: boolean;
+	wgEnabled: boolean;
+	wgIface?: string;
+	wgListenPort?: number;
+	wgPublicKey?: string;
+	wgAsc?: HubWGASC;
+	vkTurnEnabled?: boolean;
+	vkTurnEngine?: string;
+	vkTurnIface?: string;
+	vkTurnUdpPort?: number;
+	vkTurnSubnet?: string;
+	nodes: HubNodeView[];
+}
+
+export interface HubSpokeView {
+	hubName: string;
+	hubHost: string;
+	transport: string;
+	port: number;
+	hubTunIp: string;
+	nodeTunIp: string;
+	profile: string;
+	allowRemoteAdmin: boolean;
+	allowSpokeToSpoke: boolean;
+	localSubnets: string[];
+	hubSubnets: string[];
+	remoteNodeSubnets: string[];
+	virtualSubnet?: string;
+	ndmsIface?: string;
+	online: boolean;
+	lastCheckin?: string;
+	lastError?: string;
+}
+
+export interface HubStatusView {
+	role: '' | 'hub' | 'spoke' | string;
+	hasWireGuard: boolean;
+	localSubnets: HubIfaceSubnet[];
+	hub?: HubPublicView;
+	spoke?: HubSpokeView;
+}
+
+export interface HubSuggestView {
+	externalHost: string;
+	hubSubnet: string;
+	wgPort: number;
+	controlPort: number;
+	hasWireGuard: boolean;
+	localSubnets: HubIfaceSubnet[];
+}
+
+export interface HubDecodedInvite {
+	invite: {
+		hubName: string;
+		nodeName: string;
+		host: string;
+		transport: string;
+		port: number;
+		hubTunIp: string;
+		nodeTunIp: string;
+		hubSubnets?: string[];
+		profile: string;
+	};
+	localSubnets: HubIfaceSubnet[];
+	conflictingCidrs?: string[];
+	hasWireGuard: boolean;
+	suggestedSubnets?: string[];
+}
+
 export class APIError extends Error {
 	status: number;
 	code: string;
@@ -488,5 +611,64 @@ export const api = {
 			}
 		),
 	restartService: () =>
-		request<{ restarting: boolean; message: string }>('/api/system/restart', { method: 'POST' })
+		request<{ restarting: boolean; message: string }>('/api/system/restart', { method: 'POST' }),
+	hubStatus: () => request<HubStatusView>('/api/modules/hub/status'),
+	hubSuggest: () => request<HubSuggestView>('/api/modules/hub/suggest'),
+	hubCreate: (payload: Record<string, unknown>) =>
+		request<HubStatusView>('/api/modules/hub/hub', {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		}),
+	hubUpdate: (payload: Record<string, unknown>) =>
+		request<HubStatusView>('/api/modules/hub/hub', {
+			method: 'PATCH',
+			body: JSON.stringify(payload)
+		}),
+	hubDelete: () => request<{ ok: boolean }>('/api/modules/hub/hub', { method: 'DELETE' }),
+	hubAddNode: (payload: { name: string; transport?: string; profile?: string; allowSpokeToSpoke?: boolean }) =>
+		request<{ node: HubNodeView; invite: string }>('/api/modules/hub/hub/nodes', {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		}),
+	hubUpdateNode: (id: string, payload: Record<string, unknown>) =>
+		request<HubNodeView>(`/api/modules/hub/hub/nodes/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(payload)
+		}),
+	hubApproveNodeSubnets: (id: string, approve: boolean) =>
+		request<{ approvedSubnets?: string[]; pendingSubnets?: string[] }>(
+			`/api/modules/hub/hub/nodes/${encodeURIComponent(id)}/approve-subnets`,
+			{
+				method: 'POST',
+				body: JSON.stringify({ approve })
+			}
+		),
+	hubDeleteNode: (id: string) =>
+		request<{ ok: boolean }>(`/api/modules/hub/hub/nodes/${encodeURIComponent(id)}`, {
+			method: 'DELETE'
+		}),
+	hubNodeInvite: (id: string) =>
+		request<{ invite: string }>(`/api/modules/hub/hub/nodes/${encodeURIComponent(id)}/invite`),
+	hubDecodeInvite: (invite: string) =>
+		request<HubDecodedInvite>('/api/modules/hub/invite/decode', {
+			method: 'POST',
+			body: JSON.stringify({ invite })
+		}),
+	hubConnectSpoke: (payload: {
+		invite: string;
+		localSubnets?: string[];
+		allowRemoteAdmin?: boolean;
+		virtualSubnet?: string;
+	}) =>
+		request<HubStatusView>('/api/modules/hub/spoke/connect', {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		}),
+	hubUpdateSpoke: (payload: Record<string, unknown>) =>
+		request<HubStatusView>('/api/modules/hub/spoke', {
+			method: 'PATCH',
+			body: JSON.stringify(payload)
+		}),
+	hubDisconnectSpoke: () => request<{ ok: boolean }>('/api/modules/hub/spoke', { method: 'DELETE' }),
+	hubTriggerCheckin: () => request<HubStatusView>('/api/modules/hub/spoke/checkin', { method: 'POST' })
 };
