@@ -2,21 +2,39 @@
 
 Этот файл автоматически загружается для всего репозитория `keenloom`. Следуй этим правилам в каждой задаче.
 
-## 1. Поддержка документации в актуальном состоянии
+## 1. Навигация по коду и поддержка документации (Progressive Disclosure)
 
-При любом изменении кода, архитектуры, CLI-флагов, портов, путей конфигурации, форматов ссылок/манифестов или CI/CD-процессов **обязательно проверь существующую документацию** (`README.md`, `DEVELOPMENT.md`, `CONTRIBUTING.md`, а также любые новые файлы документации, добавленные в репозиторий):
+Перед глубоким чтением исходников **сначала открой профильный файл из таблицы ниже** — там описаны потоки данных, контракты, пути на роутере и известные грабли. Не перебирай весь репозиторий вслепую.
 
-- Если изменение затрагивает описанную там архитектуру, команды сборки/установки, параметры, сценарии релизов или пользовательское поведение — **обнови соответствующие разделы документации в том же изменении (PR)**.
-- Не оставляй устаревшие списки пакетов, форматы версий, порты или описания workflow.
+При любом изменении кода, архитектуры, CLI-флагов, портов, путей, форматов ссылок/манифестов, UI-сценариев или CI/CD **обязательно обнови соответствующие документы из этой таблицы в том же изменении (PR)**:
 
-## 2. Обработка PR от автоматики `check-upstream.yml`
+| Изменённая / изучаемая область | Архитектура (для агента и разработчика) | Документация для пользователя |
+|---|---|---|
+| `internal/ndms/`, `internal/netctrl/`, `internal/engines/dns.go`, `cmd/keenloom/`, `entware/` | [network-and-ndms.md](docs/architecture/network-and-ndms.md) | [quickstart.md](docs/guide/quickstart.md), [troubleshooting.md](docs/guide/troubleshooting.md) |
+| `internal/instances/`, `internal/engines/`, `internal/runtime/`, `internal/exitreg/`, `engines-specs/*/patches/` | [instances-and-engines.md](docs/architecture/instances-and-engines.md) | [quickstart.md](docs/guide/quickstart.md), [troubleshooting.md](docs/guide/troubleshooting.md) |
+| `internal/auth/`, `internal/accounts/`, `internal/turnbroker/` | [auth-and-turnbroker.md](docs/architecture/auth-and-turnbroker.md) | [quickstart.md](docs/guide/quickstart.md) |
+| `internal/components/`, `internal/cores/`, `internal/updater/`, `engines-specs/manifest.json`, `.github/workflows/`, `scripts/` | [modules-cores-updates.md](docs/architecture/modules-cores-updates.md), [DEVELOPMENT.md](DEVELOPMENT.md) | [README.md](README.md), [quickstart.md](docs/guide/quickstart.md) |
+| `internal/api/`, `internal/modules/vkturn/`, `internal/sysmon/`, `frontend/` | [api-and-frontend.md](docs/architecture/api-and-frontend.md) | [quickstart.md](docs/guide/quickstart.md) |
+
+- **Правило против устаревания:** в `docs/architecture/*.md` описывай потоки, контракты и инварианты; **не пиши номера строк** и не дублируй одно и то же между `README.md`, `DEVELOPMENT.md` и `docs/`.
+- **Сверка перед PR/релизом:** при крупных изменениях или по запросу используй скилл [docs-sync](.agents/skills/docs-sync/SKILL.md).
+
+## 2. Жёсткие инварианты проекта (не нарушать)
+
+- **Кросс-компиляция:** строго `CGO_ENABLED=0` (`aarch64-3.10`, `mipsel-3.4`, `mips-3.4`), никаких C-зависимостей и SQLite.
+- **Сборка ядер:** Go `1.26.x` (во избежание бага `futex_time64 ENOSYS` на старых MIPS-ядрах `< 5.1`).
+- **Flash vs `tmpfs`:** конфиги в `/opt/etc/keenloom/` пишутся только через `config.WriteFileAtomic` (`tmp + fsync + rename`); логи и сокеты — только в `/var/run/keenloom/` (`tmpfs`).
+- **Скрипты Entware / NDMS:** строго POSIX `/bin/sh` с LF-переносами; `55-keenloom.sh` — zero-fork; правила в `85-keenloom.sh` вставляются в порядке LIFO (`ensure_top_rule`), в режиме `internet` правило `ctstate DNAT ACCEPT` должно быть выше `REJECT` в `filter INPUT`.
+- **Frontend:** Svelte 5 runes (`$state`, `$derived`, `$effect`), TypeScript без `any`, без внешних CDN, корректная работа в светлой/тёмной темах и на мобильных экранах.
+
+## 3. Обработка PR от автоматики `check-upstream.yml`
 
 Если пользователь прислал ссылку на PR (или номер PR / упоминание ветки `chore/upstream-cores-update`) от workflow `.github/workflows/check-upstream.yml`:
 
 - **Сразу активируй и выполни** чеклист из [upstream-core-pr](.agents/skills/upstream-core-pr/SKILL.md), не спрашивая у пользователя «что делать с этим PR?».
 - Вкратце: проверь статус `dry-run-build-cores`, изучи upstream diff по ссылкам из PR на предмет breaking changes (флаги CLI, формат ссылок, патчи в `engines-specs/*/patches/`, требования к Go и совместимости с адаптерами `internal/engines/`), проверь необходимость обновления `version` / `minKeenloomVersion` в `engines-specs/manifest.json` и дай чёткий вердикт с готовыми дальнейшими шагами.
 
-## 3. Стандарт коммитов и сообщений для релиза (на русском языке)
+## 4. Стандарт коммитов и сообщений для релиза (на русском языке)
 
 ### Формат коммитов
 При создании коммитов используй **Conventional Commits** с обязательным пояснением на русском языке в теле коммита (если изменение не тривиальное):

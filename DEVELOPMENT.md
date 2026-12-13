@@ -8,31 +8,23 @@
 
 ## Архитектура
 
-- `cmd/keenloom/` — точка входа, адаптивный GC/GOMEMLIMIT по `/proc/meminfo`, wiring, `-cleanup`.
-- `internal/config/` — пути (`/opt/etc/keenloom`, `/var/run/keenloom`) и атомарная запись (`tmp + fsync + rename`).
-- `internal/auth/` — аутентификация строго через `/auth` роутера Keenetic (`x-ndw2` и `x-ndw4-interactive` Argon2id + HMAC-SHA3-512), cookie-сессии и `RouterLimiter`.
-- `internal/ndms/` — 3-уровневый RCI-клиент (`HTTP` → `SCGI` → `X-NDMA-TKN`), zero-fork хуки `55-keenloom.sh`, `OpkgTun` менеджер.
-- `internal/netctrl/` — `/dev/net/tun`, `SCM_RIGHTS` FD-passing (`-tun-fd-sock`), композитор `netfilter.d/65-keenloom.sh` (`firewall_manager`).
-- `internal/runtime/` — супервизор процессов, backoff-перезапуск и кольцевой буфер логов `RingLog` в `tmpfs`.
-- `internal/components/` — реестр и менеджер модулей-компонентов (`components.json`, жизненный цикл и состояние).
-- `internal/modules/vkturn/` — изолированный модуль `vk-turn` (маршруты и оркестрация инстансов, аккаунтов и ядер TURN).
-- `internal/accounts/` — AES-256-GCM хранилище аккаунтов VK/MAX (ключ в `vault.key`).
-- `internal/turnbroker/` — чистый Go клиент VK (`messages.getCallToken` → `calls.okcdn.ru`) и MAX (`wss://api.oneme.ru/websocket` + адаптивный LZ4 буфер → `calls.okcdn.ru`).
-- `internal/extension/` — встроенное Chrome MV3 расширение с генерацией `.zip` под `origin` роутера.
-- `internal/cores/` — менеджер ядер (Ed25519 + SHA-256 + атомарная распаковка `.tar.gz` с откатом).
-- `internal/engines/{mrtt,qwdtt}/` — адаптеры движков `MRTT 1.5` и `qWDTT / WDTT` (`rawtun`, `wgtun`, серверные режимы `RAW` / `WireGuard` / `Dual`, `Direct (-notls)`).
-- `internal/instances/` — оркестратор клиентских и серверных инстансов, on-demand опрос статуса пользователей серверов (`presence.go`).
-- `internal/exitreg/` — реестр активных выходов (точка будущей интеграции `sing-box`).
-- `internal/sysmon/` — on-demand мониторинг CPU и RAM (`VmRSS`) всего дерева процессов keenloom (демон, туннели, модули) через `/proc` без фонового опроса и внешних форков.
-- `internal/updater/` — проверка `Packages.gz`, проверка SHA-256 и detached `opkg install`.
-- `internal/api/` — REST API, управление компонентами (`handlers_components.go`), мониторинг ресурсов (`/api/system/resources`), автоопределение DNS роутера (`/api/system/dns-info`), диагностика и санитизированный экспорт логов (`diagnostics.go`), SSE (`/api/events`) и отдача встроенного `.gz` SPA.
-- `frontend/` — Svelte 5 + TypeScript + Tailwind CSS v4 (`@sveltejs/adapter-static`).
+Подробные схемы взаимодействия, контракты, пути на роутере и инварианты вынесены в тематические справочники `docs/architecture/`:
+
+| Документ | Что покрывает |
+|---|---|
+| [network-and-ndms.md](docs/architecture/network-and-ndms.md) | `internal/ndms/`, `internal/netctrl/`, `internal/engines/dns.go` — RCI (`HTTP → SCGI → X-NDMA-TKN`), `OpkgTun`, `SCM_RIGHTS` FD-passing, хуки `55-keenloom.sh`, фаервол `85-keenloom.sh`, DNS |
+| [instances-and-engines.md](docs/architecture/instances-and-engines.md) | `internal/instances/`, `internal/engines/{mrtt,qwdtt}/`, `internal/runtime/`, `internal/exitreg/` — жизненный цикл туннелей, `EngineAdapter`, супервизор, порты `qWDTT`, `presence` |
+| [auth-and-turnbroker.md](docs/architecture/auth-and-turnbroker.md) | `internal/auth/`, `internal/accounts/`, `internal/turnbroker/` — вход через `/auth` Keenetic (`x-ndw2`/`ndw4`), `Vault` (AES-256-GCM), TURN-брокер (VK, MAX, VK Teams) |
+| [modules-cores-updates.md](docs/architecture/modules-cores-updates.md) | `internal/components/`, `internal/cores/`, `internal/updater/`, `cmd/sign-manifest/` — модули, ядра (Ed25519 + откат), самообновление (`Packages.gz` / ветки), CI/CD |
+| [api-and-frontend.md](docs/architecture/api-and-frontend.md) | `internal/api/`, `internal/modules/vkturn/`, `internal/sysmon/`, `frontend/` — REST API, SSE, диагностика, Svelte 5 сторы и карта секций крупных страниц |
+
+Точка входа демона — `cmd/keenloom/` (адаптивный `GOMEMLIMIT`/`GOGC` по `/proc/meminfo`, wiring, `-cleanup`), хранение конфигов и атомарная запись — `internal/config/`.
 
 ## Стратегия тестирования
 
 В проекте применяется многоуровневая пирамида тестирования для системного сетевого ПО:
 
-1. **Unit-тесты (table-driven, `t.TempDir()`, инъекция часов):** криптография Vault (включая AAD), кодеки ссылок (`mrtt://`, `qwdtt://`, `wdtt://`), `RouterLimiter`, `Backoff`, `RingLog`, генератор `65-keenloom.sh`, парсеры `ndmc`/`components.xml`/`Packages.gz`.
+1. **Unit-тесты (table-driven, `t.TempDir()`, инъекция часов):** криптография Vault (включая AAD), кодеки ссылок (`mrtt://`, `qwdtt://`, `wdtt://`), `RouterLimiter`, `Backoff`, `RingLog`, генератор `85-keenloom.sh`, парсеры `ndmc`/`components.xml`/`Packages.gz`.
 2. **Contract / Fake-тесты системных границ (`httptest.NewServer` + mock WS):**
    - `internal/auth` — эмуляция `x-ndw2` и 3-фазного `x-ndw4-interactive` (Argon2id + HMAC-SHA3-512).
    - `internal/ndms` — эмуляция RCI `/show/interface/`, рекурсивного парсера ошибок HTTP 200 и ротации спула хуков через `rename`.
