@@ -167,6 +167,16 @@
 			.ensureLoaded()
 			.then(() => syncFormFromStore())
 			.catch((err) => app.notifyError(errMsg(err)));
+		const offUpd = app.onSSE('hub.updated', () => {
+			void refreshSilent();
+		});
+		const offNode = app.onSSE('hub.node.changed', () => {
+			void refreshSilent();
+		});
+		return () => {
+			offUpd();
+			offNode();
+		};
 	});
 
 	async function detectExternalHost(silentIfEmpty = false) {
@@ -733,7 +743,7 @@
 									{#if node.meta?.remoteAdmin !== false}
 										<a
 											class="kl-btn kl-btn-sm"
-											href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 9000}"
+											href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}"
 											target="_blank"
 											rel="noopener noreferrer"
 											title="Прямой вход в KeenLoom из локальной сети Хаба"
@@ -869,14 +879,22 @@
 					</div>
 					<div class="flex flex-wrap gap-2">
 						{#each status.localSubnets ?? [] as sub (sub.cidr)}
+							{@const isConflict = sp.hubSubnets?.includes(sub.cidr) ?? false}
+							{@const mappedVirt = isConflict && Boolean(editSpokeVirtual)}
 							<label class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-md border cursor-pointer" style="border-color: var(--border);">
 								<input
 									type="checkbox"
-									checked={editSpokeSubnets.includes(sub.cidr)}
+									disabled={isConflict}
+									checked={mappedVirt ? true : editSpokeSubnets.includes(sub.cidr)}
 									onchange={() => (editSpokeSubnets = toggleSubnet(editSpokeSubnets, sub.cidr))}
 								/>
 								<span>{sub.name}</span>
 								<code class="mono">{sub.cidr}</code>
+								{#if mappedVirt}
+									<span class="kl-badge kl-badge-ok mono">→ {editSpokeVirtual}</span>
+								{:else if isConflict}
+									<span class="kl-badge kl-badge-warn">Конфликт</span>
+								{/if}
 							</label>
 						{/each}
 					</div>
