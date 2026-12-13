@@ -46,6 +46,8 @@
 	let cliWorkers = $state(27);
 	let cliTransport = $state<'udp' | 'tcp'>('udp');
 	let cliObfs = $state<'audio' | 'video' | 'unified'>('unified');
+	let cliQwdttMode = $state<'raw' | 'wg'>('raw');
+	let cliNoTls = $state(true);
 	let cliDtlsPort = $state(0);
 	let cliDirectPort = $state(0);
 	let cliNativeSrtp = $state('');
@@ -71,6 +73,8 @@
 	let editPass = $state('');
 	let editShowPass = $state(false);
 	let editBindPort = $state(56002);
+	let editQwdttMode = $state<'raw' | 'wg'>('raw');
+	let editNoTls = $state(false);
 	let editDtlsPort = $state(0);
 	let editDirectPort = $state(0);
 	let editReplacedSA = $state<Record<string, unknown> | null>(null);
@@ -158,6 +162,8 @@
 		cliWorkers = archDefaultWorkers();
 		cliTransport = 'udp';
 		cliObfs = 'unified';
+		cliQwdttMode = 'raw';
+		cliNoTls = true;
 		cliDtlsPort = 0;
 		cliDirectPort = 0;
 		cliNativeSrtp = '';
@@ -210,10 +216,17 @@
 			cliTransport = sc.turnTransport === 'tcp' ? 'tcp' : 'udp';
 			if (res.engine === 'qwdtt') {
 				cliObfs = sc.obfs === 'audio' || sc.obfs === 'video' ? sc.obfs : 'unified';
+				cliQwdttMode = sc.mode === 'wg' ? 'wg' : 'raw';
+				cliNoTls = Boolean(sc.noTls);
 				cliDtlsPort = Number(sc.dtlsPort ?? 0);
 				cliDirectPort = Number(sc.directPort ?? 0);
+				if (cliQwdttMode === 'wg' && !sc.rawPortExplicit) {
+					cliPort = Number(sc.dtlsPort || 56000) + 3;
+				}
 			} else {
 				cliObfs = sc.obfs === 'video' ? 'video' : 'audio';
+				cliQwdttMode = 'raw';
+				cliNoTls = false;
 				cliDtlsPort = 0;
 				cliDirectPort = 0;
 			}
@@ -266,6 +279,8 @@
 				obfs: cliObfs
 			};
 			if (decoded.engine === 'qwdtt') {
+				cfg.mode = cliQwdttMode;
+				cfg.noTls = cliQwdttMode === 'wg' ? cliNoTls : false;
 				cfg.goDns = cliGoDns;
 				cfg.rawPortExplicit = cliRawPortExplicit;
 				if (cliDtlsPort > 0) cfg.dtlsPort = Number(cliDtlsPort);
@@ -318,6 +333,8 @@
 		editPass = String(cfg.password ?? '');
 		editShowPass = false;
 		editBindPort = Number(sa?.bindPort ?? 56002);
+		editQwdttMode = cfg.mode === 'wg' ? 'wg' : 'raw';
+		editNoTls = Boolean(cfg.noTls);
 		editDtlsPort = Number(cfg.dtlsPort ?? 0);
 		editDirectPort = Number(cfg.directPort ?? 0);
 		editReplacedSA = null;
@@ -362,6 +379,8 @@
 			editPort = Number(sc.peerPort ?? res.peerPort ?? editPort);
 			editPass = String(sc.password ?? editPass);
 			if (editEngine === 'qwdtt') {
+				editQwdttMode = sc.mode === 'wg' ? 'wg' : 'raw';
+				editNoTls = Boolean(sc.noTls);
 				editDtlsPort = Number(sc.dtlsPort ?? editDtlsPort);
 				editDirectPort = Number(sc.directPort ?? editDirectPort);
 				editRawPortExplicit = Boolean(sc.rawPortExplicit);
@@ -395,6 +414,8 @@
 				deviceId: editDeviceId.trim()
 			};
 			if (editEngine === 'qwdtt') {
+				cfgPatch.mode = editQwdttMode;
+				cfgPatch.noTls = editQwdttMode === 'wg' ? editNoTls : false;
 				cfgPatch.goDns = editGoDns;
 				cfgPatch.rawPortExplicit = editRawPortExplicit;
 				if (editDtlsPort > 0) cfgPatch.dtlsPort = Number(editDtlsPort);
@@ -509,6 +530,11 @@
 						></span>
 						<h2 class="text-[16px] font-semibold m-0 truncate">{c.name}</h2>
 						<span class="kl-badge {c.engine === 'qwdtt' ? 'kl-badge-teal' : 'kl-badge-blue'}">{c.engine.toUpperCase()}</span>
+						{#if c.engine === 'qwdtt'}
+							<span class="kl-badge">
+								{c.config?.mode === 'wg' ? (c.config?.noTls ? 'WG · Direct' : 'WG · DTLS') : 'RAW'}
+							</span>
+						{/if}
 						{#if c.exposeInNdms === false}
 							<span class="kl-badge" title="Интерфейс скрыт из «Приоритетов подключений» Keenetic (только маршрутизация ПО)">Скрыт из NDMS</span>
 						{:else}
@@ -761,15 +787,34 @@
 						</div>
 					</div>
 					{#if decoded.engine === 'qwdtt'}
-						<div class="flex flex-col gap-1.5">
-							<div class="kl-label-row">
-								<label for="cliQwdttMode" class="kl-label">Режим работы</label>
-								<InfoTip text="Сейчас работает режим RAW. Поддержка WireGuard появится позже." />
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+							<div class="flex flex-col gap-1.5">
+								<div class="kl-label-row">
+									<label for="cliQwdttMode" class="kl-label">Режим работы</label>
+									<InfoTip text="RAW быстрее и не запускает WireGuard. WireGuard совместим с классическими серверами qWDTT/WDTT." />
+								</div>
+								<select id="cliQwdttMode" class="kl-select" bind:value={cliQwdttMode}>
+									<option value="raw">RAW (встроенный TUN)</option>
+									<option value="wg">WireGuard (встроенный WG)</option>
+								</select>
 							</div>
-							<select id="cliQwdttMode" class="kl-select" value="raw">
-								<option value="raw">RAW (встроенный TUN)</option>
-								<option value="wg" disabled>WireGuard (скоро)</option>
-							</select>
+							{#if cliQwdttMode === 'wg'}
+								<div class="flex flex-col gap-1.5">
+									<div class="kl-label-row">
+										<label for="cliWgProto" class="kl-label">Транспорт WG</label>
+										<InfoTip text="Direct (-notls) убирает двойное шифрование DTLS и экономит CPU; DTLS нужен для старых серверов без Direct-порта." />
+									</div>
+									<select
+										id="cliWgProto"
+										class="kl-select"
+										value={cliNoTls ? 'direct' : 'dtls'}
+										onchange={(e) => (cliNoTls = (e.currentTarget as HTMLSelectElement).value === 'direct')}
+									>
+										<option value="direct">Direct (без DTLS, быстрее)</option>
+										<option value="dtls">DTLS (совместимость)</option>
+									</select>
+								</div>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -777,36 +822,74 @@
 				<div class="kl-section">
 					<div class="kl-section-head">
 						<span class="kl-section-title">Порты ({decoded.engine === 'mrtt' ? 'UDP / TCP' : 'UDP'})</span>
-						<span class="kl-mini-pill kl-mini-pill-ok">{decoded.engine === 'mrtt' ? 'UDP активен' : 'RAW активен'}</span>
+						<span class="kl-mini-pill kl-mini-pill-ok">
+							{decoded.engine === 'mrtt'
+								? 'UDP активен'
+								: cliQwdttMode === 'wg'
+									? cliNoTls
+										? 'WG · Direct активен'
+										: 'WG · DTLS активен'
+									: 'RAW активен'}
+						</span>
 					</div>
 					{#if decoded.engine === 'qwdtt'}
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-							<div class="flex flex-col gap-1.5">
+							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'raw'}>
 								<div class="kl-label-row">
-									<span class="kl-active-dot"></span>
+									{#if cliQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
 									<label for="cliPort" class="kl-label">Порт RAW</label>
-									<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
+									<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно основной + 3)." />
 								</div>
-								<input id="cliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={cliPort} oninput={() => (cliRawPortExplicit = true)} required />
+								<input
+									id="cliPort"
+									class="kl-input mono"
+									class:kl-port-active={cliQwdttMode === 'raw'}
+									type="number"
+									min="1"
+									max="65535"
+									bind:value={cliPort}
+									oninput={() => (cliRawPortExplicit = true)}
+									required={cliQwdttMode === 'raw'}
+								/>
 							</div>
-							<div class="flex flex-col gap-1.5 kl-field-dim">
+							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'wg' || cliNoTls}>
 								<div class="kl-label-row">
+									{#if cliQwdttMode === 'wg' && !cliNoTls}<span class="kl-active-dot"></span>{/if}
 									<label for="cliDtls" class="kl-label">Порт DTLS</label>
-									<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
+									<InfoTip text="Основной UDP-порт сервера для WG-over-DTLS." />
 								</div>
-								<input id="cliDtls" class="kl-input mono" type="number" min="0" max="65535" bind:value={cliDtlsPort} />
+								<input
+									id="cliDtls"
+									class="kl-input mono"
+									class:kl-port-active={cliQwdttMode === 'wg' && !cliNoTls}
+									type="number"
+									min="0"
+									max="65535"
+									bind:value={cliDtlsPort}
+									required={cliQwdttMode === 'wg' && !cliNoTls}
+								/>
 							</div>
-							<div class="flex flex-col gap-1.5 kl-field-dim">
+							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'wg' || !cliNoTls}>
 								<div class="kl-label-row">
+									{#if cliQwdttMode === 'wg' && cliNoTls}<span class="kl-active-dot"></span>{/if}
 									<label for="cliDirect" class="kl-label">Порт Direct</label>
-									<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
+									<InfoTip text="Прямой UDP-порт WG без DTLS (обычно основной + 2)." />
 								</div>
-								<input id="cliDirect" class="kl-input mono" type="number" min="0" max="65535" bind:value={cliDirectPort} />
+								<input
+									id="cliDirect"
+									class="kl-input mono"
+									class:kl-port-active={cliQwdttMode === 'wg' && cliNoTls}
+									type="number"
+									min="0"
+									max="65535"
+									bind:value={cliDirectPort}
+									required={cliQwdttMode === 'wg' && cliNoTls}
+								/>
 							</div>
 						</div>
-						{#if !cliRawPortExplicit}
+						{#if cliQwdttMode === 'raw' && !cliRawPortExplicit}
 							<div class="text-[12px] px-3 py-2 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
-								В ссылке не указан отдельный <span class="mono">&amp;raw=</span> порт — при необходимости укажите RAW-порт сервера вручную (часто <span class="mono">56003</span> или порт сервера +3).
+								В ссылке не указан отдельный <span class="mono">&amp;raw=</span> порт — укажите RAW-порт сервера вручную или переключите режим на <strong>WireGuard</strong>.
 							</div>
 						{/if}
 					{:else}
@@ -1058,15 +1141,34 @@
 				</div>
 
 				{#if editEngine === 'qwdtt'}
-					<div class="flex flex-col gap-1.5">
-						<div class="kl-label-row">
-							<label for="editQwdttMode" class="kl-label">Режим работы</label>
-							<InfoTip text="Сейчас активен RAW (встроенный TUN). Режим WireGuard появится в следующих версиях." />
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div class="flex flex-col gap-1.5">
+							<div class="kl-label-row">
+								<label for="editQwdttMode" class="kl-label">Режим работы</label>
+								<InfoTip text="RAW быстрее и не запускает WireGuard. WireGuard нужен для серверов без RAW или как резерв." />
+							</div>
+							<select id="editQwdttMode" class="kl-select" bind:value={editQwdttMode}>
+								<option value="raw">RAW (встроенный TUN)</option>
+								<option value="wg">WireGuard (встроенный WG)</option>
+							</select>
 						</div>
-						<select id="editQwdttMode" class="kl-select" value="raw">
-							<option value="raw">RAW (встроенный TUN)</option>
-							<option value="wg" disabled>WireGuard (скоро)</option>
-						</select>
+						{#if editQwdttMode === 'wg'}
+							<div class="flex flex-col gap-1.5">
+								<div class="kl-label-row">
+									<label for="editWgProto" class="kl-label">Транспорт WG</label>
+									<InfoTip text="Direct (-notls) убирает двойное шифрование DTLS и экономит CPU; DTLS нужен для серверов без Direct-порта." />
+								</div>
+								<select
+									id="editWgProto"
+									class="kl-select"
+									value={editNoTls ? 'direct' : 'dtls'}
+									onchange={(e) => (editNoTls = (e.currentTarget as HTMLSelectElement).value === 'direct')}
+								>
+									<option value="direct">Direct (без DTLS, быстрее)</option>
+									<option value="dtls">DTLS (совместимость)</option>
+								</select>
+							</div>
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -1074,37 +1176,75 @@
 			<div class="kl-section">
 				<div class="kl-section-head">
 					<span class="kl-section-title">Порты ({editEngine === 'mrtt' ? 'UDP / TCP' : 'UDP'})</span>
-					<span class="kl-mini-pill kl-mini-pill-ok">{editEngine === 'mrtt' ? 'UDP активен' : 'RAW активен'}</span>
+					<span class="kl-mini-pill kl-mini-pill-ok">
+						{editEngine === 'mrtt'
+							? 'UDP активен'
+							: editQwdttMode === 'wg'
+								? editNoTls
+									? 'WG · Direct активен'
+									: 'WG · DTLS активен'
+								: 'RAW активен'}
+					</span>
 				</div>
 
 				{#if editEngine === 'qwdtt'}
 					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-						<div class="flex flex-col gap-1.5">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'raw'}>
 							<div class="kl-label-row">
-								<span class="kl-active-dot"></span>
+								{#if editQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
 								<label for="editCliPort" class="kl-label">Порт RAW</label>
-								<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
+								<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно основной + 3)." />
 							</div>
-							<input id="editCliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editPort} oninput={() => (editRawPortExplicit = true)} required />
+							<input
+								id="editCliPort"
+								class="kl-input mono"
+								class:kl-port-active={editQwdttMode === 'raw'}
+								type="number"
+								min="1"
+								max="65535"
+								bind:value={editPort}
+								oninput={() => (editRawPortExplicit = true)}
+								required={editQwdttMode === 'raw'}
+							/>
 						</div>
-						<div class="flex flex-col gap-1.5 kl-field-dim">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'wg' || editNoTls}>
 							<div class="kl-label-row">
+								{#if editQwdttMode === 'wg' && !editNoTls}<span class="kl-active-dot"></span>{/if}
 								<label for="editCliDtls" class="kl-label">Порт DTLS</label>
-								<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
+								<InfoTip text="Основной UDP-порт сервера для WG-over-DTLS." />
 							</div>
-							<input id="editCliDtls" class="kl-input mono" type="number" min="0" max="65535" bind:value={editDtlsPort} />
+							<input
+								id="editCliDtls"
+								class="kl-input mono"
+								class:kl-port-active={editQwdttMode === 'wg' && !editNoTls}
+								type="number"
+								min="0"
+								max="65535"
+								bind:value={editDtlsPort}
+								required={editQwdttMode === 'wg' && !editNoTls}
+							/>
 						</div>
-						<div class="flex flex-col gap-1.5 kl-field-dim">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'wg' || !editNoTls}>
 							<div class="kl-label-row">
+								{#if editQwdttMode === 'wg' && editNoTls}<span class="kl-active-dot"></span>{/if}
 								<label for="editCliDirect" class="kl-label">Порт Direct</label>
-								<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
+								<InfoTip text="Прямой UDP-порт WG без DTLS (обычно основной + 2)." />
 							</div>
-							<input id="editCliDirect" class="kl-input mono" type="number" min="0" max="65535" bind:value={editDirectPort} />
+							<input
+								id="editCliDirect"
+								class="kl-input mono"
+								class:kl-port-active={editQwdttMode === 'wg' && editNoTls}
+								type="number"
+								min="0"
+								max="65535"
+								bind:value={editDirectPort}
+								required={editQwdttMode === 'wg' && editNoTls}
+							/>
 						</div>
 					</div>
-					{#if !editRawPortExplicit}
+					{#if editQwdttMode === 'raw' && !editRawPortExplicit}
 						<div class="text-[12px] px-3 py-2 rounded-md" style="background: var(--warn-soft); color: var(--warn);">
-							В ссылке не был указан отдельный <span class="mono">&amp;raw=</span> порт — при необходимости укажите RAW-порт сервера вручную (часто <span class="mono">56003</span> или порт сервера +3).
+							В ссылке не был указан отдельный <span class="mono">&amp;raw=</span> порт — укажите RAW-порт вручную или переключите режим на <strong>WireGuard</strong>.
 						</div>
 					{/if}
 				{:else}

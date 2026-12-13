@@ -43,13 +43,33 @@
 	let logPreEl: HTMLPreElement | undefined;
 	let unsubLogSSE: (() => void) | null = null;
 
+	type QwdttServerMode = 'dual' | 'raw' | 'wg';
+
+	function normalizeQwdttMode(raw: unknown): QwdttServerMode {
+		const m = String(raw ?? '').toLowerCase();
+		if (m === 'wg') return 'wg';
+		if (m === 'dual') return 'dual';
+		return 'raw';
+	}
+
+	function modeBadgeLabel(mode: QwdttServerMode): string {
+		if (mode === 'dual') return 'RAW + WG';
+		if (mode === 'wg') return 'WG';
+		return 'RAW';
+	}
+
 	let addDlg: HTMLDialogElement | undefined;
 	let addTab = $state<'main' | 'net'>('main');
 	let srvName = $state('server-qwdtt');
 	let srvEngine = $state('qwdtt');
+	let srvMode = $state<QwdttServerMode>('dual');
 	let srvHost = $state('');
 	let srvUdp = $state(56000);
+	let srvWgPort = $state(56001);
+	let srvDirectPort = $state(56002);
 	let srvRawPort = $state(56003);
+	let srvWgPortCustomized = $state(false);
+	let srvDirectPortCustomized = $state(false);
 	let srvRawPortCustomized = $state(false);
 	let srvBind = $state(56000);
 	let srvSubnet = $state('10.77.66.1/24');
@@ -66,9 +86,12 @@
 	let editTab = $state<'main' | 'net'>('main');
 	let editId = $state('');
 	let editEngine = $state('mrtt');
+	let editMode = $state<QwdttServerMode>('raw');
 	let editName = $state('');
 	let editHost = $state('');
 	let editUdp = $state(56000);
+	let editWgPort = $state(56001);
+	let editDirectPort = $state(56002);
 	let editRawPort = $state(56003);
 	let editBind = $state(56000);
 	let editSubnet = $state('10.77.66.1/24');
@@ -98,9 +121,11 @@
 
 	let linkDlg: HTMLDialogElement | undefined;
 	let activeLinkTitle = $state('');
+	let activeLinkPrimaryLabel = $state('MRTT');
 	let activeLink = $state('');
 	let activeLinkQR = $state('');
 	let activeIosLink = $state('');
+	let activeIosLinkLabel = $state('CSQTT');
 	let activeIosLinkQR = $state('');
 	let activeLinkFormat = $state<'primary' | 'ios'>('primary');
 	let linkCopied = $state(false);
@@ -116,7 +141,15 @@
 	);
 
 	const addAdvPreview = $derived(
-		`${srvEngine === 'qwdtt' ? `:${srvUdp}/${srvRawPort}` : `:${srvUdp}`} · ${srvSubnet}`
+		srvEngine === 'qwdtt'
+			? `${modeBadgeLabel(srvMode)} · ${
+					srvMode === 'dual'
+						? `:${srvUdp}/${srvDirectPort}/${srvRawPort}`
+						: srvMode === 'wg'
+							? `:${srvUdp}/${srvDirectPort}`
+							: `:${srvUdp}/${srvRawPort}`
+				} · ${srvSubnet}`
+			: `:${srvUdp} · ${srvSubnet}`
 	);
 
 	$effect(() => {
@@ -182,7 +215,11 @@
 			const s = await api.suggestServer(engine);
 			srvName = s.name;
 			srvUdp = s.udpPort;
+			srvWgPort = s.wgPort || s.udpPort + 1;
+			srvDirectPort = s.directPort || s.udpPort + 2;
 			srvRawPort = s.rawPort || s.udpPort + 3;
+			srvWgPortCustomized = false;
+			srvDirectPortCustomized = false;
 			srvRawPortCustomized = false;
 			if (engine === 'mrtt' && s.bindPort) {
 				srvBind = s.bindPort;
@@ -226,6 +263,9 @@
 
 	async function openAdd() {
 		addTab = 'main';
+		srvMode = 'dual';
+		srvWgPortCustomized = false;
+		srvDirectPortCustomized = false;
 		srvRawPortCustomized = false;
 		srvAccessMode = 'full';
 		srvRoutingPolicy = '';
@@ -260,7 +300,14 @@
 			if (srvEngine === 'mrtt') {
 				cfg.bindPort = Number(srvBind);
 			} else {
-				cfg.rawPort = Number(srvRawPort);
+				cfg.mode = srvMode;
+				if (srvMode === 'wg' || srvMode === 'dual') {
+					cfg.wgPort = Number(srvWgPort);
+					cfg.directPort = Number(srvDirectPort) > 0 ? Number(srvDirectPort) : -1;
+				}
+				if (srvMode === 'raw' || srvMode === 'dual') {
+					cfg.rawPort = Number(srvRawPort);
+				}
 				if (srvDefaultVkHash.trim()) cfg.defaultVkHash = srvDefaultVkHash.trim();
 			}
 			await api.createInstance({
@@ -288,9 +335,15 @@
 		editTab = 'main';
 		editId = s.id;
 		editEngine = s.engine;
+		editMode = normalizeQwdttMode(s.config?.mode);
 		editName = s.name;
 		editHost = String(s.config?.externalHost ?? '');
 		editUdp = Number(s.config?.udpPort ?? 56000);
+		editWgPort = Number(s.config?.wgPort || editUdp + 1);
+		editDirectPort =
+			typeof s.config?.directPort === 'number' && s.config.directPort < 0
+				? 0
+				: Number(s.config?.directPort || editUdp + 2);
 		editRawPort = Number(s.config?.rawPort || editUdp + 3);
 		editBind = Number(s.config?.bindPort ?? editUdp);
 		editSubnet = String(s.config?.subnet ?? '10.77.66.1/24');
@@ -316,7 +369,14 @@
 			if (editEngine === 'mrtt') {
 				cfg.bindPort = Number(editBind);
 			} else {
-				cfg.rawPort = Number(editRawPort);
+				cfg.mode = editMode;
+				if (editMode === 'wg' || editMode === 'dual') {
+					cfg.wgPort = Number(editWgPort);
+					cfg.directPort = Number(editDirectPort) > 0 ? Number(editDirectPort) : -1;
+				}
+				if (editMode === 'raw' || editMode === 'dual') {
+					cfg.rawPort = Number(editRawPort);
+				}
 				cfg.defaultVkHash = editDefaultVkHash.trim();
 			}
 			await api.updateInstance(editId, {
@@ -409,9 +469,11 @@
 			await load();
 			if (res.link) {
 				activeLinkTitle = `${srv.name} · ${u.name} (новый ключ)`;
+				activeLinkPrimaryLabel = srv.engine === 'qwdtt' ? 'qWDTT' : 'MRTT';
 				activeLink = res.link;
 				activeLinkQR = res.qrDataUrl ?? '';
 				activeIosLink = res.iosLink ?? '';
+				activeIosLinkLabel = res.iosLinkLabel || (srv.engine === 'qwdtt' ? 'WDTT (iOS / YPtun)' : 'CSQTT');
 				activeIosLinkQR = res.iosQrDataUrl ?? '';
 				activeLinkFormat = 'primary';
 				linkCopied = false;
@@ -456,15 +518,17 @@
 		try {
 			const res = await api.serverUserLink(srv.id, uid);
 			activeLinkTitle = `${srv.name} · ${uname}`;
+			activeLinkPrimaryLabel = srv.engine === 'qwdtt' ? 'qWDTT' : 'MRTT';
 			activeLink = res.link;
 			activeLinkQR = res.qrDataUrl ?? '';
 			activeIosLink = res.iosLink ?? '';
+			activeIosLinkLabel = res.iosLinkLabel || (srv.engine === 'qwdtt' ? 'WDTT (iOS / YPtun)' : 'CSQTT');
 			activeIosLinkQR = res.iosQrDataUrl ?? '';
 			activeLinkFormat = 'primary';
 			linkCopied = false;
 			linkDlg?.showModal();
 		} catch (e) {
-			app.notify(e instanceof APIError ? e.message : 'Ошибка генерации ссылки');
+			app.notifyError(e instanceof APIError ? e.message : 'Ошибка генерации ссылки');
 		}
 	}
 
@@ -509,6 +573,8 @@
 	{:else}
 		{#each servers as s (s.id)}
 			{@const dtlsPort = Number(s.config?.udpPort ?? 56000)}
+			{@const qMode = normalizeQwdttMode(s.config?.mode)}
+			{@const directPort = typeof s.config?.directPort === 'number' && s.config.directPort < 0 ? 0 : Number(s.config?.directPort || dtlsPort + 2)}
 			{@const rawPort = Number(s.config?.rawPort || dtlsPort + 3)}
 			{@const coreReady = isCoreInstalled(s.engine)}
 			<article class="kl-card overflow-hidden">
@@ -524,6 +590,9 @@
 						></span>
 						<h2 class="text-[16px] font-semibold m-0 truncate">{s.name}</h2>
 						<span class="kl-badge {s.engine === 'qwdtt' ? 'kl-badge-teal' : 'kl-badge-blue'}">{s.engine.toUpperCase()}</span>
+						{#if s.engine === 'qwdtt'}
+							<span class="kl-badge">{modeBadgeLabel(qMode)}</span>
+						{/if}
 					</div>
 
 					<div class="flex items-center gap-1.5">
@@ -578,10 +647,22 @@
 						<span class="kl-spec-v mono">{String(s.config?.externalHost ?? '—')}</span>
 					</div>
 					<div class="kl-spec-cell">
-						<span class="kl-spec-k">{s.engine === 'qwdtt' ? 'Порты (DTLS / RAW)' : 'Порты (UDP / TCP)'}</span>
+						<span class="kl-spec-k">
+							{#if s.engine === 'qwdtt'}
+								{qMode === 'dual' ? 'Порты (DTLS / Direct / RAW)' : qMode === 'wg' ? 'Порты (DTLS / Direct)' : 'Порты (DTLS / RAW)'}
+							{:else}
+								Порты (UDP / TCP)
+							{/if}
+						</span>
 						<span class="kl-spec-v mono">
 							{#if s.engine === 'qwdtt'}
-								:{dtlsPort} / :{rawPort}
+								{#if qMode === 'dual'}
+									:{dtlsPort}{directPort > 0 ? ` / :${directPort}` : ''} / :{rawPort}
+								{:else if qMode === 'wg'}
+									:{dtlsPort}{directPort > 0 ? ` / :${directPort}` : ''}
+								{:else}
+									:{dtlsPort} / :{rawPort}
+								{/if}
 							{:else}
 								:{dtlsPort}{Number(s.config?.bindPort ?? dtlsPort) !== dtlsPort ? ` / :${s.config?.bindPort}` : ''}
 							{/if}
@@ -836,18 +917,21 @@
 			<div class="kl-section">
 				<div class="kl-section-head">
 					<span class="kl-section-title">Порты и подсеть</span>
-					<span class="kl-mini-pill kl-mini-pill-ok">{srvEngine === 'mrtt' ? 'UDP + TCP' : 'RAW активен'}</span>
+					<span class="kl-mini-pill kl-mini-pill-ok">
+						{srvEngine === 'mrtt' ? 'UDP + TCP' : `${modeBadgeLabel(srvMode)} активен`}
+					</span>
 				</div>
 
 				{#if srvEngine === 'qwdtt'}
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="srvQwdttMode" class="kl-label">Режим работы</label>
-							<InfoTip text="Сейчас работает режим RAW. Поддержка WireGuard появится позже." />
+							<InfoTip text="RAW + WireGuard (Dual) работает на одном OpkgTun: мобильный клиент использует быстрый RAW и при необходимости переключается на WG; совместим с iOS (YPtun, vk-turn-proxy-ios)." />
 						</div>
-						<select id="srvQwdttMode" class="kl-select" value="raw">
-							<option value="raw">RAW (встроенный TUN)</option>
-							<option value="wg" disabled>WireGuard (скоро)</option>
+						<select id="srvQwdttMode" class="kl-select" bind:value={srvMode}>
+							<option value="dual">RAW + WireGuard (Dual, рекомендуется)</option>
+							<option value="raw">Только RAW (минимум RAM, без WG)</option>
+							<option value="wg">Только WireGuard (DTLS + Direct)</option>
 						</select>
 					</div>
 
@@ -856,7 +940,7 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="srvUdp" class="kl-label">DTLS</label>
-								<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
+								<InfoTip text="Основной UDP-порт сервера (WG-over-DTLS, ping/diag)." />
 							</div>
 							<input
 								id="srvUdp"
@@ -866,42 +950,67 @@
 								max="65532"
 								bind:value={srvUdp}
 								oninput={() => {
-									if (!srvRawPortCustomized) {
-										srvRawPort = Math.min(65535, Number(srvUdp) + 3);
-									}
+									if (!srvWgPortCustomized) srvWgPort = Math.min(65535, Number(srvUdp) + 1);
+									if (!srvDirectPortCustomized) srvDirectPort = Math.min(65535, Number(srvUdp) + 2);
+									if (!srvRawPortCustomized) srvRawPort = Math.min(65535, Number(srvUdp) + 3);
 								}}
 								required
 							/>
 						</div>
-						<div class="flex flex-col gap-1.5 kl-field-dim">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={srvMode === 'raw'}>
 							<div class="kl-label-row">
-								<label for="srvWgPort" class="kl-label">WG</label>
-								<InfoTip text="Порт WireGuard (основной + 1). Зарезервирован, в режиме RAW не используется." />
+								{#if srvMode !== 'raw'}<span class="kl-active-dot"></span>{/if}
+								<label for="srvWgPort" class="kl-label">WG (127.0.0.1)</label>
+								<InfoTip text="Внутренний loopback-порт WireGuard (закрыт снаружи и в LAN). В режиме RAW не используется и не открывается." />
 							</div>
-							<input id="srvWgPort" class="kl-input mono" type="number" value={Math.min(65535, Number(srvUdp) + 1)} disabled />
+							<input
+								id="srvWgPort"
+								class="kl-input mono"
+								class:kl-port-active={srvMode !== 'raw'}
+								type="number"
+								min="1"
+								max="65535"
+								bind:value={srvWgPort}
+								oninput={() => (srvWgPortCustomized = true)}
+								disabled={srvMode === 'raw'}
+								required={srvMode !== 'raw'}
+							/>
 						</div>
-						<div class="flex flex-col gap-1.5 kl-field-dim">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={srvMode === 'raw'}>
 							<div class="kl-label-row">
-								<label for="srvDirectPort" class="kl-label">Direct</label>
-								<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
+								{#if srvMode !== 'raw' && Number(srvDirectPort) > 0}<span class="kl-active-dot"></span>{/if}
+								<label for="srvDirectPort" class="kl-label">Direct (-notls)</label>
+								<InfoTip text="Прямой UDP-порт WG без DTLS (ниже задержка и CPU). Укажите 0, чтобы отключить Direct." />
 							</div>
-							<input id="srvDirectPort" class="kl-input mono" type="number" value={Math.min(65535, Number(srvUdp) + 2)} disabled />
+							<input
+								id="srvDirectPort"
+								class="kl-input mono"
+								class:kl-port-active={srvMode !== 'raw' && Number(srvDirectPort) > 0}
+								type="number"
+								min="0"
+								max="65535"
+								bind:value={srvDirectPort}
+								oninput={() => (srvDirectPortCustomized = true)}
+								disabled={srvMode === 'raw'}
+							/>
 						</div>
-						<div class="flex flex-col gap-1.5">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={srvMode === 'wg'}>
 							<div class="kl-label-row">
-								<span class="kl-active-dot"></span>
+								{#if srvMode !== 'wg'}<span class="kl-active-dot"></span>{/if}
 								<label for="srvRawPort" class="kl-label">RAW</label>
-								<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
+								<InfoTip text="UDP-порт RAW-IP туннеля без WireGuard (обычно основной + 3)." />
 							</div>
 							<input
 								id="srvRawPort"
-								class="kl-input mono kl-port-active"
+								class="kl-input mono"
+								class:kl-port-active={srvMode !== 'wg'}
 								type="number"
 								min="1"
 								max="65535"
 								bind:value={srvRawPort}
 								oninput={() => (srvRawPortCustomized = true)}
-								required
+								disabled={srvMode === 'wg'}
+								required={srvMode !== 'wg'}
 							/>
 						</div>
 					</div>
@@ -1088,18 +1197,21 @@
 			<div class="kl-section">
 				<div class="kl-section-head">
 					<span class="kl-section-title">Порты и подсеть</span>
-					<span class="kl-mini-pill kl-mini-pill-ok">{editEngine === 'mrtt' ? 'UDP + TCP' : 'RAW активен'}</span>
+					<span class="kl-mini-pill kl-mini-pill-ok">
+						{editEngine === 'mrtt' ? 'UDP + TCP' : `${modeBadgeLabel(editMode)} активен`}
+					</span>
 				</div>
 
 				{#if editEngine === 'qwdtt'}
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
 							<label for="editQwdttMode" class="kl-label">Режим работы</label>
-							<InfoTip text="Сейчас работает режим RAW. Поддержка WireGuard появится позже." />
+							<InfoTip text="RAW + WireGuard (Dual) работает на одном OpkgTun и одной подсети — клиенты могут переключаться между RAW и WG без смены ссылки." />
 						</div>
-						<select id="editQwdttMode" class="kl-select" value="raw">
-							<option value="raw">RAW (встроенный TUN)</option>
-							<option value="wg" disabled>WireGuard (скоро)</option>
+						<select id="editQwdttMode" class="kl-select" bind:value={editMode}>
+							<option value="dual">RAW + WireGuard (Dual, рекомендуется)</option>
+							<option value="raw">Только RAW (минимум RAM, без WG)</option>
+							<option value="wg">Только WireGuard (DTLS + Direct)</option>
 						</select>
 					</div>
 
@@ -1108,31 +1220,62 @@
 							<div class="kl-label-row">
 								<span class="kl-active-dot"></span>
 								<label for="editSrvUdp" class="kl-label">DTLS</label>
-								<InfoTip text="Основной UDP-порт сервера (проверка связи и будущий режим WireGuard)." />
+								<InfoTip text="Основной UDP-порт сервера (WG-over-DTLS и диагностика)." />
 							</div>
 							<input id="editSrvUdp" class="kl-input mono kl-port-active" type="number" min="1" max="65532" bind:value={editUdp} required />
 						</div>
-						<div class="flex flex-col gap-1.5 kl-field-dim">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editMode === 'raw'}>
 							<div class="kl-label-row">
-								<label for="editSrvWgPort" class="kl-label">WG</label>
-								<InfoTip text="Порт WireGuard (основной + 1). Зарезервирован, в режиме RAW не используется." />
+								{#if editMode !== 'raw'}<span class="kl-active-dot"></span>{/if}
+								<label for="editSrvWgPort" class="kl-label">WG (127.0.0.1)</label>
+								<InfoTip text="Внутренний loopback-порт WireGuard (закрыт снаружи). В режиме RAW не используется." />
 							</div>
-							<input id="editSrvWgPort" class="kl-input mono" type="number" value={Math.min(65535, Number(editUdp) + 1)} disabled />
+							<input
+								id="editSrvWgPort"
+								class="kl-input mono"
+								class:kl-port-active={editMode !== 'raw'}
+								type="number"
+								min="1"
+								max="65535"
+								bind:value={editWgPort}
+								disabled={editMode === 'raw'}
+								required={editMode !== 'raw'}
+							/>
 						</div>
-						<div class="flex flex-col gap-1.5 kl-field-dim">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editMode === 'raw'}>
 							<div class="kl-label-row">
-								<label for="editSrvDirectPort" class="kl-label">Direct</label>
-								<InfoTip text="Прямой порт без DTLS (основной + 2). Зарезервирован для режима WireGuard." />
+								{#if editMode !== 'raw' && Number(editDirectPort) > 0}<span class="kl-active-dot"></span>{/if}
+								<label for="editSrvDirectPort" class="kl-label">Direct (-notls)</label>
+								<InfoTip text="Прямой порт WG без DTLS (0 = отключён)." />
 							</div>
-							<input id="editSrvDirectPort" class="kl-input mono" type="number" value={Math.min(65535, Number(editUdp) + 2)} disabled />
+							<input
+								id="editSrvDirectPort"
+								class="kl-input mono"
+								class:kl-port-active={editMode !== 'raw' && Number(editDirectPort) > 0}
+								type="number"
+								min="0"
+								max="65535"
+								bind:value={editDirectPort}
+								disabled={editMode === 'raw'}
+							/>
 						</div>
-						<div class="flex flex-col gap-1.5">
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editMode === 'wg'}>
 							<div class="kl-label-row">
-								<span class="kl-active-dot"></span>
+								{#if editMode !== 'wg'}<span class="kl-active-dot"></span>{/if}
 								<label for="editSrvRawPort" class="kl-label">RAW</label>
-								<InfoTip text="Рабочий UDP-порт туннеля (обычно основной + 3)." />
+								<InfoTip text="UDP-порт RAW-IP туннеля (обычно основной + 3)." />
 							</div>
-							<input id="editSrvRawPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={editRawPort} required />
+							<input
+								id="editSrvRawPort"
+								class="kl-input mono"
+								class:kl-port-active={editMode !== 'wg'}
+								type="number"
+								min="1"
+								max="65535"
+								bind:value={editRawPort}
+								disabled={editMode === 'wg'}
+								required={editMode !== 'wg'}
+							/>
 						</div>
 					</div>
 					<div class="flex flex-col gap-1.5">
@@ -1296,13 +1439,13 @@
 					class="kl-btn kl-btn-sm flex-1"
 					style={activeLinkFormat === 'primary' ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);' : 'background: transparent; border-color: transparent;'}
 					onclick={() => { activeLinkFormat = 'primary'; linkCopied = false; }}
-				>MRTT</button>
+				>{activeLinkPrimaryLabel}</button>
 				<button
 					type="button"
 					class="kl-btn kl-btn-sm flex-1"
 					style={activeLinkFormat === 'ios' ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);' : 'background: transparent; border-color: transparent;'}
 					onclick={() => { activeLinkFormat = 'ios'; linkCopied = false; }}
-				>CSQTT</button>
+				>{activeIosLinkLabel}</button>
 			</div>
 		{/if}
 		{#if displayedLinkQR}

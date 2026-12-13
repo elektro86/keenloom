@@ -427,7 +427,7 @@ export const api = {
 			body: JSON.stringify(patch)
 		}),
 	rotateServerUserKey: (id: string, uid: string) =>
-		request<{ user: ServerUser; link?: string; qrDataUrl?: string; iosLink?: string; iosQrDataUrl?: string }>(
+		request<{ user: ServerUser; link?: string; qrDataUrl?: string; iosLink?: string; iosQrDataUrl?: string; iosLinkLabel?: string }>(
 			`/api/modules/vk-turn/instances/${encodeURIComponent(id)}/users/${encodeURIComponent(uid)}/rotate-key`,
 			{ method: 'POST' }
 		),
@@ -437,7 +437,7 @@ export const api = {
 			{ method: 'DELETE' }
 		),
 	serverUserLink: (id: string, uid: string) =>
-		request<{ link: string; qrDataUrl?: string; iosLink?: string; iosQrDataUrl?: string }>(
+		request<{ link: string; qrDataUrl?: string; iosLink?: string; iosQrDataUrl?: string; iosLinkLabel?: string }>(
 			`/api/modules/vk-turn/instances/${encodeURIComponent(id)}/users/${encodeURIComponent(uid)}/link`
 		),
 	listUpdateBranches: () => request<UpdateBranchesResponse>('/api/system/update/branches'),
