@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.jpg" alt="keenloom — Tunnels, Hub & Modular Networking for KeeneticOS" width="100%" />
+</p>
+
 # keenloom
 
 Веб-панель для запуска **TURN-туннелей (MRTT и qWDTT / WDTT)** прямо на роутере **Keenetic / Netcraze** под **Entware** (KeeneticOS 5.x) — без ручной правки конфигов по SSH.

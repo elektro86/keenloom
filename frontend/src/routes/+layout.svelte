@@ -166,9 +166,21 @@
 	<main class="min-h-[100dvh] grid place-items-center p-4">
 		<div class="kl-card w-full max-w-[390px] p-6">
 			<div class="flex items-center gap-3 mb-5">
-				<div class="w-9 h-9 rounded-lg grid place-items-center text-white font-bold text-[17px]" style="background: var(--accent);">
-					k
-				</div>
+				<svg class="w-9 h-9 shrink-0 rounded-lg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+					<defs>
+						<linearGradient id="klLoginBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+							<stop offset="0%" stop-color="#29b3ff" />
+							<stop offset="100%" stop-color="#0077cc" />
+						</linearGradient>
+					</defs>
+					<rect width="64" height="64" rx="15" fill="url(#klLoginBg)" />
+					<g stroke="#ffffff" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M16 17V47" />
+						<path d="M31 27L16.5 37.5" />
+						<path d="M21.5 34.5L32 47" />
+						<path d="M40.5 17V41.5Q40.5 47 46 47H48.5" />
+					</g>
+				</svg>
 				<div class="min-w-0">
 					<h1 class="text-[18px] font-bold leading-tight m-0 tracking-tight" style="color: var(--accent-nav);">keenloom</h1>
 					<p class="text-[13px] m-0 mt-0.5 truncate" style="color: var(--text-muted);">
