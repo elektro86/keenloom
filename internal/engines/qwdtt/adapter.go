@@ -58,9 +58,9 @@ func NormalizeClientMode(mode string) string {
 
 type ClientConfig struct {
 	Host            string   `json:"host"`
-	Mode            string   `json:"mode,omitempty"`   // "raw" (default) | "wg"
-	NoTLS           bool     `json:"noTls,omitempty"`  // Direct (-notls) для mode="wg"
-	PeerPort        int      `json:"peerPort"`         // RAW-порт (или fallback для старых конфигов)
+	Mode            string   `json:"mode,omitempty"`  // "raw" (default) | "wg"
+	NoTLS           bool     `json:"noTls,omitempty"` // Direct (-notls) для mode="wg"
+	PeerPort        int      `json:"peerPort"`        // RAW-порт (или fallback для старых конфигов)
 	DTLSPort        int      `json:"dtlsPort,omitempty"`
 	WGPort          int      `json:"wgPort,omitempty"`
 	DirectPort      int      `json:"directPort,omitempty"`

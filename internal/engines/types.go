@@ -25,12 +25,12 @@ const (
 )
 
 type Instance struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Role        string          `json:"role"`      // "client" | "server"
-	Engine      string          `json:"engine"`    // "mrtt" | "qwdtt"
-	Enabled     bool            `json:"enabled"`
-	IfaceMode   string          `json:"ifaceMode"` // "rawtun"
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Role         string          `json:"role"`   // "client" | "server"
+	Engine       string          `json:"engine"` // "mrtt" | "qwdtt"
+	Enabled      bool            `json:"enabled"`
+	IfaceMode    string          `json:"ifaceMode"` // "rawtun"
 	NDMSIface    string          `json:"ndmsIface,omitempty"`
 	KernelIface  string          `json:"kernelIface,omitempty"`
 	ExposeInNDMS *bool           `json:"exposeInNdms,omitempty"`

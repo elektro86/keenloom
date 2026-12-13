@@ -79,7 +79,7 @@ func TestSampler_DeltaCalculation(t *testing.T) {
 			memAvailKB:    131072, // 128 MB
 			loadAvg:       []float64{0.5, 0.4, 0.3},
 			procs: map[int]rawProcStat{
-				10: {pid: 10, ppid: 1, comm: "keenloom", ticks: 10, rssKB: 10240},     // 10 MB
+				10: {pid: 10, ppid: 1, comm: "keenloom", ticks: 10, rssKB: 10240},      // 10 MB
 				20: {pid: 20, ppid: 10, comm: "qwdtt-server", ticks: 50, rssKB: 15360}, // 15 MB
 			},
 		},
@@ -90,7 +90,7 @@ func TestSampler_DeltaCalculation(t *testing.T) {
 			memAvailKB:    131072,
 			loadAvg:       []float64{0.6, 0.4, 0.3},
 			procs: map[int]rawProcStat{
-				10: {pid: 10, ppid: 1, comm: "keenloom", ticks: 20, rssKB: 10240},      // +10 => 1.0%
+				10: {pid: 10, ppid: 1, comm: "keenloom", ticks: 20, rssKB: 10240},       // +10 => 1.0%
 				20: {pid: 20, ppid: 10, comm: "qwdtt-server", ticks: 110, rssKB: 15360}, // +60 => 6.0%
 			},
 		},

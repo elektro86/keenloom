@@ -84,11 +84,11 @@ func NewManager(
 	}
 }
 
-func (m *Manager) SetStateDir(dir string)                   { m.stateDir = dir }
-func (m *Manager) SetFirewall(fw *netctrl.FirewallManager)  { m.firewall = fw }
+func (m *Manager) SetStateDir(dir string)                  { m.stateDir = dir }
+func (m *Manager) SetFirewall(fw *netctrl.FirewallManager) { m.firewall = fw }
 
-func (m *Manager) Store() *Store                  { return m.store }
-func (m *Manager) Registry() *engines.Registry    { return m.registry }
+func (m *Manager) Store() *Store               { return m.store }
+func (m *Manager) Registry() *engines.Registry { return m.registry }
 
 type InstanceView struct {
 	engines.Instance
