@@ -564,7 +564,7 @@ func (m *Manager) UserAltLink(id, uid string) (string, string, bool) {
 	}
 	if enc, ok := adapter.(wdttEncoder); ok {
 		if link, err := enc.EncodeWDTTUserLink(&inst, target); err == nil && link != "" {
-			return link, "WDTT (iOS / YPtun)", true
+			return link, "WDTT", true
 		}
 	}
 	return "", "", false

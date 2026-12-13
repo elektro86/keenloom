@@ -169,7 +169,7 @@
 	let activeLink = $state('');
 	let activeLinkQR = $state('');
 	let activeIosLink = $state('');
-	let activeIosLinkLabel = $state('WDTT (iOS / YPtun)');
+	let activeIosLinkLabel = $state('WDTT');
 	let activeIosLinkQR = $state('');
 	let activeLinkFormat = $state<'primary' | 'ios'>('primary');
 	let linkCopied = $state(false);
@@ -250,8 +250,17 @@
 				void refreshPresence();
 			}
 		};
+		const onDocClick = (e: MouseEvent) => {
+			const target = e.target as HTMLElement | null;
+			document.querySelectorAll('details.kl-more-menu[open]').forEach((el) => {
+				if (!target || !el.contains(target) || target.closest('.kl-more-menu-item')) {
+					el.removeAttribute('open');
+				}
+			});
+		};
 		if (typeof document !== 'undefined') {
 			document.addEventListener('visibilitychange', onVis);
+			document.addEventListener('click', onDocClick);
 		}
 		presenceTimer = setInterval(() => {
 			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
@@ -260,6 +269,7 @@
 		return () => {
 			if (typeof document !== 'undefined') {
 				document.removeEventListener('visibilitychange', onVis);
+				document.removeEventListener('click', onDocClick);
 			}
 		};
 	});
@@ -589,7 +599,7 @@
 				activeLink = res.link;
 				activeLinkQR = res.qrDataUrl ?? '';
 				activeIosLink = res.iosLink ?? '';
-				activeIosLinkLabel = res.iosLinkLabel || 'WDTT (iOS / YPtun)';
+				activeIosLinkLabel = res.iosLinkLabel || 'WDTT';
 				activeIosLinkQR = res.iosQrDataUrl ?? '';
 				activeLinkFormat = 'primary';
 				linkCopied = false;
@@ -620,16 +630,6 @@
 		}
 	}
 
-	async function quickCopyUserLink(srv: InstanceView, uid: string) {
-		try {
-			const res = await api.serverUserLink(srv.id, uid);
-			const ok = await copyText(res.link);
-			app.notify(ok ? 'Ссылка скопирована' : 'Не удалось скопировать — откройте QR-окно');
-		} catch (e) {
-			app.notify(e instanceof APIError ? e.message : 'Ошибка генерации ссылки');
-		}
-	}
-
 	async function showUserLink(srv: InstanceView, uid: string, uname: string) {
 		try {
 			const res = await api.serverUserLink(srv.id, uid);
@@ -638,7 +638,7 @@
 			activeLink = res.link;
 			activeLinkQR = res.qrDataUrl ?? '';
 			activeIosLink = res.iosLink ?? '';
-			activeIosLinkLabel = res.iosLinkLabel || 'WDTT (iOS / YPtun)';
+			activeIosLinkLabel = res.iosLinkLabel || 'WDTT';
 			activeIosLinkQR = res.iosQrDataUrl ?? '';
 			activeLinkFormat = 'primary';
 			linkCopied = false;
@@ -694,37 +694,85 @@
 			{@const rawPort = Number(s.config?.rawPort || dtlsPort + 3)}
 			{@const coreReady = isCoreInstalled(s.engine)}
 			{@const srvPres = s.runtime.state === 'up' ? presence[s.id] : undefined}
-			<article class="kl-card overflow-hidden">
-				<!-- Compact Unified Header (status dot + name + 1 engine badge; icon actions + switch) -->
-				<div class="px-3.5 py-2.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
-					<div class="flex items-center gap-2.5 min-w-0">
-						<span
-							class="kl-status-dot"
-							class:up={s.runtime.state === 'up'}
-							class:err={s.runtime.state === 'error'}
-							class:warn={s.runtime.state === 'starting'}
-							title={s.runtime.state}
-						></span>
-						<h2 class="text-[16px] font-semibold m-0 truncate">{s.name}</h2>
-						<span class="kl-badge {s.engine === 'qwdtt' ? 'kl-badge-teal' : 'kl-badge-blue'}">{s.engine.toUpperCase()}</span>
-						{#if s.engine === 'qwdtt'}
-							<span class="kl-badge">{modeBadgeLabel(qMode)}</span>
-						{/if}
+			{@const extHost = String(s.config?.externalHost ?? '').trim()}
+			{@const portsLabel =
+				s.engine === 'qwdtt'
+					? qMode === 'dual'
+						? `:${dtlsPort}${directPort > 0 ? ` / :${directPort}` : ''} / :${rawPort}`
+						: qMode === 'wg'
+							? `:${dtlsPort}${directPort > 0 ? ` / :${directPort}` : ''}`
+							: `:${dtlsPort} / :${rawPort}`
+					: `:${dtlsPort}${Number(s.config?.bindPort ?? dtlsPort) !== dtlsPort ? ` / :${s.config?.bindPort}` : ''}`}
+			<article class="kl-srv-card">
+				<div class="kl-srv-top">
+					<div class="min-w-0 flex-1">
+						<div class="flex items-center gap-2 flex-wrap min-w-0">
+							<span
+								class="kl-status-dot"
+								class:up={s.runtime.state === 'up'}
+								class:err={s.runtime.state === 'error'}
+								class:warn={s.runtime.state === 'starting'}
+								title={s.runtime.state}
+							></span>
+							<h2 class="text-[15px] font-semibold m-0 truncate">{s.name}</h2>
+							<span class="kl-proto-tag">
+								{s.engine === 'qwdtt' ? `qWDTT · ${modeBadgeLabel(qMode)}` : 'MRTT'}
+							</span>
+							{#if s.engine === 'mrtt' && (!s.accountIds || s.accountIds.length === 0)}
+								<button
+									type="button"
+									class="kl-badge kl-badge-warn cursor-pointer"
+									title="Аккаунт VK / MAX не выбран — клиентам потребуется свой аккаунт или вход через VK Teams. Нажмите, чтобы выбрать."
+									onclick={() => openEdit(s)}
+								>
+									Без акк. VK
+								</button>
+							{/if}
+						</div>
+						<div class="kl-srv-inline-meta mono">
+							{#if extHost && extHost !== primaryHost}
+								<span>{extHost}</span>
+								<span>·</span>
+							{/if}
+							<span title="Порты сервера">{portsLabel}</span>
+							<span>·</span>
+							<span>{s.ndmsIface || s.kernelIface || '—'}{s.config?.subnet ? ` (${String(s.config.subnet)})` : ''}</span>
+							<span>·</span>
+							<span
+								style="font-family: var(--font-sans); {s.config?.accessMode === 'internet' ? 'color: var(--warn); font-weight: 500;' : ''}"
+								title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
+							>
+								{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
+							</span>
+						</div>
 					</div>
 
-					<div class="flex items-center gap-1.5">
-						<button type="button" class="kl-act-btn" title="Живые логи" aria-label="Логи {s.name}" onclick={() => openLogs(s)}>
+					<div class="flex items-center gap-1 ml-auto">
+						<button type="button" class="kl-ghost-btn" title="Живые логи" aria-label="Логи {s.name}" onclick={() => openLogs(s)}>
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
 						</button>
-						<button type="button" class="kl-act-btn" title={coreReady ? 'Перезапустить' : `Установите ядро ${s.engine.toUpperCase()}`} aria-label="Перезапустить {s.name}" disabled={!coreReady} onclick={() => api.restartInstance(s.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}>
-							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></svg>
-						</button>
-						<button type="button" class="kl-act-btn" title="Изменить" aria-label="Изменить {s.name}" onclick={() => openEdit(s)}>
+						<button type="button" class="kl-ghost-btn" title="Изменить" aria-label="Изменить {s.name}" onclick={() => openEdit(s)}>
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
 						</button>
-						<button type="button" class="kl-act-btn is-danger" title="Удалить" aria-label="Удалить {s.name}" onclick={() => api.deleteInstance(s.id).then(load)}>
-							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></svg>
-						</button>
+						<details class="kl-more-menu">
+							<summary title="Ещё действия" aria-label="Ещё действия {s.name}">
+								<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+							</summary>
+							<div class="kl-more-menu-pop">
+								<button
+									type="button"
+									class="kl-more-menu-item"
+									disabled={!coreReady}
+									title={coreReady ? 'Перезапустить' : `Установите ядро ${s.engine.toUpperCase()}`}
+									onclick={() => api.restartInstance(s.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
+								>
+									Перезапустить
+								</button>
+								<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteInstance(s.id).then(load)}>
+									Удалить сервер
+								</button>
+							</div>
+						</details>
 						<span class="kl-act-divider" aria-hidden="true"></span>
 						<input
 							type="checkbox"
@@ -738,93 +786,50 @@
 					</div>
 				</div>
 
-				{#if !isCoreInstalled(s.engine)}
-					<div class="px-3.5 py-2 border-b text-[13px] flex items-center justify-between gap-2 flex-wrap" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
+				{#if !coreReady}
+					<div class="px-3.5 py-2 border-t text-[12.5px] flex items-center justify-between gap-2 flex-wrap" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
 						<span>Ядро <strong class="uppercase">{s.engine}</strong> не установлено — запуск сервера недоступен.</span>
 						<a href="/settings?tab=components" class="underline font-semibold" style="color: var(--warn);">Установить в Компонентах →</a>
 					</div>
 				{/if}
 
-				{#if s.engine === 'mrtt' && (!s.accountIds || s.accountIds.length === 0)}
-					<div class="px-3.5 py-2 border-b text-[13px]" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
-						<strong>Аккаунт VK / MAX не выбран:</strong> клиентам потребуется свой аккаунт или вход через VK Teams. Добавьте аккаунт во вкладке «Аккаунты» и выберите его в редактировании.
-					</div>
-				{/if}
-
 				{#if s.runtime.lastError}
-					<div class="px-3.5 py-2 border-b text-[13px]" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
+					<div class="px-3.5 py-2 border-t text-[12.5px]" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
 						Ошибка: {s.runtime.lastError}
 					</div>
 				{/if}
 
-				<!-- 4-Column Aligned Specs Bar -->
-				<div class="kl-specs-bar">
-					<div class="kl-spec-cell">
-						<span class="kl-spec-k">Внешний хост</span>
-						<span class="kl-spec-v mono">{String(s.config?.externalHost ?? '—')}</span>
-					</div>
-					<div class="kl-spec-cell">
-						<span class="kl-spec-k">
-							{#if s.engine === 'qwdtt'}
-								{qMode === 'dual' ? 'Порты (DTLS / Direct / RAW)' : qMode === 'wg' ? 'Порты (DTLS / Direct)' : 'Порты (DTLS / RAW)'}
-							{:else}
-								Порты (UDP / TCP)
-							{/if}
-						</span>
-						<span class="kl-spec-v mono">
-							{#if s.engine === 'qwdtt'}
-								{#if qMode === 'dual'}
-									:{dtlsPort}{directPort > 0 ? ` / :${directPort}` : ''} / :{rawPort}
-								{:else if qMode === 'wg'}
-									:{dtlsPort}{directPort > 0 ? ` / :${directPort}` : ''}
-								{:else}
-									:{dtlsPort} / :{rawPort}
-								{/if}
-							{:else}
-								:{dtlsPort}{Number(s.config?.bindPort ?? dtlsPort) !== dtlsPort ? ` / :${s.config?.bindPort}` : ''}
-							{/if}
-						</span>
-					</div>
-					<div class="kl-spec-cell">
-						<span class="kl-spec-k">Интерфейс / Подсеть</span>
-						<span class="kl-spec-v mono">{s.ndmsIface || s.kernelIface || '—'} · {String(s.config?.subnet ?? '')}</span>
-					</div>
-					<div class="kl-spec-cell">
-						<span class="kl-spec-k">{s.config?.routingPolicy ? 'Доступ · Политика' : s.accountIds?.length ? 'Доступ · Пул' : 'Доступ клиентов'}</span>
-						<span
-							class="kl-spec-v"
-							style={s.config?.accessMode === 'internet' ? 'color: var(--warn); font-weight: 600;' : ''}
-							title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
-						>
-							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
-						</span>
-					</div>
-				</div>
-
-				<!-- Clearly Separated Nested Users Section -->
-				<div class="kl-users-section">
-					<div class="flex items-center justify-between gap-2">
-						<span class="inline-flex items-center gap-1.5 text-[13px] font-semibold flex-wrap" style="color: var(--text-muted);">
-							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
-							<span>Пользователи · {s.users?.length ?? 0}</span>
+				<!-- Collapsible Flat Users List -->
+				<details class="kl-srv-details" open>
+					<summary>
+						<span class="inline-flex items-center gap-2 font-semibold flex-wrap">
+							<span class="kl-chev" aria-hidden="true">▸</span>
+							<span>Пользователи ({s.users?.length ?? 0})</span>
 							{#if srvPres?.supported && srvPres.onlineUsers > 0}
-								<span class="kl-badge kl-badge-ok">
-									<span class="kl-active-dot"></span>
+								<span class="kl-online-pill">
+									<span class="kl-online-dot"></span>
 									{srvPres.onlineUsers} онлайн
 								</span>
 							{/if}
 						</span>
-						<button type="button" class="kl-btn kl-btn-sm !py-1 !px-2.5" onclick={() => openAddUser(s)}>
+						<button
+							type="button"
+							class="kl-btn kl-btn-sm !py-0.5 !px-2.5 text-[12px]"
+							onclick={(e) => {
+								e.stopPropagation();
+								openAddUser(s);
+							}}
+						>
 							+ Добавить
 						</button>
-					</div>
+					</summary>
 
 					{#if s.users && s.users.length > 0}
-						<div class="kl-users-list">
+						<div>
 							{#each s.users as u (u.id)}
 								{@const up = srvPres?.supported ? srvPres.users?.[u.id] : undefined}
-								<div class="kl-user-row">
-									<div class="flex items-center gap-2.5 flex-wrap min-w-0">
+								<div class="kl-user-flat-row">
+									<div class="kl-user-flat-left">
 										{#if srvPres?.supported && u.enabled}
 											<span
 												class="kl-status-dot"
@@ -832,70 +837,56 @@
 												title={up?.online ? `Онлайн (устройств: ${up.activeDevices})` : 'Оффлайн'}
 											></span>
 										{/if}
-										<strong class="truncate" style={!u.enabled ? 'opacity: 0.5; text-decoration: line-through;' : ''}>{u.name}</strong>
+										<strong class="truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
 										{#if srvPres?.supported && u.enabled}
 											{#if up?.online}
-												<span class="kl-badge kl-badge-ok">
+												<span class="kl-online-pill">
 													{up.activeDevices > 1 ? `Онлайн (${up.activeDevices})` : 'Онлайн'}
 												</span>
 											{:else}
 												<span class="text-[12px]" style="color: var(--text-faint);">Оффлайн</span>
 											{/if}
+										{:else if !u.enabled}
+											<span class="text-[12px]" style="color: var(--text-faint);">отключён</span>
 										{/if}
-										<span class="mono text-[13px]" style="color: var(--text-muted);">{u.maxWorkers} потоков</span>
+										<span class="mono text-[12px]" style="color: var(--text-muted);">{u.maxWorkers} пот.</span>
 										{#if up && (up.downBytes > 0 || up.upBytes > 0)}
 											<span class="mono text-[12px]" style="color: var(--text-faint);" title="Суммарный трафик пользователя">
 												↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}
 											</span>
 										{/if}
 									</div>
-									<div class="flex items-center gap-1.5">
+									<div class="flex items-center gap-1 ml-auto">
 										<button
 											type="button"
-											class="kl-act-btn sm"
-											title="Скопировать ссылку"
-											aria-label="Скопировать ссылку {u.name}"
-											onclick={() => quickCopyUserLink(s, u.id)}
-										>
-											<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-										</button>
-										<button
-											type="button"
-											class="kl-act-btn sm"
+											class="kl-ghost-btn is-primary-hint"
 											title="QR-код и ссылка"
-											aria-label="QR-код {u.name}"
+											aria-label="QR-код и ссылка {u.name}"
 											onclick={() => showUserLink(s, u.id, u.name)}
 										>
-											<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM19 19h2v2h-2zM14 20h2" /></svg>
+											<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM19 19h2v2h-2zM14 20h2" /></svg>
 										</button>
-										<button
-											type="button"
-											class="kl-act-btn sm"
-											title="Редактировать пользователя"
-											aria-label="Редактировать {u.name}"
-											onclick={() => openEditUser(s, u)}
-										>
-											<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
-										</button>
-										<button
-											type="button"
-											class="kl-act-btn sm"
-											title="Перевыпустить ключ"
-											aria-label="Перевыпустить ключ {u.name}"
-											disabled={rotatingUserId === u.id}
-											onclick={() => rotateUserKey(s, u)}
-										>
-											<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5" /><path d="m21 2-9.6 9.6" /><path d="m15.5 7.5 3 3L22 7l-3-3" /></svg>
-										</button>
-										<button
-											type="button"
-											class="kl-act-btn sm is-danger"
-											title="Удалить пользователя"
-											aria-label="Удалить {u.name}"
-											onclick={() => api.deleteServerUser(s.id, u.id).then(load)}
-										>
-											<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></svg>
-										</button>
+										<details class="kl-more-menu">
+											<summary title="Ещё действия" aria-label="Ещё действия {u.name}">
+												<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+											</summary>
+											<div class="kl-more-menu-pop">
+												<button type="button" class="kl-more-menu-item" onclick={() => openEditUser(s, u)}>
+													Редактировать
+												</button>
+												<button
+													type="button"
+													class="kl-more-menu-item"
+													disabled={rotatingUserId === u.id}
+													onclick={() => rotateUserKey(s, u)}
+												>
+													Перевыпустить ключ
+												</button>
+												<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteServerUser(s.id, u.id).then(load)}>
+													Удалить
+												</button>
+											</div>
+										</details>
 										<span class="kl-act-divider" aria-hidden="true"></span>
 										<input
 											type="checkbox"
@@ -910,11 +901,11 @@
 							{/each}
 						</div>
 					{:else}
-						<div class="text-[13px] px-1" style="color: var(--text-muted);">
+						<div class="text-[12.5px] px-3.5 py-2.5" style="color: var(--text-muted);">
 							Пользователей пока нет — нажмите «+ Добавить».
 						</div>
 					{/if}
-				</div>
+				</details>
 			</article>
 		{/each}
 	{/if}

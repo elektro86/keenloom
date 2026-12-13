@@ -53,7 +53,7 @@
 
 	let resources = $state<SystemResources | null>(null);
 	let resourcesLoading = $state(false);
-	let resourcesAuto = $state(true);
+	let resourcesAuto = $state(false);
 	let resourcesTimer: ReturnType<typeof setInterval> | null = null;
 	let resourcesInFlight = false;
 
@@ -1425,6 +1425,93 @@
 			use:syncBeforeMatch={'system'}
 		>
 			<div class="kl-tabpanel-body flex flex-col gap-4">
+				<div class="kl-card overflow-hidden">
+					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
+						<div>
+							<h2 class="text-[16px] font-semibold m-0">Диагностика окружения KeeneticOS / Entware</h2>
+							<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Параметры роутера, архитектуры, памяти и сборки keenloom для баг-репортов.</p>
+						</div>
+						<div class="flex items-center gap-1.5 flex-wrap">
+							<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={copySystemInfoForIssue}>
+								Копировать для Issue
+							</button>
+							<a href="/api/system/diagnostics/logs" download class="kl-btn kl-btn-sm no-underline">
+								Скачать логи
+							</a>
+							<button type="button" class="kl-btn kl-btn-sm" onclick={openServiceLogs}>
+								Лог службы
+							</button>
+							<button type="button" class="kl-btn kl-btn-sm" onclick={() => app.refreshSystemInfo()}>
+								Обновить
+							</button>
+						</div>
+					</div>
+					<div class="kl-table-wrap">
+						<table class="kl-table">
+							<tbody>
+								<tr>
+									<td style="color: var(--text-muted); width: 38%;">Модель роутера</td>
+									<td><strong>{app.systemInfo?.router?.model || app.systemInfo?.hostname || '—'}</strong></td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Версия KeeneticOS</td>
+									<td class="mono">{app.systemInfo?.router?.release || '—'}</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Ядро Linux</td>
+									<td class="mono">{app.systemInfo?.kernelRelease || '—'}</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Архитектура Entware / Go</td>
+									<td class="mono">
+										{app.systemInfo?.entwareArch || app.systemInfo?.router?.arch || '—'} ({app.systemInfo?.goOS ?? '—'}/{app.systemInfo?.goArch ?? '—'})
+									</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Версия / Коммит keenloom</td>
+									<td class="mono">
+										{app.systemInfo?.version ?? '—'} · {app.systemInfo?.commit ?? '—'} · ветка {app.systemInfo?.updateBranch || 'main'} ({app.systemInfo?.buildDate ?? '—'})
+									</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Память (RAM)</td>
+									<td class="mono">
+										{#if app.systemInfo?.memTotalMB}
+											свободно {app.systemInfo.memFreeMB} / {app.systemInfo.memTotalMB} МБ · KeenLoom {app.systemInfo.appAllocMB} МБ
+										{:else}
+											KeenLoom {app.systemInfo?.appAllocMB ?? 0} МБ
+										{/if}
+									</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Компоненты и ядра</td>
+									<td class="mono">{componentsSummary()}</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Связь с роутером</td>
+									<td>
+										<span class="kl-badge {app.systemInfo?.ndmsReady ? 'kl-badge-ok' : 'kl-badge-warn'}">
+											{app.systemInfo?.ndmsReady ? `${app.systemInfo.router.transportMode.toUpperCase()} · OK` : 'Офлайн'}
+										</span>
+									</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Правила межсетевого экрана</td>
+									<td>
+										<span class="kl-badge {app.systemInfo?.hooksInstalled ? 'kl-badge-ok' : 'kl-badge-warn'}">
+											{app.systemInfo?.hooksInstalled ? 'Установлены' : 'Не установлены'}
+										</span>
+									</td>
+								</tr>
+								<tr>
+									<td style="color: var(--text-muted);">Время работы службы</td>
+									<td class="mono">{app.systemInfo ? formatUptime(app.systemInfo.uptimeSec) : '—'}</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+
 				<!-- Потребление CPU и RAM всего стека KeenLoom -->
 				<div class="kl-card overflow-hidden">
 					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
@@ -1555,93 +1642,6 @@
 								</table>
 							</div>
 						{/if}
-					</div>
-				</div>
-
-				<div class="kl-card overflow-hidden">
-					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
-						<div>
-							<h2 class="text-[16px] font-semibold m-0">Диагностика окружения KeeneticOS / Entware</h2>
-							<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Параметры роутера, архитектуры, памяти и сборки keenloom для баг-репортов.</p>
-						</div>
-						<div class="flex items-center gap-1.5 flex-wrap">
-							<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={copySystemInfoForIssue}>
-								Копировать для Issue
-							</button>
-							<a href="/api/system/diagnostics/logs" download class="kl-btn kl-btn-sm no-underline">
-								Скачать логи
-							</a>
-							<button type="button" class="kl-btn kl-btn-sm" onclick={openServiceLogs}>
-								Лог службы
-							</button>
-							<button type="button" class="kl-btn kl-btn-sm" onclick={() => app.refreshSystemInfo()}>
-								Обновить
-							</button>
-						</div>
-					</div>
-					<div class="kl-table-wrap">
-						<table class="kl-table">
-							<tbody>
-								<tr>
-									<td style="color: var(--text-muted); width: 38%;">Модель роутера</td>
-									<td><strong>{app.systemInfo?.router?.model || app.systemInfo?.hostname || '—'}</strong></td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Версия KeeneticOS</td>
-									<td class="mono">{app.systemInfo?.router?.release || '—'}</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Ядро Linux</td>
-									<td class="mono">{app.systemInfo?.kernelRelease || '—'}</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Архитектура Entware / Go</td>
-									<td class="mono">
-										{app.systemInfo?.entwareArch || app.systemInfo?.router?.arch || '—'} ({app.systemInfo?.goOS ?? '—'}/{app.systemInfo?.goArch ?? '—'})
-									</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Версия / Коммит keenloom</td>
-									<td class="mono">
-										{app.systemInfo?.version ?? '—'} · {app.systemInfo?.commit ?? '—'} · ветка {app.systemInfo?.updateBranch || 'main'} ({app.systemInfo?.buildDate ?? '—'})
-									</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Память (RAM)</td>
-									<td class="mono">
-										{#if app.systemInfo?.memTotalMB}
-											свободно {app.systemInfo.memFreeMB} / {app.systemInfo.memTotalMB} МБ · KeenLoom {app.systemInfo.appAllocMB} МБ
-										{:else}
-											KeenLoom {app.systemInfo?.appAllocMB ?? 0} МБ
-										{/if}
-									</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Компоненты и ядра</td>
-									<td class="mono">{componentsSummary()}</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Связь с роутером</td>
-									<td>
-										<span class="kl-badge {app.systemInfo?.ndmsReady ? 'kl-badge-ok' : 'kl-badge-warn'}">
-											{app.systemInfo?.ndmsReady ? `${app.systemInfo.router.transportMode.toUpperCase()} · OK` : 'Офлайн'}
-										</span>
-									</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Правила межсетевого экрана</td>
-									<td>
-										<span class="kl-badge {app.systemInfo?.hooksInstalled ? 'kl-badge-ok' : 'kl-badge-warn'}">
-											{app.systemInfo?.hooksInstalled ? 'Установлены' : 'Не установлены'}
-										</span>
-									</td>
-								</tr>
-								<tr>
-									<td style="color: var(--text-muted);">Время работы службы</td>
-									<td class="mono">{app.systemInfo ? formatUptime(app.systemInfo.uptimeSec) : '—'}</td>
-								</tr>
-							</tbody>
-						</table>
 					</div>
 				</div>
 			</div>
