@@ -255,14 +255,35 @@ func (m *OpkgTunManager) SyncWireGuardPeers(ctx context.Context, ifaceName strin
 				return fmt.Errorf("sync wg peer %s (%s): %w", pk, cmd, err)
 			}
 		}
-		// Описание пира — best-effort (в KeeneticOS CLI используется `description`, не критично для работы туннеля).
-		if d := truncateUTF8(strings.ReplaceAll(strings.TrimSpace(p.Description), "\"", "'"), 128); d != "" {
-			_ = m.rci.Post(ctx, map[string]any{
-				"parse": fmt.Sprintf("interface %s wireguard peer %s description \"%s\"", ifaceName, pk, d),
-			}, nil)
+		// Имя пира в KeeneticOS CLI задаётся через `wireguard peer <key> !<имя>` (fallback — RCI JSON `comment`).
+		if d := sanitizeWGPeerComment(p.Description); d != "" {
+			if err := m.rci.Post(ctx, map[string]any{
+				"parse": fmt.Sprintf("interface %s wireguard peer %s !%s", ifaceName, pk, d),
+			}, nil); err != nil {
+				_ = m.rci.Post(ctx, map[string]any{
+					"interface": map[string]any{
+						ifaceName: map[string]any{
+							"wireguard": map[string]any{
+								"peer": []map[string]any{
+									{"key": pk, "comment": d},
+								},
+							},
+						},
+					},
+				}, nil)
+			}
 		}
 	}
 	return nil
+}
+
+func sanitizeWGPeerComment(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\"", "'")
+	s = strings.TrimLeft(s, "! ")
+	return truncateUTF8(strings.TrimSpace(s), 64)
 }
 
 // SafeDeleteWireGuard безопасно выключает и удаляет интерфейс WireguardN из NDMS.
@@ -312,6 +333,15 @@ func (m *OpkgTunManager) GetWireGuardStatus(ctx context.Context, ifaceName strin
 			continue
 		}
 		remote, _ := pm["remote"].(string)
+		if remote == "" {
+			if addr, _ := pm["remote-endpoint-address"].(string); strings.TrimSpace(addr) != "" {
+				if port := toInt64(pm["remote-port"]); port > 0 {
+					remote = fmt.Sprintf("%s:%d", strings.TrimSpace(addr), port)
+				} else {
+					remote = strings.TrimSpace(addr)
+				}
+			}
+		}
 		online, _ := pm["online"].(bool)
 		hs := toInt64(pm["last-handshake"])
 		rx := toInt64(pm["rxbytes"])
