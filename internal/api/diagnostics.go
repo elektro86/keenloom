@@ -20,7 +20,7 @@ var (
 	reQuerySecret = regexp.MustCompile(`(?i)(\b(?:pass|password|token|secret|key|auth|cookie|vk_token|access_token)=)([^&\s"'\]]+)`)
 	reKVSecret    = regexp.MustCompile(`(?i)("?(?:password|pass|token|secret|vk_token|cookie|authorization|x-ndm-[a-z-]+)"?\s*[:=]\s*"?)([^"\s,}\]&]+)`)
 	reFlagSecret  = regexp.MustCompile(`(?i)((?:^|\s)--?(?:pass|password|token|secret|key)\s+)(\S+)`)
-	reProtoLink   = regexp.MustCompile(`(?i)\b(mrtt|qwdtt|wdtt)://\S+`)
+	reProtoLink   = regexp.MustCompile(`(?i)\b(mrtt|qwdtt|wdtt|klhub)://\S+`)
 )
 
 // SanitizeLogText маскирует пароли, токены, куки и ссылки подключения в логах перед экспортом.
@@ -98,9 +98,9 @@ func (h *SystemHandlers) DownloadDiagnostics(w http.ResponseWriter, r *http.Requ
 		ndmsReady = routerInfo.TransportMode != "" && routerInfo.TransportMode != "unavailable"
 	}
 
-	b.WriteString("=== KeenLoom Diagnostics ===\n")
+	b.WriteString("=== keenloom Diagnostics ===\n")
 	b.WriteString("Generated: " + now.Format(time.RFC3339) + "\n")
-	b.WriteString(fmt.Sprintf("KeenLoom:  %s (commit %s, built %s, branch %s)\n",
+	b.WriteString(fmt.Sprintf("keenloom:  %s (commit %s, built %s, branch %s)\n",
 		version.Version, version.Commit, version.BuildDate, h.settings.Get().UpdateBranch))
 	model := routerInfo.Model
 	if model == "" {

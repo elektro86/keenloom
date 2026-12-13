@@ -286,6 +286,17 @@ func sanitizeWGPeerComment(raw string) string {
 	return truncateUTF8(strings.TrimSpace(s), 64)
 }
 
+// SetWireGuardDown переводит интерфейс WireguardN в состояние down без удаления его конфигурации.
+func (m *OpkgTunManager) SetWireGuardDown(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	return m.rci.Post(ctx, map[string]any{
+		"interface": map[string]any{name: map[string]any{"up": false}},
+	}, nil)
+}
+
 // SafeDeleteWireGuard безопасно выключает и удаляет интерфейс WireguardN из NDMS.
 func (m *OpkgTunManager) SafeDeleteWireGuard(ctx context.Context, name string) error {
 	name = strings.TrimSpace(name)

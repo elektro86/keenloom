@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -483,6 +484,29 @@ func ApplyNetfilterHookAll(hookPath, lockFile string, rules []ServerFirewallRule
 		}
 	}
 	return lastErr
+}
+
+// FlushAllKeenloomRules удаляет все активные правила iptables с комментарием KEENLOOM_*
+// из filter/nat/mangle (вызывается при opkg remove / -cleanup перед удалением 85-keenloom.sh).
+func FlushAllKeenloomRules() {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	script := `
+flush_prefix() {
+    t="$1"; c="$2"
+    iptables-save -t "$t" 2>/dev/null | grep -E "^-A ${c} .*--comment \"?KEENLOOM_" | while IFS= read -r line; do
+        args=$(printf '%s\n' "$line" | sed "s/^-A ${c} //")
+        eval "iptables -w 5 -t \"$t\" -D \"$c\" $args" 2>/dev/null || true
+    done
+}
+flush_prefix filter INPUT
+flush_prefix filter FORWARD
+flush_prefix nat PREROUTING
+flush_prefix nat POSTROUTING
+flush_prefix mangle FORWARD
+`
+	_ = exec.Command("/bin/sh", "-c", script).Run()
 }
 
 func sanitizeTag(id string) string {

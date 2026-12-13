@@ -207,6 +207,22 @@ func runCleanup(paths config.Paths) {
 		TokenFile: paths.RCITokenFile(),
 	})
 	opkgMgr := ndms.NewOpkgTunManager(rci, netctrl.IsTUNHeld)
+	// Снимаем маршруты Хаба/Узла (включая ViaEndpointRoute на внешний туннель), если конфиг Хаба присутствует.
+	if hubStore, err := hub.NewStore(filepath.Join(paths.ModuleDir(hub.ModuleID), "config.json")); err == nil {
+		hcfg := hubStore.Get()
+		if hcfg.Hub != nil && hcfg.Hub.WG != nil && hcfg.Hub.WG.NDMSIface != "" {
+			_ = opkgMgr.SyncRoutes(ctx, hcfg.Hub.WG.NDMSIface, nil, hcfg.Hub.AppliedRoutes[hcfg.Hub.WG.NDMSIface])
+		}
+		if hcfg.Spoke != nil {
+			if hcfg.Spoke.ViaExitIface != "" && hcfg.Spoke.ViaEndpointRoute != "" {
+				_ = opkgMgr.RemoveRoute(ctx, hcfg.Spoke.ViaEndpointRoute, hcfg.Spoke.ViaExitIface)
+			}
+			if hcfg.Spoke.NDMSIface != "" {
+				_ = opkgMgr.SyncRoutes(ctx, hcfg.Spoke.NDMSIface, nil, hcfg.Spoke.AppliedRoutes)
+			}
+		}
+	}
+
 	if ifaces, err := opkgMgr.ListInterfaces(ctx); err == nil {
 		for name, item := range ifaces {
 			desc, _ := item["description"].(string)
@@ -224,6 +240,7 @@ func runCleanup(paths config.Paths) {
 		}
 	}
 
+	netctrl.FlushAllKeenloomRules()
 	_ = ndms.RevokeRCIToken(ctx, paths.RCITokenFile())
 	ndms.RemoveHooks()
 	_ = os.Remove(netctrl.DefaultNetfilterHook)

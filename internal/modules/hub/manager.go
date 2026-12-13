@@ -84,6 +84,11 @@ func (m *Manager) Start(ctx context.Context) error {
 }
 
 func (m *Manager) Stop(ctx context.Context) error {
+	cfg := m.store.Get()
+	if cfg.Role == RoleSpoke && cfg.Spoke != nil && cfg.Spoke.IsEnabled() {
+		m.sendSpokeGoodbyeBestEffort(ctx, cfg.Spoke)
+	}
+
 	m.mu.Lock()
 	if m.spokeCancel != nil {
 		m.spokeCancel()
@@ -95,6 +100,22 @@ func (m *Manager) Stop(ctx context.Context) error {
 	}
 	m.mu.Unlock()
 
+	if m.pctx.OpkgTun != nil {
+		if cfg.Role == RoleHub && cfg.Hub != nil && cfg.Hub.WG != nil && cfg.Hub.WG.NDMSIface != "" {
+			_ = m.pctx.OpkgTun.SyncRoutes(ctx, cfg.Hub.WG.NDMSIface, nil, cfg.Hub.AppliedRoutes[cfg.Hub.WG.NDMSIface])
+			_ = m.pctx.OpkgTun.SetWireGuardDown(ctx, cfg.Hub.WG.NDMSIface)
+		}
+		if cfg.Role == RoleSpoke && cfg.Spoke != nil {
+			if cfg.Spoke.ViaExitIface != "" && cfg.Spoke.ViaEndpointRoute != "" {
+				_ = m.pctx.OpkgTun.RemoveRoute(ctx, cfg.Spoke.ViaEndpointRoute, cfg.Spoke.ViaExitIface)
+			}
+			if cfg.Spoke.NDMSIface != "" {
+				_ = m.pctx.OpkgTun.SyncRoutes(ctx, cfg.Spoke.NDMSIface, nil, cfg.Spoke.AppliedRoutes)
+				_ = m.pctx.OpkgTun.SetWireGuardDown(ctx, cfg.Spoke.NDMSIface)
+			}
+		}
+	}
+
 	if m.pctx.Firewall != nil {
 		_ = m.pctx.Firewall.ClearOwner(ModuleID)
 	}
@@ -102,8 +123,8 @@ func (m *Manager) Stop(ctx context.Context) error {
 }
 
 func (m *Manager) PurgeAll(ctx context.Context) {
-	_ = m.Stop(ctx)
 	cfg := m.store.Get()
+	_ = m.Stop(ctx)
 	if m.pctx.OpkgTun != nil {
 		if cfg.Hub != nil {
 			if cfg.Hub.WG != nil && cfg.Hub.WG.NDMSIface != "" {
