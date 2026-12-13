@@ -63,9 +63,10 @@ func TestRenderNetfilterHookInternetOnlyIsolationOrder(t *testing.T) {
 	}
 
 	inReject := strings.Index(script, "ensure_top_rule filter INPUT -i opkgtun1 -m comment --comment KEENLOOM_qwdtt_s1 -j REJECT")
+	inDNAT := strings.Index(script, "ensure_top_rule filter INPUT -i opkgtun1 -m conntrack --ctstate DNAT -m comment --comment KEENLOOM_qwdtt_s1 -j ACCEPT")
 	inDNS := strings.Index(script, "ensure_top_rule filter INPUT -i opkgtun1 -p udp --dport 53")
-	if inReject < 0 || inDNS < 0 || !(inReject < inDNS) {
-		t.Fatalf("expected LIFO order INPUT REJECT < INPUT DNS ACCEPT:\n%s", script)
+	if inReject < 0 || inDNAT < 0 || inDNS < 0 || !(inReject < inDNAT && inDNAT < inDNS) {
+		t.Fatalf("expected LIFO order INPUT REJECT < INPUT ctstate DNAT ACCEPT < INPUT DNS ACCEPT:\n%s", script)
 	}
 }
 

@@ -159,10 +159,15 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -p tcp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -p udp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
+					// Пропускаем пакеты, перенаправленные самим роутером в nat PREROUTING
+					// (например FIRC_DNSOR :53 -> :3553, FIRC_REDIR, локальные DNS-прокси),
+					// аналогично штатному правилу Keenetic `ctstate DNAT`, которое стоит ниже нашего REJECT.
+					fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -m conntrack --ctstate DNAT -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				} else {
 					fmt.Fprintf(&b, "        drop_rule filter FORWARD -i %s -d 172.16.0.0/12 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        drop_rule filter FORWARD -i %s -d 192.168.0.0/16 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        drop_rule filter INPUT -i %s -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
+					fmt.Fprintf(&b, "        drop_rule filter INPUT -i %s -m conntrack --ctstate DNAT -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				}
 				if doIntercept && dnsIP != "" && dnsPort != "" && dnsPort != "53" {
 					fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -p tcp --dport %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, dnsPort, tag)
