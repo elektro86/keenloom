@@ -317,6 +317,22 @@ export interface HubNodeMeta {
 	lastCheckin?: string;
 }
 
+export interface HubRemotePeerInfo {
+	id: string;
+	name: string;
+	tunnelIp: string;
+	model?: string;
+	osVersion?: string;
+	online: boolean;
+	remoteAdmin: boolean;
+	keenloomPort?: number;
+	ndmsHttpPort?: number;
+	subnets?: string[];
+	subnetNames?: Record<string, string>;
+	virtualSubnet?: string;
+	virtualSourceBridge?: string;
+}
+
 export interface HubNodeView {
 	id: string;
 	name: string;
@@ -327,7 +343,9 @@ export interface HubNodeView {
 	allowSpokeToSpoke: boolean;
 	approvedSubnets?: string[];
 	pendingSubnets?: string[];
+	subnetNames?: Record<string, string>;
 	virtualSubnet?: string;
+	virtualSourceBridge?: string;
 	meta?: HubNodeMeta;
 	online: boolean;
 	lastHandshake?: number;
@@ -353,8 +371,13 @@ export interface HubPublicView {
 }
 
 export interface HubSpokeView {
+	enabled: boolean;
 	hubName: string;
 	hubHost: string;
+	hubModel?: string;
+	hubOsVersion?: string;
+	hubKeenloomPort?: number;
+	hubNdmsHttpPort?: number;
 	viaExitIface?: string;
 	viaExitName?: string;
 	endpointOverride?: string;
@@ -367,9 +390,13 @@ export interface HubSpokeView {
 	allowSpokeToSpoke: boolean;
 	localSubnets: string[];
 	hubSubnets: string[];
+	hubSubnetNames?: Record<string, string>;
+	hubVirtualSubnet?: string;
 	remoteNodeSubnets: string[];
+	remotePeers?: HubRemotePeerInfo[];
 	virtualSubnet?: string;
 	ndmsIface?: string;
+	asc?: HubWGASC;
 	online: boolean;
 	lastCheckin?: string;
 	lastError?: string;
@@ -673,6 +700,11 @@ export const api = {
 		request<HubStatusView>('/api/modules/hub/spoke', {
 			method: 'PATCH',
 			body: JSON.stringify(payload)
+		}),
+	hubToggleSpoke: (enabled: boolean) =>
+		request<HubStatusView>('/api/modules/hub/spoke/toggle', {
+			method: 'POST',
+			body: JSON.stringify({ enabled })
 		}),
 	hubDisconnectSpoke: () => request<{ ok: boolean }>('/api/modules/hub/spoke', { method: 'DELETE' }),
 	hubTriggerCheckin: () => request<HubStatusView>('/api/modules/hub/spoke/checkin', { method: 'POST' })
