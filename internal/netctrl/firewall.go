@@ -78,8 +78,40 @@ func normalizeSubnet(raw string) (networkCIDR, gatewayIP string) {
 	return networkCIDR, gatewayIP
 }
 
-// RenderNetfilterHook генерирует идемпотентный /opt/etc/ndm/netfilter.d/65-keenloom.sh.
+// HubPeerForwardRule описывает разрешённые подсети одного узла на стороне Хаба.
+type HubPeerForwardRule struct {
+	Subnets           []string // подсети за узлом ("192.168.9.0/24")
+	Profile           string   // "admin_only" | "hub_to_spoke" | "bidirectional"
+	AllowSpokeToSpoke bool     // разрешить видимость других узлов с таким же флагом
+}
+
+// HubFirewallRule описывает правила фаервола, NAT-исключений и MSS для компонента «Хаб».
+type HubFirewallRule struct {
+	ID                string               // короткий ID, например "hub_wg" или "hub_spoke"
+	KernelIface       string               // "nwg5" или "opkgtun5"
+	Role              string               // "hub" | "spoke"
+	HubSubnet         string               // служебная подсеть хаба ("10.188.0.0/24")
+	UDPPort           int                  // внешний UDP-порт транспорта
+	ExtraUDPPorts     []int                // доп. UDP-порты (например RAW-порт qWDTT)
+	TCPPort           int                  // доп. TCP-порт (например binding MRTT)
+	ControlPort       int                  // внутренний Control API Хаба (разрешён ТОЛЬКО с KernelIface)
+	AdminPorts        []int                // на узле: порты keenloom + Keenetic HTTP (разрешены с KernelIface)
+	LocalSubnets      []string             // локальные подсети роутера
+	RemoteSubnets     []string             // удалённые подсети (для NAT RETURN и spoke FORWARD)
+	AllowHubToSpoke   bool                 // на узле: разрешить входящий FORWARD из туннеля в LocalSubnets
+	AllowSpokeToHub   bool                 // на узле: разрешить исходящий FORWARD из LocalSubnets в туннель
+	AllowSpokeToSpoke bool                 // на Хабе: глобально разрешить Spoke-to-Spoke
+	ForwardPeers      []HubPeerForwardRule // на Хабе: гранулярные правила по узлам
+}
+
+// RenderNetfilterHook генерирует идемпотентный /opt/etc/ndm/netfilter.d/85-keenloom.sh.
 func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
+	return RenderNetfilterHookAll(rules, nil, lockFile)
+}
+
+// RenderNetfilterHookAll генерирует единый /opt/etc/ndm/netfilter.d/85-keenloom.sh
+// для правил серверных туннелей (vk-turn) и компонента «Хаб» (hub).
+func RenderNetfilterHookAll(rules []ServerFirewallRule, hubRules []HubFirewallRule, lockFile string) string {
 	if lockFile == "" {
 		lockFile = DefaultNetfilterLock
 	}
@@ -122,7 +154,7 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 	b.WriteString("}\n\n")
 
 	b.WriteString("apply_all() {\n")
-	if len(rules) == 0 {
+	if len(rules) == 0 && len(hubRules) == 0 {
 		b.WriteString("    return 0\n")
 	} else {
 		b.WriteString("    echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true\n")
@@ -177,6 +209,9 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 				fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -p udp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 			}
 		}
+		for _, hr := range hubRules {
+			renderHubFilterRules(&b, hr)
+		}
 		b.WriteString("    fi\n")
 
 		b.WriteString("    if [ -z \"$table\" ] || [ \"$table\" = \"nat\" ]; then\n")
@@ -207,6 +242,9 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 				fmt.Fprintf(&b, "        ensure_top_rule nat POSTROUTING -s %s ! -o %s -m comment --comment %s -j MASQUERADE\n", netCIDR, r.KernelIface, tag)
 			}
 		}
+		for _, hr := range hubRules {
+			renderHubNATRules(&b, hr)
+		}
 		b.WriteString("    fi\n")
 
 		b.WriteString("    if [ -z \"$table\" ] || [ \"$table\" = \"mangle\" ]; then\n")
@@ -218,6 +256,15 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 			tag := "KEENLOOM_" + sanitizeTag(r.ID)
 			fmt.Fprintf(&b, "        ensure_top_rule mangle FORWARD -s %s -p tcp --tcp-flags SYN,RST SYN -m comment --comment %s -j TCPMSS --clamp-mss-to-pmtu\n", netCIDR, tag)
 			fmt.Fprintf(&b, "        ensure_top_rule mangle FORWARD -d %s -p tcp --tcp-flags SYN,RST SYN -m comment --comment %s -j TCPMSS --clamp-mss-to-pmtu\n", netCIDR, tag)
+		}
+		for _, hr := range hubRules {
+			if hr.KernelIface == "" {
+				continue
+			}
+			tag := "KEENLOOM_HUB_" + sanitizeTag(hr.ID)
+			fmt.Fprintf(&b, "        flush_tag_chain mangle FORWARD %s\n", tag)
+			fmt.Fprintf(&b, "        ensure_top_rule mangle FORWARD -i %s -p tcp --tcp-flags SYN,RST SYN -m comment --comment %s -j TCPMSS --clamp-mss-to-pmtu\n", hr.KernelIface, tag)
+			fmt.Fprintf(&b, "        ensure_top_rule mangle FORWARD -o %s -p tcp --tcp-flags SYN,RST SYN -m comment --comment %s -j TCPMSS --clamp-mss-to-pmtu\n", hr.KernelIface, tag)
 		}
 		b.WriteString("    fi\n")
 	}
@@ -231,15 +278,163 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 	return b.String()
 }
 
+func renderHubFilterRules(b *bytes.Buffer, hr HubFirewallRule) {
+	tag := "KEENLOOM_HUB_" + sanitizeTag(hr.ID)
+	fmt.Fprintf(b, "        flush_tag_chain filter INPUT %s\n", tag)
+	fmt.Fprintf(b, "        flush_tag_chain filter FORWARD %s\n", tag)
+
+	if hr.UDPPort > 0 {
+		fmt.Fprintf(b, "        ensure_top_rule filter INPUT -p udp --dport %d -m comment --comment %s -j ACCEPT\n", hr.UDPPort, tag)
+	}
+	for _, ep := range hr.ExtraUDPPorts {
+		if ep > 0 && ep != hr.UDPPort {
+			fmt.Fprintf(b, "        ensure_top_rule filter INPUT -p udp --dport %d -m comment --comment %s -j ACCEPT\n", ep, tag)
+		}
+	}
+	if hr.TCPPort > 0 {
+		fmt.Fprintf(b, "        ensure_top_rule filter INPUT -p tcp --dport %d -m comment --comment %s -j ACCEPT\n", hr.TCPPort, tag)
+	}
+	if hr.KernelIface == "" {
+		return
+	}
+	if hr.ControlPort > 0 {
+		fmt.Fprintf(b, "        ensure_top_rule filter INPUT -i %s -p tcp --dport %d -m comment --comment %s -j ACCEPT\n", hr.KernelIface, hr.ControlPort, tag)
+	}
+	for _, ap := range hr.AdminPorts {
+		if ap > 0 {
+			fmt.Fprintf(b, "        ensure_top_rule filter INPUT -i %s -p tcp --dport %d -m comment --comment %s -j ACCEPT\n", hr.KernelIface, ap, tag)
+		}
+	}
+
+	// Порядок LIFO: сначала терминальный REJECT, выше — ESTABLISHED,RELATED и разрешённые пары подсетей.
+	if strings.EqualFold(hr.Role, "hub") {
+		fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -o %s -m comment --comment %s -j REJECT\n", hr.KernelIface, tag)
+		fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -m comment --comment %s -j REJECT\n", hr.KernelIface, tag)
+		fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -o %s -m conntrack --ctstate ESTABLISHED,RELATED -m comment --comment %s -j ACCEPT\n", hr.KernelIface, tag)
+		fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -m conntrack --ctstate ESTABLISHED,RELATED -m comment --comment %s -j ACCEPT\n", hr.KernelIface, tag)
+
+		// Доступ из LAN Хаба к служебным IP узлов (10.188.0.X) для удалённого администрирования.
+		if hubNet, _ := normalizeSubnet(hr.HubSubnet); hubNet != "" {
+			for _, loc := range hr.LocalSubnets {
+				if locNet, _ := normalizeSubnet(loc); locNet != "" {
+					fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -s %s -d %s -o %s -m comment --comment %s -j ACCEPT\n", locNet, hubNet, hr.KernelIface, tag)
+				}
+			}
+		}
+
+		// Гранулярные правила по профилю каждого узла.
+		for _, p := range hr.ForwardPeers {
+			prof := strings.ToLower(strings.TrimSpace(p.Profile))
+			if prof != "hub_to_spoke" && prof != "bidirectional" {
+				continue
+			}
+			for _, loc := range hr.LocalSubnets {
+				locNet, _ := normalizeSubnet(loc)
+				if locNet == "" {
+					continue
+				}
+				for _, rem := range p.Subnets {
+					remNet, _ := normalizeSubnet(rem)
+					if remNet == "" {
+						continue
+					}
+					fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -s %s -d %s -o %s -m comment --comment %s -j ACCEPT\n", locNet, remNet, hr.KernelIface, tag)
+					if prof == "bidirectional" {
+						fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -s %s -d %s -m comment --comment %s -j ACCEPT\n", hr.KernelIface, remNet, locNet, tag)
+					}
+				}
+			}
+		}
+
+		// Spoke-to-Spoke между узлами с включённым флагом AllowSpokeToSpoke.
+		if hr.AllowSpokeToSpoke {
+			var s2sSubnets []string
+			for _, p := range hr.ForwardPeers {
+				if !p.AllowSpokeToSpoke || strings.ToLower(strings.TrimSpace(p.Profile)) != "bidirectional" {
+					continue
+				}
+				for _, s := range p.Subnets {
+					if sn, _ := normalizeSubnet(s); sn != "" {
+						s2sSubnets = append(s2sSubnets, sn)
+					}
+				}
+			}
+			for i := 0; i < len(s2sSubnets); i++ {
+				for j := 0; j < len(s2sSubnets); j++ {
+					if i == j {
+						continue
+					}
+					fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -o %s -s %s -d %s -m comment --comment %s -j ACCEPT\n",
+						hr.KernelIface, hr.KernelIface, s2sSubnets[i], s2sSubnets[j], tag)
+				}
+			}
+		}
+		return
+	}
+
+	// Роль "spoke" (удалённый роутер).
+	fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -m comment --comment %s -j REJECT\n", hr.KernelIface, tag)
+	fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -o %s -m conntrack --ctstate ESTABLISHED,RELATED -m comment --comment %s -j ACCEPT\n", hr.KernelIface, tag)
+	fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -m conntrack --ctstate ESTABLISHED,RELATED -m comment --comment %s -j ACCEPT\n", hr.KernelIface, tag)
+	if hr.AllowHubToSpoke {
+		for _, loc := range hr.LocalSubnets {
+			if locNet, _ := normalizeSubnet(loc); locNet != "" {
+				fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -d %s -m comment --comment %s -j ACCEPT\n", hr.KernelIface, locNet, tag)
+			}
+		}
+	}
+	if hr.AllowSpokeToHub {
+		for _, loc := range hr.LocalSubnets {
+			if locNet, _ := normalizeSubnet(loc); locNet != "" {
+				fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -o %s -s %s -m comment --comment %s -j ACCEPT\n", hr.KernelIface, locNet, tag)
+			}
+		}
+	}
+}
+
+func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
+	if hr.KernelIface == "" {
+		return
+	}
+	tag := "KEENLOOM_HUB_" + sanitizeTag(hr.ID)
+	fmt.Fprintf(b, "        flush_tag_chain nat POSTROUTING %s\n", tag)
+	if hubNet, _ := normalizeSubnet(hr.HubSubnet); hubNet != "" {
+		for _, loc := range hr.LocalSubnets {
+			if locNet, _ := normalizeSubnet(loc); locNet != "" {
+				fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -o %s -m comment --comment %s -j RETURN\n", locNet, hubNet, hr.KernelIface, tag)
+			}
+		}
+	}
+	for _, loc := range hr.LocalSubnets {
+		locNet, _ := normalizeSubnet(loc)
+		if locNet == "" {
+			continue
+		}
+		for _, rem := range hr.RemoteSubnets {
+			remNet, _ := normalizeSubnet(rem)
+			if remNet == "" {
+				continue
+			}
+			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -o %s -m comment --comment %s -j RETURN\n", locNet, remNet, hr.KernelIface, tag)
+			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -m comment --comment %s -j RETURN\n", remNet, locNet, tag)
+		}
+	}
+}
+
 // ApplyNetfilterHook записывает 85-keenloom.sh и запускает его с 3 ретраями на xtables lock.
 func ApplyNetfilterHook(hookPath, lockFile string, rules []ServerFirewallRule) error {
+	return ApplyNetfilterHookAll(hookPath, lockFile, rules, nil)
+}
+
+// ApplyNetfilterHookAll записывает общий 85-keenloom.sh для серверных правил и правил Хаба.
+func ApplyNetfilterHookAll(hookPath, lockFile string, rules []ServerFirewallRule, hubRules []HubFirewallRule) error {
 	if hookPath == "" {
 		hookPath = DefaultNetfilterHook
 	}
 	if hookPath == DefaultNetfilterHook {
 		_ = os.Remove(legacyNetfilterHook)
 	}
-	script := RenderNetfilterHook(rules, lockFile)
+	script := RenderNetfilterHookAll(rules, hubRules, lockFile)
 	if err := config.WriteFileAtomic(hookPath, []byte(script), 0o755); err != nil {
 		return err
 	}

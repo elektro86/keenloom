@@ -207,13 +207,17 @@ func runCleanup(paths config.Paths) {
 	opkgMgr := ndms.NewOpkgTunManager(rci, netctrl.IsTUNHeld)
 	if ifaces, err := opkgMgr.ListInterfaces(ctx); err == nil {
 		for name, item := range ifaces {
-			if !strings.HasPrefix(name, "OpkgTun") {
+			desc, _ := item["description"].(string)
+			isKL := strings.HasPrefix(desc, "kl // ") || strings.HasPrefix(desc, "kl-hub // ")
+			if !isKL {
 				continue
 			}
-			desc, _ := item["description"].(string)
-			if strings.HasPrefix(desc, "kl // ") {
+			if strings.HasPrefix(name, "OpkgTun") {
 				log.Printf("[keenloom] cleanup: deleting %s (%s)", name, desc)
 				_ = opkgMgr.SafeDelete(ctx, name)
+			} else if strings.HasPrefix(name, "Wireguard") {
+				log.Printf("[keenloom] cleanup: deleting %s (%s)", name, desc)
+				_ = opkgMgr.SafeDeleteWireGuard(ctx, name)
 			}
 		}
 	}

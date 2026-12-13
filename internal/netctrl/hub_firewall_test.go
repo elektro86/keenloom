@@ -1,0 +1,80 @@
+package netctrl
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRenderNetfilterHookAllWithHub(t *testing.T) {
+	srvRules := []ServerFirewallRule{
+		{ID: "srv1", KernelIface: "opkgtun5", Subnet: "10.77.66.1/24", UDPPort: 56000, AccessMode: "full"},
+	}
+	hubRules := []HubFirewallRule{
+		{
+			ID:                "hub_wg",
+			KernelIface:       "nwg5",
+			Role:              "hub",
+			HubSubnet:         "10.188.0.0/24",
+			UDPPort:           51820,
+			ControlPort:       9443,
+			LocalSubnets:      []string{"192.168.10.0/24"},
+			RemoteSubnets:     []string{"192.168.9.0/24"},
+			AllowSpokeToSpoke: true,
+			ForwardPeers: []HubPeerForwardRule{
+				{Subnets: []string{"192.168.9.0/24"}, Profile: "bidirectional", AllowSpokeToSpoke: true},
+				{Subnets: []string{"192.168.20.0/24"}, Profile: "bidirectional", AllowSpokeToSpoke: true},
+			},
+		},
+	}
+
+	script := RenderNetfilterHookAll(srvRules, hubRules, "")
+	checks := []string{
+		"ensure_top_rule filter INPUT -p udp --dport 56000 -m comment --comment KEENLOOM_srv1 -j ACCEPT",
+		"ensure_top_rule filter INPUT -p udp --dport 51820 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
+		"ensure_top_rule filter INPUT -i nwg5 -p tcp --dport 9443 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
+		"ensure_top_rule filter FORWARD -s 192.168.10.0/24 -d 10.188.0.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
+		"ensure_top_rule filter FORWARD -i nwg5 -s 192.168.9.0/24 -d 192.168.10.0/24 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
+		"ensure_top_rule filter FORWARD -i nwg5 -o nwg5 -s 192.168.9.0/24 -d 192.168.20.0/24 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
+		"ensure_top_rule nat POSTROUTING -s 192.168.10.0/24 -d 192.168.9.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j RETURN",
+		"ensure_top_rule mangle FORWARD -i nwg5 -p tcp --tcp-flags SYN,RST SYN -m comment --comment KEENLOOM_HUB_hub_wg -j TCPMSS --clamp-mss-to-pmtu",
+	}
+	for _, want := range checks {
+		if !strings.Contains(script, want) {
+			t.Errorf("missing expected rule:\n%s\nin script:\n%s", want, script)
+		}
+	}
+
+	// Проверяем LIFO-порядок: REJECT должен стоять в скрипте РАНЬШЕ, чем ACCEPT (чтобы оказаться НИЖЕ в цепочке).
+	rejIdx := strings.Index(script, "ensure_top_rule filter FORWARD -i nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j REJECT")
+	accIdx := strings.Index(script, "ensure_top_rule filter FORWARD -i nwg5 -s 192.168.9.0/24 -d 192.168.10.0/24")
+	if rejIdx < 0 || accIdx < 0 || rejIdx > accIdx {
+		t.Fatalf("LIFO order broken: reject=%d accept=%d", rejIdx, accIdx)
+	}
+}
+
+func TestFirewallManagerHubOwners(t *testing.T) {
+	var lastSrv []ServerFirewallRule
+	var lastHub []HubFirewallRule
+	fm := NewFirewallManager("", "")
+	fm.applyAllFn = func(_, _ string, rules []ServerFirewallRule, hubRules []HubFirewallRule) error {
+		lastSrv = rules
+		lastHub = hubRules
+		return nil
+	}
+
+	if err := fm.SetRules("vk-turn", []ServerFirewallRule{{ID: "s1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fm.SetHubRules("hub", []HubFirewallRule{{ID: "h1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(lastSrv) != 1 || len(lastHub) != 1 {
+		t.Fatalf("want 1 srv & 1 hub, got %d & %d", len(lastSrv), len(lastHub))
+	}
+	if err := fm.ClearOwner("hub"); err != nil {
+		t.Fatal(err)
+	}
+	if len(lastSrv) != 1 || len(lastHub) != 0 {
+		t.Fatalf("after ClearOwner(hub): want 1 srv & 0 hub, got %d & %d", len(lastSrv), len(lastHub))
+	}
+}
