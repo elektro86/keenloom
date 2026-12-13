@@ -45,9 +45,44 @@
 		}
 	});
 
-	const routerModelLabel = $derived(
-		app.systemInfo?.router?.model || app.systemInfo?.hostname || ''
-	);
+	function isDefaultHostname(raw: string): boolean {
+		const s = raw.trim().toLowerCase();
+		return !s || s === 'keenetic' || s === 'netcraze' || s === 'localhost';
+	}
+
+	const routerMeta = $derived.by(() => {
+		const fullModel = (
+			app.systemInfo?.router?.displayModel ||
+			app.auth.routerModel ||
+			app.systemInfo?.router?.model ||
+			app.auth.routerShort ||
+			''
+		).trim();
+		const shortModel = (
+			app.systemInfo?.router?.model ||
+			app.auth.routerShort ||
+			fullModel
+		).trim();
+		const host = (app.systemInfo?.hostname || app.auth.hostname || '').trim();
+		const customHost = !isDefaultHostname(host) ? host : '';
+
+		const loginLabel = customHost
+			? (fullModel ? `${customHost} · ${fullModel}` : customHost)
+			: fullModel;
+		const headerFull = customHost
+			? (shortModel ? `${customHost} · ${shortModel}` : customHost)
+			: fullModel;
+		const headerShort = customHost || shortModel;
+		const titleSuffix = customHost
+			? (shortModel ? `${customHost} (${shortModel})` : customHost)
+			: shortModel;
+		return {
+			loginLabel,
+			headerFull,
+			headerShort,
+			pageTitle: titleSuffix ? `keenloom — ${titleSuffix}` : 'keenloom'
+		};
+	});
 
 	function isNavActive(comp: ComponentInfo, pathname: string): boolean {
 		const prefixes = comp.nav?.matchPrefixes ?? [];
@@ -119,6 +154,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{routerMeta.pageTitle}</title>
+</svelte:head>
+
 {#if !app.authReady}
 	<div class="min-h-[100dvh] grid place-items-center p-6">
 		<div class="text-sm" style="color: var(--text-muted);">Загрузка keenloom…</div>
@@ -127,12 +166,14 @@
 	<main class="min-h-[100dvh] grid place-items-center p-4">
 		<div class="kl-card w-full max-w-[390px] p-6">
 			<div class="flex items-center gap-3 mb-5">
-				<div class="w-9 h-9 rounded-lg grid place-items-center text-white font-extrabold tracking-wider" style="background: var(--accent);">
-					K
+				<div class="w-9 h-9 rounded-lg grid place-items-center text-white font-bold text-[17px]" style="background: var(--accent);">
+					k
 				</div>
-				<div>
-					<h1 class="text-base font-bold leading-tight m-0 tracking-wide">KEENLOOM</h1>
-					<p class="text-xs m-0 mt-0.5" style="color: var(--text-muted);">Учётная запись администратора Keenetic</p>
+				<div class="min-w-0">
+					<h1 class="text-[18px] font-bold leading-tight m-0 tracking-tight" style="color: var(--accent-nav);">keenloom</h1>
+					<p class="text-[13px] m-0 mt-0.5 truncate" style="color: var(--text-muted);">
+						{routerMeta.loginLabel || 'Учётная запись администратора Keenetic'}
+					</p>
 				</div>
 			</div>
 
@@ -191,17 +232,13 @@
 				</button>
 
 				<a href="/" class="kl-brand">
-					<span class="kl-brand-word">KEENLOOM</span>
-					{#if routerModelLabel}
-						<span class="kl-brand-model">{routerModelLabel}</span>
+					<span class="kl-brand-word">keenloom</span>
+					{#if routerMeta.headerFull}
+						<span class="kl-brand-model hidden sm:inline" title={routerMeta.loginLabel}>{routerMeta.headerFull}</span>
+						<span class="kl-brand-model sm:hidden">{routerMeta.headerShort}</span>
 					{/if}
 					{#if app.systemInfo?.version}
-						<span class="kl-badge kl-badge-blue kl-brand-ver mono !py-0 !text-[12px]">{app.systemInfo.version}</span>
-					{/if}
-					{#if app.settings?.updateBranch && app.settings.updateBranch !== 'main'}
-						<span class="kl-badge kl-badge-indigo kl-brand-branch mono !py-0 !text-[12px]" title="Активная ветка обновлений">
-							{app.settings.updateBranch}
-						</span>
+						<span class="kl-badge kl-badge-blue kl-brand-ver mono">{app.systemInfo.version}</span>
 					{/if}
 				</a>
 			</div>
@@ -416,6 +453,18 @@
 			</nav>
 
 			<div class="kl-sidebar-footer">
+				<a
+					href="https://github.com/nikpsov/keenloom"
+					target="_blank"
+					rel="noopener noreferrer"
+					class="kl-footer-link"
+					title="Репозиторий keenloom на GitHub"
+				>
+					<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+						<path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+					</svg>
+					<span>GitHub</span>
+				</a>
 				<button
 					type="button"
 					class="kl-collapse-btn"
@@ -429,10 +478,7 @@
 				</button>
 				{#if app.systemInfo?.version}
 					<div class="kl-mobile-meta">
-						<span class="kl-badge kl-badge-blue mono !py-0 !text-[12px]">{app.systemInfo.version}</span>
-						{#if app.settings?.updateBranch && app.settings.updateBranch !== 'main'}
-							<span class="kl-badge kl-badge-indigo mono !py-0 !text-[12px]">{app.settings.updateBranch}</span>
-						{/if}
+						<span class="kl-badge kl-badge-blue mono">{app.systemInfo.version}</span>
 					</div>
 				{/if}
 			</div>
@@ -569,18 +615,18 @@
 	}
 
 	.kl-brand-word {
-		font-size: var(--fs-h2);
-		font-weight: 800;
-		letter-spacing: 0.14em;
+		font-size: 18px;
+		font-weight: 700;
+		letter-spacing: -0.02em;
+		line-height: 1;
 		color: var(--accent-nav);
 	}
 
 	.kl-brand-model {
-		font-size: var(--fs-body);
-		font-weight: 300;
-		letter-spacing: 0.06em;
+		font-size: 13px;
+		font-weight: 500;
+		line-height: 1;
 		color: var(--text-muted);
-		text-transform: uppercase;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
@@ -700,6 +746,32 @@
 	.kl-sidebar-footer {
 		border-top: 1px solid var(--border);
 		padding: 10px 12px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.kl-footer-link {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding: 8px 10px;
+		border-radius: 6px;
+		color: var(--text-muted);
+		font-size: var(--fs-body);
+		font-weight: 500;
+		text-decoration: none;
+		transition: background-color 140ms, color 140ms;
+	}
+	.kl-footer-link:hover {
+		background: var(--bg-hover);
+		color: var(--text);
+	}
+	.kl-footer-link svg {
+		width: 17px;
+		height: 17px;
+		flex: none;
 	}
 
 	.kl-collapse-btn {
@@ -739,6 +811,7 @@
 		.kl-shell.is-collapsed .kl-nav-group-label span,
 		.kl-shell.is-collapsed .kl-nav-label,
 		.kl-shell.is-collapsed .kl-nav-pill,
+		.kl-shell.is-collapsed .kl-footer-link span,
 		.kl-shell.is-collapsed .kl-collapse-btn span {
 			display: none;
 		}
@@ -753,6 +826,7 @@
 		.kl-shell.is-collapsed .kl-nav-icon {
 			display: block;
 		}
+		.kl-shell.is-collapsed .kl-footer-link,
 		.kl-shell.is-collapsed .kl-collapse-btn {
 			justify-content: center;
 		}

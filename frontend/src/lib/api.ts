@@ -3,6 +3,9 @@ export interface AuthStatus {
 	login?: string;
 	expiresIn?: number;
 	devMode?: boolean;
+	routerModel?: string;
+	routerShort?: string;
+	hostname?: string;
 }
 
 export interface RouterInfo {
@@ -10,6 +13,7 @@ export interface RouterInfo {
 	major: number;
 	minor: number;
 	model: string;
+	displayModel?: string;
 	normalizedModel: string;
 	arch: string;
 	supportsOpkgTun: boolean;
