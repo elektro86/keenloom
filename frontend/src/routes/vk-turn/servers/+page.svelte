@@ -713,7 +713,7 @@
 							class:warn={s.runtime.state === 'starting'}
 							title={s.runtime.state}
 						></span>
-						<h2 class="text-[15px] font-semibold m-0 truncate">{s.name}</h2>
+						<h2 class="text-[15px] font-semibold m-0 leading-none truncate">{s.name}</h2>
 						<span class="kl-proto-tag">
 							{s.engine === 'qwdtt' ? `qWDTT · ${modeBadgeLabel(qMode)}` : 'MRTT'}
 						</span>
@@ -727,20 +727,27 @@
 								Без акк. VK
 							</button>
 						{/if}
-					</div>
-
-					<div class="kl-srv-inline-meta mono">
-						{#if extHost && extHost !== primaryHost}
-							<span>{extHost}</span>
-						{/if}
-						<span title="Порты сервера">{portsLabel}</span>
-						<span>{s.ndmsIface || s.kernelIface || '—'}{s.config?.subnet ? ` (${String(s.config.subnet)})` : ''}</span>
 						<span
-							style="font-family: var(--font-sans); {s.config?.accessMode === 'internet' ? 'color: var(--warn); font-weight: 500;' : ''}"
+							class="kl-badge"
+							class:kl-badge-warn={s.config?.accessMode === 'internet'}
 							title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
 						>
-							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
+							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}
 						</span>
+					</div>
+
+					<div class="kl-srv-inline-meta">
+						{#if extHost && extHost !== primaryHost}
+							<span>{extHost}</span>
+							<span class="kl-meta-sep" aria-hidden="true">·</span>
+						{/if}
+						<span title="Порты сервера">{portsLabel}</span>
+						<span class="kl-meta-sep" aria-hidden="true">·</span>
+						<span>{s.ndmsIface || s.kernelIface || '—'}{s.config?.subnet ? ` (${String(s.config.subnet)})` : ''}</span>
+						{#if s.accountIds?.length}
+							<span class="kl-meta-sep" aria-hidden="true">·</span>
+							<span>{s.accountIds.map(accLabel).join(', ')}</span>
+						{/if}
 					</div>
 
 					<div class="kl-srv-actions">
@@ -834,23 +841,23 @@
 													title={up?.online ? `Онлайн (устройств: ${up.activeDevices})` : 'Оффлайн'}
 												></span>
 											{/if}
-											<strong class="truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
+											<strong class="text-[14px] leading-none truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
 										</div>
 										<div class="kl-user-flat-meta">
 											{#if srvPres?.supported && u.enabled}
 												{#if up?.online}
-													<span class="kl-online-pill">
+													<span class="kl-badge kl-badge-ok">
 														{up.activeDevices > 1 ? `Онлайн (${up.activeDevices})` : 'Онлайн'}
 													</span>
 												{:else}
-													<span class="text-[12px]" style="color: var(--text-faint);">Оффлайн</span>
+													<span class="kl-badge">Оффлайн</span>
 												{/if}
 											{:else if !u.enabled}
-												<span class="text-[12px]" style="color: var(--text-faint);">отключён</span>
+												<span class="kl-badge kl-badge-warn">Отключён</span>
 											{/if}
-											<span class="mono text-[12px]" style="color: var(--text-muted);">{u.maxWorkers} пот.</span>
+											<span class="kl-badge">{u.maxWorkers} пот.</span>
 											{#if up && (up.downBytes > 0 || up.upBytes > 0)}
-												<span class="mono text-[12px]" style="color: var(--text-faint);" title="Суммарный трафик пользователя">
+												<span class="kl-num-inline" title="Суммарный трафик пользователя">
 													↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}
 												</span>
 											{/if}

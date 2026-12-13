@@ -569,40 +569,46 @@
 								class:warn={c.runtime.state === 'connecting' || c.runtime.state === 'starting'}
 								title={c.runtime.state}
 							></span>
-							<div class="kl-reg-stack">
-								<span class="kl-reg-primary">{c.name}</span>
-								<span class="kl-reg-secondary">{protoSub} · {workers} потоков</span>
+							<div class="kl-reg-stack gap-1">
+								<div class="flex items-center gap-2 min-w-0 flex-wrap">
+									<span class="kl-reg-primary leading-none">{c.name}</span>
+									<span class="kl-proto-tag">{protoSub}</span>
+								</div>
+								<span class="kl-reg-secondary kl-num-inline">{workers} потоков · {endpoint}</span>
 							</div>
 						</div>
 
-						<div class="kl-reg-iface kl-reg-stack">
-							<span class="kl-reg-primary mono" style="font-weight: 500;">
-								{c.ndmsIface || c.kernelIface || '—'} · {c.runtime.ip || 'ожидание'}
-							</span>
-							<span class="kl-reg-secondary mono" title={endpoint}>{endpoint}</span>
+						<div class="kl-reg-iface kl-reg-stack gap-1">
+							<div class="flex items-center gap-1.5 flex-wrap">
+								<span class="kl-badge mono">{c.ndmsIface || c.kernelIface || '—'}</span>
+							</div>
+							<span class="kl-reg-secondary kl-num-inline">{c.runtime.ip || 'ожидание'}</span>
 						</div>
 
-						<div class="kl-reg-auth kl-reg-stack">
+						<div class="kl-reg-auth kl-reg-stack gap-1">
 							{#if c.authMode === 'server_binding'}
-								<span class="kl-reg-primary" style="font-weight: 500;">Server-Binding</span>
+								<span class="kl-badge w-fit">Server-Binding</span>
 								<span class="kl-reg-secondary">Ключ сервера</span>
 							{:else if c.authMode === 'vk_teams'}
-								<span class="kl-reg-primary" style="font-weight: 500;">VK Teams</span>
+								<span class="kl-badge w-fit">VK Teams</span>
 								<span class="kl-reg-secondary">Без аккаунта</span>
 							{:else}
-								<span class="kl-reg-primary" style="font-weight: 500;">TURN Broker</span>
+								<span class="kl-badge kl-badge-blue w-fit">TURN Broker</span>
 								<span class="kl-reg-secondary">{c.accountIds?.join(', ') || '—'}</span>
 							{/if}
 						</div>
 
-						<div class="kl-reg-policy kl-reg-stack" title={c.policies?.join(', ') || ''}>
+						<div class="kl-reg-policy kl-reg-stack gap-1" title={c.policies?.join(', ') || ''}>
 							{#if c.exposeInNdms === false}
-								<span class="kl-reg-secondary">Скрыт из NDMS</span>
+								<span class="kl-badge kl-badge-warn w-fit">Скрыт из NDMS</span>
 							{:else if c.policies?.length}
-								<span class="kl-reg-primary" style="font-weight: 500;">{c.policies.map(policyLabel).join(', ')}</span>
-								<span class="kl-reg-secondary">Виден в меню</span>
+								<div class="flex flex-wrap gap-1">
+									{#each c.policies as pol (pol)}
+										<span class="kl-badge kl-badge-ok">{policyLabel(pol)}</span>
+									{/each}
+								</div>
 							{:else}
-								<span class="kl-reg-primary" style="font-weight: 500;">Виден в меню</span>
+								<span class="kl-badge w-fit">Виден в меню</span>
 								<span class="kl-reg-secondary">Без политик</span>
 							{/if}
 						</div>
