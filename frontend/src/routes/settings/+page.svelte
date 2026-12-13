@@ -229,17 +229,17 @@
 		const si = app.systemInfo;
 		const res = resources;
 		const ramLine = res
-			? `- **Память (RAM):** свободно ${Math.round(res.memFreeMb)} / ${Math.round(res.memTotalMb)} МБ (весь KeenLoom: ${res.keenloomRssMb.toFixed(1)} МБ / ${res.keenloomRssPct.toFixed(1)}%, процессов: ${res.processes.length})`
-			: `- **Память (RAM):** свободно ${si?.memFreeMB ?? 0} / ${si?.memTotalMB ?? 0} МБ (KeenLoom: ${si?.appAllocMB ?? 0} МБ)`;
+			? `- **Память (RAM):** свободно ${Math.round(res.memFreeMb)} / ${Math.round(res.memTotalMb)} МБ (весь keenloom: ${res.keenloomRssMb.toFixed(1)} МБ / ${res.keenloomRssPct.toFixed(1)}%, процессов: ${res.processes.length})`
+			: `- **Память (RAM):** свободно ${si?.memFreeMB ?? 0} / ${si?.memTotalMB ?? 0} МБ (keenloom: ${si?.appAllocMB ?? 0} МБ)`;
 		const lines = [
 			`- **Модель роутера:** ${si?.router?.model || si?.hostname || '—'}`,
 			`- **KeeneticOS:** ${si?.router?.release || '—'}`,
 			`- **Ядро Linux:** ${si?.kernelRelease || '—'}`,
 			`- **Архитектура:** ${si?.entwareArch || si?.router?.arch || si?.goArch || '—'} (${si?.goOS ?? '—'}/${si?.goArch ?? '—'})`,
-			`- **KeenLoom:** ${si?.version ?? '—'} · \`${si?.commit ?? '—'}\` (ветка: \`${si?.updateBranch || 'main'}\`)`,
+			`- **keenloom:** ${si?.version ?? '—'} · \`${si?.commit ?? '—'}\` (ветка: \`${si?.updateBranch || 'main'}\`)`,
 			...(res
 				? [
-						`- **CPU:** роутер ${res.routerCpuPct.toFixed(1)}% · весь KeenLoom ${res.keenloomCpuPct.toFixed(1)}% (${res.cpuCores} ядер${res.loadAvg?.length ? `, LA ${res.loadAvg.map((x) => x.toFixed(2)).join(' / ')}` : ''})`
+						`- **CPU:** роутер ${res.routerCpuPct.toFixed(1)}% · весь keenloom ${res.keenloomCpuPct.toFixed(1)}% (${res.cpuCores} ядер${res.loadAvg?.length ? `, LA ${res.loadAvg.map((x) => x.toFixed(2)).join(' / ')}` : ''})`
 					]
 				: []),
 			ramLine,
@@ -788,7 +788,7 @@
 
 							<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
 								<div>
-									<div class="text-[14px] font-medium">Перезапуск KeenLoom</div>
+									<div class="text-[14px] font-medium">Перезапуск keenloom</div>
 									<div class="text-[13px]" style="color: var(--text-muted);">Перезапускает фоновую службу на роутере</div>
 								</div>
 								<button type="button" class="kl-btn" disabled={restartingSvc} onclick={restartKeenloom}>
@@ -896,7 +896,7 @@
 					<div class="kl-card p-4 flex items-center justify-between flex-wrap gap-3">
 						<div>
 							<div class="flex items-center gap-2 flex-wrap">
-								<div class="font-semibold text-[16px]">Компоненты KeenLoom</div>
+								<div class="font-semibold text-[16px]">Компоненты keenloom</div>
 								{#if app.systemInfo?.coresManifestBranchTag}
 									<span
 										class="kl-badge kl-badge-blue mono"
@@ -1248,7 +1248,7 @@
 								</svg>
 							</span>
 							<div>
-								<h2 class="text-[16px] font-semibold m-0">Обновление KeenLoom</h2>
+								<h2 class="text-[16px] font-semibold m-0">Обновление keenloom</h2>
 								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
 									Выберите <span class="mono">main</span> для стабильного релиза или ветку (<span class="mono">dev</span> и др.) для тестирования.
 								</p>
@@ -1514,9 +1514,9 @@
 									<td style="color: var(--text-muted);">Память (RAM)</td>
 									<td class="mono">
 										{#if app.systemInfo?.memTotalMB}
-											свободно {app.systemInfo.memFreeMB} / {app.systemInfo.memTotalMB} МБ · KeenLoom {app.systemInfo.appAllocMB} МБ
+											свободно {app.systemInfo.memFreeMB} / {app.systemInfo.memTotalMB} МБ · keenloom {app.systemInfo.appAllocMB} МБ
 										{:else}
-											KeenLoom {app.systemInfo?.appAllocMB ?? 0} МБ
+											keenloom {app.systemInfo?.appAllocMB ?? 0} МБ
 										{/if}
 									</td>
 								</tr>
@@ -1549,11 +1549,11 @@
 					</div>
 				</div>
 
-				<!-- Потребление CPU и RAM всего стека KeenLoom -->
+				<!-- Потребление CPU и RAM всего стека keenloom -->
 				<div class="kl-card overflow-hidden">
 					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
 						<div>
-							<h2 class="text-[16px] font-semibold m-0">Потребление ресурсов KeenLoom</h2>
+							<h2 class="text-[16px] font-semibold m-0">Потребление ресурсов keenloom</h2>
 							<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
 								Суммарная нагрузка CPU и RAM (VmRSS) панели управления и всех запущенных модулей, серверов и клиентов.
 							</p>
@@ -1585,7 +1585,7 @@
 								<div class="flex items-baseline justify-between gap-2 flex-wrap">
 									<span class="text-[13px] font-semibold">Процессор (CPU)</span>
 									<span class="mono text-[13px] tabular">
-										<strong style="color: var(--accent);">KeenLoom {resources ? resources.keenloomCpuPct.toFixed(1) : '—'}%</strong>
+										<strong style="color: var(--accent);">keenloom {resources ? resources.keenloomCpuPct.toFixed(1) : '—'}%</strong>
 										<span style="color: var(--text-muted);"> / роутер {resources ? resources.routerCpuPct.toFixed(1) : '—'}%</span>
 									</span>
 								</div>
@@ -1612,7 +1612,7 @@
 								<div class="flex items-baseline justify-between gap-2 flex-wrap">
 									<span class="text-[13px] font-semibold">Память (RAM · VmRSS)</span>
 									<span class="mono text-[13px] tabular">
-										<strong style="color: var(--ok);">KeenLoom {resources ? resources.keenloomRssMb.toFixed(1) : '—'} МБ</strong>
+										<strong style="color: var(--ok);">keenloom {resources ? resources.keenloomRssMb.toFixed(1) : '—'} МБ</strong>
 										{#if resources && resources.memTotalMb > 0}
 											<span style="color: var(--text-muted);"> ({resources.keenloomRssPct.toFixed(1)}%)</span>
 										{/if}
@@ -1667,7 +1667,7 @@
 											</tr>
 										{/each}
 										<tr style="background: var(--surface-2);">
-											<td colspan="3" class="font-semibold">Всего KeenLoom ({resources.processes.length})</td>
+											<td colspan="3" class="font-semibold">Всего keenloom ({resources.processes.length})</td>
 											<td class="mono text-right tabular font-semibold" style="color: var(--accent);">
 												{resources.keenloomCpuPct.toFixed(1)}%
 											</td>
@@ -1678,6 +1678,11 @@
 									</tbody>
 								</table>
 							</div>
+						{/if}
+						{#if app.isComponentActive('hub')}
+							<p class="text-[12px] m-0" style="color: var(--text-muted);">
+								Модуль «Хаб» использует нативный WireGuard ядра KeeneticOS и не запускает отдельных процессов — его служебные запросы уже учтены в основном процессе keenloom.
+							</p>
 						{/if}
 					</div>
 				</div>

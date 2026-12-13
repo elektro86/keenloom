@@ -865,9 +865,9 @@
 												href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}"
 												target="_blank"
 												rel="noopener noreferrer"
-												title="Открыть KeenLoom"
+												title="Открыть keenloom"
 											>
-												KeenLoom ↗
+												keenloom ↗
 											</a>
 											<a
 												class="kl-btn kl-btn-sm"
@@ -962,7 +962,7 @@
 												target="_blank"
 												rel="noopener noreferrer"
 											>
-												KeenLoom ↗
+												keenloom ↗
 											</a>
 											<a
 												class="kl-btn kl-btn-sm"
@@ -1173,9 +1173,9 @@
 										href="http://{sp.hubTunIp}:{sp.hubKeenloomPort || 7780}"
 										target="_blank"
 										rel="noopener noreferrer"
-										title="Открыть KeenLoom на Хабе"
+										title="Открыть keenloom на Хабе"
 									>
-										KeenLoom ↗
+										keenloom ↗
 									</a>
 									<a
 										class="kl-btn kl-btn-sm"
@@ -1225,7 +1225,7 @@
 										target="_blank"
 										rel="noopener noreferrer"
 									>
-										KeenLoom ↗
+										keenloom ↗
 									</a>
 									<a
 										class="kl-btn kl-btn-sm"
@@ -1265,9 +1265,9 @@
 											href="http://{rp.tunnelIp}:{rp.keenloomPort || 7780}"
 											target="_blank"
 											rel="noopener noreferrer"
-											title="Открыть KeenLoom на узле {rp.name}"
+											title="Открыть keenloom на узле {rp.name}"
 										>
-											KeenLoom ↗
+											keenloom ↗
 										</a>
 										<a
 											class="kl-btn kl-btn-sm"
@@ -1311,7 +1311,7 @@
 											target="_blank"
 											rel="noopener noreferrer"
 										>
-											KeenLoom ↗
+											keenloom ↗
 										</a>
 										<a
 											class="kl-btn kl-btn-sm"
@@ -1645,7 +1645,7 @@
 					<label class="flex items-center gap-2 text-sm cursor-pointer">
 						<input type="checkbox" bind:checked={spokeAllowAdmin} />
 						<span>Удалённое администрирование из Хаба</span>
-						<InfoTip text="Открывает доступ к веб-панелям Keenetic и KeenLoom этого роутера со стороны Хаба." />
+						<InfoTip text="Открывает доступ к веб-панелям Keenetic и keenloom этого роутера со стороны Хаба." />
 					</label>
 				</div>
 			{/if}
@@ -1946,7 +1946,7 @@
 					</div>
 					<label class="flex items-center gap-2 text-sm cursor-pointer pt-1">
 						<input type="checkbox" bind:checked={editSpokeAdmin} />
-						<span>Удалённое администрирование из Хаба (KeenLoom, Keenetic, SSH)</span>
+						<span>Удалённое администрирование из Хаба (keenloom, Keenetic, SSH)</span>
 					</label>
 				</div>
 			{:else}

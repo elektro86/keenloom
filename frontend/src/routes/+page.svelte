@@ -87,10 +87,10 @@
 
 	{#if app.componentsLoaded && app.activeComponents.length === 0}
 		<div class="kl-card p-6 flex flex-col items-start gap-3">
-			<span class="kl-badge kl-badge-blue">Конструктор KeenLoom</span>
+			<span class="kl-badge kl-badge-blue">Конструктор keenloom</span>
 			<h2 class="text-[17px] font-semibold m-0">Компоненты ещё не установлены</h2>
 			<p class="text-[13px] m-0 max-w-[64ch]" style="color: var(--text-muted);">
-				KeenLoom работает по модульному принципу: устанавливайте только те инструменты, которые вам нужны. Неустановленные компоненты не отображаются в меню и не занимают ресурсы роутера.
+				keenloom работает по модульному принципу: устанавливайте только те инструменты, которые вам нужны. Неустановленные компоненты не отображаются в меню и не занимают ресурсы роутера.
 			</p>
 			<a href="/settings?tab=components" class="kl-btn kl-btn-primary no-underline mt-1">
 				Открыть каталог компонентов
