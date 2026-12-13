@@ -705,49 +705,45 @@
 					: `:${dtlsPort}${Number(s.config?.bindPort ?? dtlsPort) !== dtlsPort ? ` / :${s.config?.bindPort}` : ''}`}
 			<article class="kl-srv-card">
 				<div class="kl-srv-top">
-					<div class="min-w-0 flex-1">
-						<div class="flex items-center gap-2 flex-wrap min-w-0">
-							<span
-								class="kl-status-dot"
-								class:up={s.runtime.state === 'up'}
-								class:err={s.runtime.state === 'error'}
-								class:warn={s.runtime.state === 'starting'}
-								title={s.runtime.state}
-							></span>
-							<h2 class="text-[15px] font-semibold m-0 truncate">{s.name}</h2>
-							<span class="kl-proto-tag">
-								{s.engine === 'qwdtt' ? `qWDTT · ${modeBadgeLabel(qMode)}` : 'MRTT'}
-							</span>
-							{#if s.engine === 'mrtt' && (!s.accountIds || s.accountIds.length === 0)}
-								<button
-									type="button"
-									class="kl-badge kl-badge-warn cursor-pointer"
-									title="Аккаунт VK / MAX не выбран — клиентам потребуется свой аккаунт или вход через VK Teams. Нажмите, чтобы выбрать."
-									onclick={() => openEdit(s)}
-								>
-									Без акк. VK
-								</button>
-							{/if}
-						</div>
-						<div class="kl-srv-inline-meta mono">
-							{#if extHost && extHost !== primaryHost}
-								<span>{extHost}</span>
-								<span>·</span>
-							{/if}
-							<span title="Порты сервера">{portsLabel}</span>
-							<span>·</span>
-							<span>{s.ndmsIface || s.kernelIface || '—'}{s.config?.subnet ? ` (${String(s.config.subnet)})` : ''}</span>
-							<span>·</span>
-							<span
-								style="font-family: var(--font-sans); {s.config?.accessMode === 'internet' ? 'color: var(--warn); font-weight: 500;' : ''}"
-								title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
+					<div class="kl-srv-head-title">
+						<span
+							class="kl-status-dot"
+							class:up={s.runtime.state === 'up'}
+							class:err={s.runtime.state === 'error'}
+							class:warn={s.runtime.state === 'starting'}
+							title={s.runtime.state}
+						></span>
+						<h2 class="text-[15px] font-semibold m-0 truncate">{s.name}</h2>
+						<span class="kl-proto-tag">
+							{s.engine === 'qwdtt' ? `qWDTT · ${modeBadgeLabel(qMode)}` : 'MRTT'}
+						</span>
+						{#if s.engine === 'mrtt' && (!s.accountIds || s.accountIds.length === 0)}
+							<button
+								type="button"
+								class="kl-badge kl-badge-warn cursor-pointer"
+								title="Аккаунт VK / MAX не выбран — клиентам потребуется свой аккаунт или вход через VK Teams. Нажмите, чтобы выбрать."
+								onclick={() => openEdit(s)}
 							>
-								{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
-							</span>
-						</div>
+								Без акк. VK
+							</button>
+						{/if}
 					</div>
 
-					<div class="flex items-center gap-1 ml-auto">
+					<div class="kl-srv-inline-meta mono">
+						{#if extHost && extHost !== primaryHost}
+							<span>{extHost}</span>
+						{/if}
+						<span title="Порты сервера">{portsLabel}</span>
+						<span>{s.ndmsIface || s.kernelIface || '—'}{s.config?.subnet ? ` (${String(s.config.subnet)})` : ''}</span>
+						<span
+							style="font-family: var(--font-sans); {s.config?.accessMode === 'internet' ? 'color: var(--warn); font-weight: 500;' : ''}"
+							title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
+						>
+							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}{s.accountIds?.length ? ` · ${s.accountIds.map(accLabel).join(', ')}` : ''}
+						</span>
+					</div>
+
+					<div class="kl-srv-actions">
 						<button type="button" class="kl-ghost-btn" title="Живые логи" aria-label="Логи {s.name}" onclick={() => openLogs(s)}>
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
 						</button>
@@ -830,33 +826,37 @@
 								{@const up = srvPres?.supported ? srvPres.users?.[u.id] : undefined}
 								<div class="kl-user-flat-row">
 									<div class="kl-user-flat-left">
-										{#if srvPres?.supported && u.enabled}
-											<span
-												class="kl-status-dot"
-												class:up={up?.online}
-												title={up?.online ? `Онлайн (устройств: ${up.activeDevices})` : 'Оффлайн'}
-											></span>
-										{/if}
-										<strong class="truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
-										{#if srvPres?.supported && u.enabled}
-											{#if up?.online}
-												<span class="kl-online-pill">
-													{up.activeDevices > 1 ? `Онлайн (${up.activeDevices})` : 'Онлайн'}
-												</span>
-											{:else}
-												<span class="text-[12px]" style="color: var(--text-faint);">Оффлайн</span>
+										<div class="flex items-center gap-2 min-w-0 max-w-full">
+											{#if srvPres?.supported && u.enabled}
+												<span
+													class="kl-status-dot"
+													class:up={up?.online}
+													title={up?.online ? `Онлайн (устройств: ${up.activeDevices})` : 'Оффлайн'}
+												></span>
 											{/if}
-										{:else if !u.enabled}
-											<span class="text-[12px]" style="color: var(--text-faint);">отключён</span>
-										{/if}
-										<span class="mono text-[12px]" style="color: var(--text-muted);">{u.maxWorkers} пот.</span>
-										{#if up && (up.downBytes > 0 || up.upBytes > 0)}
-											<span class="mono text-[12px]" style="color: var(--text-faint);" title="Суммарный трафик пользователя">
-												↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}
-											</span>
-										{/if}
+											<strong class="truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
+										</div>
+										<div class="kl-user-flat-meta">
+											{#if srvPres?.supported && u.enabled}
+												{#if up?.online}
+													<span class="kl-online-pill">
+														{up.activeDevices > 1 ? `Онлайн (${up.activeDevices})` : 'Онлайн'}
+													</span>
+												{:else}
+													<span class="text-[12px]" style="color: var(--text-faint);">Оффлайн</span>
+												{/if}
+											{:else if !u.enabled}
+												<span class="text-[12px]" style="color: var(--text-faint);">отключён</span>
+											{/if}
+											<span class="mono text-[12px]" style="color: var(--text-muted);">{u.maxWorkers} пот.</span>
+											{#if up && (up.downBytes > 0 || up.upBytes > 0)}
+												<span class="mono text-[12px]" style="color: var(--text-faint);" title="Суммарный трафик пользователя">
+													↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}
+												</span>
+											{/if}
+										</div>
 									</div>
-									<div class="flex items-center gap-1 ml-auto">
+									<div class="kl-user-flat-actions">
 										<button
 											type="button"
 											class="kl-ghost-btn is-primary-hint"

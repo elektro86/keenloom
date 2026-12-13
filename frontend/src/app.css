@@ -1402,8 +1402,22 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 		justify-self: end;
 		align-self: center;
 	}
+	.kl-reg-iface,
+	.kl-reg-policy {
+		padding-top: 6px;
+		border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+	}
 	.kl-reg-policy {
 		text-align: right;
+	}
+	.kl-reg-auth {
+		flex-direction: row;
+		align-items: baseline;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	.kl-reg-auth .kl-reg-primary {
+		font-size: 12.5px;
 	}
 }
 
@@ -1415,21 +1429,56 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	box-shadow: var(--shadow-sm);
 }
 .kl-srv-top {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas:
+		'title actions'
+		'meta actions';
+	align-items: center;
+	gap: 3px 14px;
+	padding: 10px 14px;
+}
+.kl-srv-head-title {
+	grid-area: title;
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	gap: 10px 14px;
-	padding: 10px 14px;
+	gap: 6px 8px;
 	flex-wrap: wrap;
+	min-width: 0;
+}
+.kl-srv-actions {
+	grid-area: actions;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	justify-self: end;
 }
 .kl-srv-inline-meta {
+	grid-area: meta;
 	display: flex;
 	align-items: center;
-	gap: 4px 8px;
+	gap: 3px 12px;
 	flex-wrap: wrap;
 	font-size: 12.5px;
 	color: var(--text-muted);
-	margin-top: 3px;
+}
+@media (max-width: 640px) {
+	.kl-srv-top {
+		grid-template-areas:
+			'title actions'
+			'meta meta';
+		gap: 8px 10px;
+		align-items: start;
+	}
+	.kl-srv-actions {
+		align-self: start;
+	}
+	.kl-srv-inline-meta {
+		padding-top: 7px;
+		border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+		gap: 4px 10px;
+		font-size: 12px;
+	}
 }
 .kl-srv-details {
 	border-top: 1px solid var(--border);
@@ -1468,10 +1517,10 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px 12px;
-	padding: 7px 14px;
+	padding: 8px 14px;
 	border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
 	transition: background-color 120ms;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
 }
 .kl-user-flat-row:first-child {
 	border-top: 0;
@@ -1485,8 +1534,28 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 .kl-user-flat-left {
 	display: flex;
 	align-items: center;
-	gap: 8px 10px;
+	gap: 4px 10px;
 	min-width: 0;
+	flex: 1;
 	flex-wrap: wrap;
 	font-size: 13px;
+}
+.kl-user-flat-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px 8px;
+	flex-wrap: wrap;
+}
+.kl-user-flat-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+}
+@media (max-width: 640px) {
+	.kl-user-flat-left {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 2px;
+	}
 }
