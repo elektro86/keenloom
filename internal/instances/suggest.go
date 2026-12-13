@@ -32,7 +32,10 @@ type ServerSuggestion struct {
 
 type parsedServerNetCfg struct {
 	ExternalHost string `json:"externalHost"`
+	Mode         string `json:"mode"`
 	UDPPort      int    `json:"udpPort"`
+	WGPort       int    `json:"wgPort"`
+	DirectPort   int    `json:"directPort"`
 	RawPort      int    `json:"rawPort"`
 	BindPort     int    `json:"bindPort"`
 	Subnet       string `json:"subnet"`
@@ -47,24 +50,61 @@ func parseServerNetCfg(inst engines.Instance) parsedServerNetCfg {
 	return cfg
 }
 
+type labeledPort struct {
+	port  int
+	label string
+}
+
+func serverLabeledUDPPorts(inst engines.Instance) []labeledPort {
+	if inst.Role != engines.RoleServer {
+		return nil
+	}
+	cfg := parseServerNetCfg(inst)
+	if cfg.UDPPort <= 0 {
+		return nil
+	}
+	if inst.Engine != "qwdtt" {
+		return []labeledPort{{port: cfg.UDPPort}}
+	}
+	mode := qwdtt.NormalizeServerMode(cfg.Mode)
+	out := []labeledPort{{port: cfg.UDPPort, label: "DTLS"}}
+	if mode == qwdtt.ModeWG || mode == qwdtt.ModeDual {
+		wgPort := cfg.WGPort
+		if wgPort <= 0 && cfg.UDPPort <= 65535-qwdtt.OffsetWGPort {
+			wgPort = cfg.UDPPort + qwdtt.OffsetWGPort
+		}
+		if wgPort > 0 {
+			out = append(out, labeledPort{port: wgPort, label: "WG"})
+		}
+		directPort := cfg.DirectPort
+		if directPort == 0 && cfg.UDPPort <= 65535-qwdtt.OffsetDirect {
+			directPort = cfg.UDPPort + qwdtt.OffsetDirect
+		}
+		if directPort > 0 {
+			out = append(out, labeledPort{port: directPort, label: "Direct"})
+		}
+	}
+	if mode == qwdtt.ModeRaw || mode == qwdtt.ModeDual {
+		rawPort := cfg.RawPort
+		if rawPort <= 0 && cfg.UDPPort <= 65535-qwdtt.OffsetRawPort {
+			rawPort = cfg.UDPPort + qwdtt.OffsetRawPort
+		}
+		if rawPort > 0 {
+			out = append(out, labeledPort{port: rawPort, label: "RAW"})
+		}
+	}
+	return out
+}
+
 // serverPorts возвращает все UDP и TCP порты, которые резервирует серверный инстанс.
 func serverPorts(inst engines.Instance) (udpPorts []int, tcpPorts []int) {
 	if inst.Role != engines.RoleServer {
 		return nil, nil
 	}
-	cfg := parseServerNetCfg(inst)
-	if cfg.UDPPort > 0 {
-		udpPorts = append(udpPorts, cfg.UDPPort)
-		if inst.Engine == "qwdtt" {
-			rawPort := cfg.RawPort
-			if rawPort <= 0 && cfg.UDPPort <= 65535-qwdtt.OffsetRawPort {
-				rawPort = cfg.UDPPort + qwdtt.OffsetRawPort
-			}
-			if rawPort > 0 && rawPort != cfg.UDPPort {
-				udpPorts = append(udpPorts, rawPort)
-			}
-		}
+	for _, lp := range serverLabeledUDPPorts(inst) {
+		udpPorts = append(udpPorts, lp.port)
 	}
+	cfg := parseServerNetCfg(inst)
 	if inst.Engine == "mrtt" && cfg.BindPort > 0 {
 		tcpPorts = append(tcpPorts, cfg.BindPort)
 	}
@@ -304,14 +344,31 @@ func (m *Manager) validateInstance(ctx context.Context, inst engines.Instance, e
 		return fmt.Errorf("UDP порт должен быть в диапазоне 1..65535 (указано %d)", cfg.UDPPort)
 	}
 	if inst.Engine == "qwdtt" {
-		if cfg.RawPort == 0 && cfg.UDPPort > 65535-qwdtt.OffsetRawPort {
+		mode := qwdtt.NormalizeServerMode(cfg.Mode)
+		if (mode == qwdtt.ModeRaw || mode == qwdtt.ModeDual) && cfg.RawPort == 0 && cfg.UDPPort > 65535-qwdtt.OffsetRawPort {
 			return errors.New("для qWDTT основной UDP порт должен быть не выше 65532 (порт +3 используется для RAW)")
+		}
+		if (mode == qwdtt.ModeWG || mode == qwdtt.ModeDual) && cfg.WGPort == 0 && cfg.UDPPort > 65535-qwdtt.OffsetWGPort {
+			return errors.New("для qWDTT основной UDP порт должен быть не выше 65534 (порт +1 используется для WG)")
+		}
+		if (mode == qwdtt.ModeWG || mode == qwdtt.ModeDual) && cfg.DirectPort == 0 && cfg.UDPPort > 65535-qwdtt.OffsetDirect {
+			return errors.New("для qWDTT основной UDP порт должен быть не выше 65533 (порт +2 используется для Direct)")
+		}
+		if cfg.WGPort < 0 || cfg.WGPort > 65535 {
+			return fmt.Errorf("WG порт должен быть в диапазоне 1..65535 (указано %d)", cfg.WGPort)
+		}
+		if cfg.DirectPort < -1 || cfg.DirectPort > 65535 {
+			return fmt.Errorf("Direct порт должен быть в диапазоне 1..65535 (указано %d)", cfg.DirectPort)
 		}
 		if cfg.RawPort < 0 || cfg.RawPort > 65535 {
 			return fmt.Errorf("RAW порт должен быть в диапазоне 1..65535 (указано %d)", cfg.RawPort)
 		}
-		if cfg.RawPort > 0 && cfg.RawPort == cfg.UDPPort {
-			return errors.New("для qWDTT RAW порт должен отличаться от основного UDP порта")
+		seenOwn := map[int]string{}
+		for _, lp := range serverLabeledUDPPorts(inst) {
+			if prev, dup := seenOwn[lp.port]; dup {
+				return fmt.Errorf("для qWDTT порты %s и %s не должны совпадать (%d)", prev, lp.label, lp.port)
+			}
+			seenOwn[lp.port] = lp.label
 		}
 	}
 	if inst.Engine == "mrtt" && (cfg.BindPort < 0 || cfg.BindPort > 65535) {
@@ -325,22 +382,24 @@ func (m *Manager) validateInstance(ctx context.Context, inst engines.Instance, e
 		return err
 	}
 
-	wantUDP, wantTCP := serverPorts(inst)
+	wantLabeledUDP := serverLabeledUDPPorts(inst)
+	_, wantTCP := serverPorts(inst)
 
 	// 1. Проверка пересечений с другими серверами keenloom.
 	for _, other := range all {
 		if other.ID == excludeID || other.Role != engines.RoleServer {
 			continue
 		}
-		otherUDP, otherTCP := serverPorts(other)
-		for _, wp := range wantUDP {
-			for idx, op := range otherUDP {
-				if wp == op {
+		otherLabeledUDP := serverLabeledUDPPorts(other)
+		_, otherTCP := serverPorts(other)
+		for _, wp := range wantLabeledUDP {
+			for _, op := range otherLabeledUDP {
+				if wp.port == op.port {
 					roleLabel := ""
-					if other.Engine == "qwdtt" && idx == 1 {
-						roleLabel = " (RAW-порт)"
+					if op.label != "" {
+						roleLabel = fmt.Sprintf(" (%s-порт)", op.label)
 					}
-					return fmt.Errorf("UDP порт %d уже занят сервером «%s»%s", wp, other.Name, roleLabel)
+					return fmt.Errorf("UDP порт %d уже занят сервером «%s»%s", wp.port, other.Name, roleLabel)
 				}
 			}
 		}
@@ -358,32 +417,40 @@ func (m *Manager) validateInstance(ctx context.Context, inst engines.Instance, e
 	}
 
 	// 2. Проверка занятости портов другими процессами ОС (например awg-manager).
-	// Исключаем порты, которые в данный момент держит сам редактируемый запущенный сервер.
+	// Исключаем порты, которые в данный момент держит сам редактируемый запущенный сервер
+	// (включая локальные loopback-порты WG).
 	ownRunningUDP := map[int]bool{}
 	ownRunningTCP := map[int]bool{}
 	if excludeID != "" {
 		m.mu.Lock()
-		if cur, ok := m.running[excludeID]; ok && cur.fwRule != nil {
-			if cur.fwRule.UDPPort > 0 {
-				ownRunningUDP[cur.fwRule.UDPPort] = true
+		if cur, ok := m.running[excludeID]; ok {
+			if cur.fwRule != nil {
+				if cur.fwRule.UDPPort > 0 {
+					ownRunningUDP[cur.fwRule.UDPPort] = true
+				}
+				for _, ep := range cur.fwRule.ExtraUDPPorts {
+					ownRunningUDP[ep] = true
+				}
+				if cur.fwRule.TCPPort > 0 {
+					ownRunningTCP[cur.fwRule.TCPPort] = true
+				}
 			}
-			for _, ep := range cur.fwRule.ExtraUDPPorts {
-				ownRunningUDP[ep] = true
-			}
-			if cur.fwRule.TCPPort > 0 {
-				ownRunningTCP[cur.fwRule.TCPPort] = true
+			for _, ip := range cur.internalUDPPorts {
+				if ip > 0 {
+					ownRunningUDP[ip] = true
+				}
 			}
 		}
 		m.mu.Unlock()
 	}
 
 	sysPorts := m.getSystemPorts()
-	for idx, wp := range wantUDP {
-		if sysPorts.UDP[wp] && !ownRunningUDP[wp] {
-			if inst.Engine == "qwdtt" && idx == 1 {
-				return fmt.Errorf("UDP порт %d (RAW-порт = основной + %d) уже занят другим процессом на роутере", wp, qwdtt.OffsetRawPort)
+	for _, wp := range wantLabeledUDP {
+		if sysPorts.UDP[wp.port] && !ownRunningUDP[wp.port] {
+			if wp.label != "" && wp.label != "DTLS" {
+				return fmt.Errorf("UDP порт %d (%s-порт) уже занят другим процессом на роутере", wp.port, wp.label)
 			}
-			return fmt.Errorf("UDP порт %d уже занят другим процессом на роутере", wp)
+			return fmt.Errorf("UDP порт %d уже занят другим процессом на роутере", wp.port)
 		}
 	}
 	for _, wp := range wantTCP {

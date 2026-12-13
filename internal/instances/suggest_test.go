@@ -143,3 +143,50 @@ func TestValidateRejectsDuplicateNamePortsAndSubnets(t *testing.T) {
 		t.Fatalf("Update self failed unexpectedly: %v", err)
 	}
 }
+
+func TestValidateDualAndWGServerPortsAndSelfInternalPort(t *testing.T) {
+	// Порт 56051 имитирует уже слушающий loopback WG-порт запущенного сервера.
+	m := newTestManager(t,
+		netctrl.UsedPorts{UDP: map[int]bool{56050: true, 56051: true, 56052: true, 56053: true}},
+		nil,
+	)
+
+	// Создаём Dual-сервер на свободном блоке 56100..56103.
+	dualCfg, _ := json.Marshal(map[string]any{
+		"externalHost": "1.2.3.4",
+		"mode":         "dual",
+		"udpPort":      56100,
+		"subnet":       "10.77.80.1/24",
+	})
+	srv, err := m.Create(context.Background(), engines.Instance{
+		Name: "srv-dual", Role: engines.RoleServer, Engine: "qwdtt", Config: dualCfg,
+	})
+	if err != nil {
+		t.Fatalf("Create dual server: %v", err)
+	}
+
+	// Другой сервер не может занять ни WG-порт (56101), ни Direct-порт (56102), ни RAW-порт (56103).
+	for _, port := range []int{56101, 56102, 56103} {
+		conflictCfg, _ := json.Marshal(map[string]any{"udpPort": port, "subnet": "10.77.81.1/24"})
+		if _, err := m.Create(context.Background(), engines.Instance{
+			Name: "other", Role: engines.RoleServer, Engine: "mrtt", Config: conflictCfg,
+		}); err == nil {
+			t.Fatalf("expected conflict on port %d reserved by dual server", port)
+		}
+	}
+
+	// Редактирование запущенного Dual-сервера на занятых собой портах (включая internalUDPPorts 56051) не должно падать.
+	m.mu.Lock()
+	m.running[srv.ID] = &runningEntry{
+		fwRule:           &netctrl.ServerFirewallRule{UDPPort: 56050, ExtraUDPPorts: []int{56052, 56053}},
+		internalUDPPorts: []int{56051},
+	}
+	m.mu.Unlock()
+	movedCfg, _ := json.Marshal(map[string]any{
+		"mode":    "dual",
+		"udpPort": 56050,
+	})
+	if _, err := m.Update(context.Background(), srv.ID, InstancePatch{Config: movedCfg}); err != nil {
+		t.Fatalf("Update running dual server with own internal WG port failed: %v", err)
+	}
+}

@@ -106,12 +106,14 @@ type EngineAdapter interface {
 }
 
 type ServerFirewallPorts struct {
-	UDPPort       int
-	ExtraUDPPorts []int
-	TCPPort       int
-	Subnet        string
-	NATOutIface   string
-	AccessMode    string // "full" (default) | "internet" (изоляция LAN 192.168.0.0/16, 172.16.0.0/12)
+	UDPPort          int
+	ExtraUDPPorts    []int
+	InternalUDPPorts []int // локальные loopback-порты процесса (например WG 127.0.0.1:56001) — НЕ открываются в INPUT, но исключаются при проверке занятости
+	TCPPort          int
+	MTU              int // MTU серверного OpkgTunN (0 = 1300 по умолчанию)
+	Subnet           string
+	NATOutIface      string
+	AccessMode       string // "full" (default) | "internet" (изоляция LAN 192.168.0.0/16, 172.16.0.0/12)
 }
 
 type Registry struct {

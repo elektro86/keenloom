@@ -91,12 +91,12 @@ func EncodeLink(p LinkPayload) (string, error) {
 		if dk := strings.TrimSpace(p.DiagKey); dk != "" {
 			q.Set("dk", dk)
 		}
-		// Явный &raw=<port> — Rawline и qWDTT Android подставляют Raw-порт прямо из ссылки (канонически peer + 3).
+		// Явный &raw=<port> — только если задан RawPort или режим raw (не добавляем в mode=wg!).
 		rawPort := p.RawPort
 		if rawPort <= 0 && mode == "raw" {
 			rawPort = p.DTLSPort + OffsetRawPort
 		}
-		if rawPort > 0 {
+		if rawPort > 0 && mode != "wg" {
 			q.Set("raw", strconv.Itoa(rawPort))
 		}
 		if p.DirectPort > 0 {
@@ -174,9 +174,13 @@ func DecodeLink(raw string) (LinkPayload, error) {
 		if hashesRaw == "" {
 			hashesRaw = q.Get("vk")
 		}
-		mode := strings.TrimSpace(q.Get("mode"))
+		mode := strings.ToLower(strings.TrimSpace(q.Get("mode")))
 		if mode == "" {
-			mode = "raw"
+			if rawPort > 0 {
+				mode = "raw"
+			} else {
+				mode = "wg"
+			}
 		}
 		return LinkPayload{
 			Scheme:     scheme,
@@ -238,6 +242,7 @@ func DecodeLink(raw string) (LinkPayload, error) {
 					WGPort:     defaultInt(obj.WG, defaultInt(obj.DTLS, DefaultPeerPort)+OffsetWGPort),
 					ClientPort: defaultInt(obj.Client, 9000),
 					Workers:    obj.Workers,
+					Mode:       "wg",
 					Password:   obj.Password,
 					VKHashes:   splitVKHashes(vkRaw),
 					DiagKey:    obj.DK,
@@ -268,6 +273,7 @@ func DecodeLink(raw string) (LinkPayload, error) {
 		DTLSPort:   dtlsPort,
 		WGPort:     defaultInt(wgPort, dtlsPort+OffsetWGPort),
 		ClientPort: defaultInt(cliPort, 9000),
+		Mode:       "wg",
 		Password:   strings.TrimSpace(parts[4]),
 		VKHashes:   hashes,
 	}, nil

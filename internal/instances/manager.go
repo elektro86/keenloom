@@ -26,14 +26,15 @@ import (
 )
 
 type runningEntry struct {
-	proc      *runtime.ManagedProcess
-	fdServer  *netctrl.FDPassServer
-	ringLog   *runtime.RingLog
-	backoff   *runtime.Backoff
-	startedAt time.Time
-	status    engines.RuntimeStatus
-	fwRule    *netctrl.ServerFirewallRule
-	stopCh    chan struct{}
+	proc             *runtime.ManagedProcess
+	fdServer         *netctrl.FDPassServer
+	ringLog          *runtime.RingLog
+	backoff          *runtime.Backoff
+	startedAt        time.Time
+	status           engines.RuntimeStatus
+	fwRule           *netctrl.ServerFirewallRule
+	internalUDPPorts []int
+	stopCh           chan struct{}
 }
 
 type Manager struct {
@@ -316,6 +317,8 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 		_ = m.opkgTun.SafeDelete(ctx, inst.NDMSIface)
 	}
 	_ = os.RemoveAll(filepath.Join(m.stateDir, id))
+	_ = os.Remove(filepath.Join(m.paths.RunDir, "creds-"+id+".json"))
+	_ = os.Remove(filepath.Join(m.paths.RunDir, "teams-creds-"+id+".json"))
 	if err := m.store.Delete(id); err != nil {
 		return err
 	}
@@ -530,33 +533,50 @@ func (m *Manager) UserLink(id, uid string) (string, error) {
 	return adapter.EncodeUserLink(&inst, target, stateDir)
 }
 
-// UserCSQTTLink возвращает csqtt:// ссылку (для iOS-клиентов vk-turn-proxy-ios / YPtun), если движок её поддерживает.
-func (m *Manager) UserCSQTTLink(id, uid string) (string, bool) {
+// UserAltLink возвращает альтернативную ссылку (csqtt:// для MRTT или wdtt:// для qWDTT WG/Dual)
+// и человекочитаемую подпись вкладки.
+func (m *Manager) UserAltLink(id, uid string) (string, string, bool) {
 	inst, ok := m.store.Get(id)
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	adapter, ok := m.registry.Get(inst.Engine)
 	if !ok {
-		return "", false
+		return "", "", false
+	}
+	var target *engines.ServerUser
+	for i := range inst.Users {
+		if inst.Users[i].ID == uid {
+			target = &inst.Users[i]
+			break
+		}
+	}
+	if target == nil {
+		return "", "", false
 	}
 	type csqttEncoder interface {
 		EncodeCSQTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error)
 	}
-	enc, ok := adapter.(csqttEncoder)
-	if !ok {
-		return "", false
-	}
-	for i := range inst.Users {
-		if inst.Users[i].ID == uid {
-			link, err := enc.EncodeCSQTTUserLink(&inst, &inst.Users[i])
-			if err != nil || link == "" {
-				return "", false
-			}
-			return link, true
+	if enc, ok := adapter.(csqttEncoder); ok {
+		if link, err := enc.EncodeCSQTTUserLink(&inst, target); err == nil && link != "" {
+			return link, "CSQTT", true
 		}
 	}
-	return "", false
+	type wdttEncoder interface {
+		EncodeWDTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error)
+	}
+	if enc, ok := adapter.(wdttEncoder); ok {
+		if link, err := enc.EncodeWDTTUserLink(&inst, target); err == nil && link != "" {
+			return link, "WDTT (iOS / YPtun)", true
+		}
+	}
+	return "", "", false
+}
+
+// UserCSQTTLink оставлена для обратной совместимости.
+func (m *Manager) UserCSQTTLink(id, uid string) (string, bool) {
+	link, _, ok := m.UserAltLink(id, uid)
+	return link, ok
 }
 
 func (m *Manager) Start(ctx context.Context, id string) error {
@@ -604,10 +624,11 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 	}
 
 	var (
-		spec     *runtime.ProcessSpec
-		fdSrv    *netctrl.FDPassServer
-		fwRule   *netctrl.ServerFirewallRule
-		buildErr error
+		spec             *runtime.ProcessSpec
+		fdSrv            *netctrl.FDPassServer
+		fwRule           *netctrl.ServerFirewallRule
+		internalUDPPorts []int
+		buildErr         error
 	)
 
 	if inst.Role == engines.RoleClient {
@@ -654,6 +675,7 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		var fw engines.ServerFirewallPorts
 		spec, fw, buildErr = adapter.BuildServerSpec(ctx, &inst, stateDir, m.cores.BinaryPath, accs)
 		if buildErr == nil {
+			internalUDPPorts = append([]int(nil), fw.InternalUDPPorts...)
 			fwRule = &netctrl.ServerFirewallRule{
 				ID:            inst.ID,
 				KernelIface:   inst.KernelIface,
@@ -667,12 +689,16 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 			if inst.NDMSIface != "" && m.opkgTun != nil {
 				ip, mask, cidrErr := ndms.CIDRToIPMask(fw.Subnet)
 				if cidrErr == nil {
+					srvMTU := fw.MTU
+					if srvMTU <= 0 {
+						srvMTU = 1300
+					}
 					_ = m.opkgTun.EnsureUp(ctx, ndms.OpkgTunSpec{
 						Name:          inst.NDMSIface,
 						Description:   "kl // " + inst.Name,
 						IP:            ip,
 						Mask:          mask,
-						MTU:           1300,
+						MTU:           srvMTU,
 						Public:        false,
 						PermitAll:     true,
 						EnableNAT:     true,
@@ -841,14 +867,15 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		initState = "up"
 	}
 	entry := &runningEntry{
-		proc:      proc,
-		fdServer:  fdSrv,
-		ringLog:   ringLog,
-		backoff:   bo,
-		startedAt: time.Now(),
-		status:    engines.RuntimeStatus{ID: id, State: initState, PID: proc.PID()},
-		fwRule:    fwRule,
-		stopCh:    make(chan struct{}),
+		proc:             proc,
+		fdServer:         fdSrv,
+		ringLog:          ringLog,
+		backoff:          bo,
+		startedAt:        time.Now(),
+		status:           engines.RuntimeStatus{ID: id, State: initState, PID: proc.PID()},
+		fwRule:           fwRule,
+		internalUDPPorts: internalUDPPorts,
+		stopCh:           make(chan struct{}),
 	}
 	m.mu.Lock()
 	m.running[id] = entry
@@ -885,8 +912,9 @@ func (m *Manager) Stop(ctx context.Context, id string) {
 	if m.exits != nil {
 		m.exits.Remove(id)
 	}
-	// Переводим клиентский OpkgTun в down, чтобы выключенный туннель не удерживал статус «в сети».
-	if inst, exists := m.store.Get(id); exists && inst.Role == engines.RoleClient && inst.NDMSIface != "" && m.opkgTun != nil {
+	// Переводим OpkgTun остановленного туннеля в down, чтобы не удерживал статус «в сети»
+	// и не оставлял активный серверный интерфейс при остановленном процессе.
+	if inst, exists := m.store.Get(id); exists && inst.NDMSIface != "" && m.opkgTun != nil {
 		if derr := m.opkgTun.SetDown(ctx, inst.NDMSIface); derr != nil {
 			log.Printf("[keenloom] OpkgTun SetDown(%s) on stop: %v", inst.NDMSIface, derr)
 		}

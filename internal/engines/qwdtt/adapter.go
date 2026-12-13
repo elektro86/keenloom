@@ -20,20 +20,49 @@ import (
 
 // Каноническая 4-портовая схема qWDTT (соответствует SpaceNeuroX/proxy-turn-vk-android):
 //   - DTLS   = peer + 0 (56000): ping/diag сервера и WG-over-DTLS
-//   - WG     = peer + 1 (56001): внутренний UDP-порт WireGuard (резерв под будущий режим WG)
-//   - Direct = peer + 2 (56002): UDP-порт без DTLS / -notls (резерв под будущий режим WG)
-//   - RAW    = peer + 3 (56003): активный UDP-порт RAW-IP туннеля (-raw-only / -mode rawtun)
+//   - WG     = peer + 1 (56001): внутренний loopback UDP-порт WireGuard (127.0.0.1)
+//   - Direct = peer + 2 (56002): UDP-порт WG без DTLS (-notls)
+//   - RAW    = peer + 3 (56003): UDP-порт RAW-IP туннеля (-raw-only / Dual / -mode rawtun)
 const (
 	DefaultPeerPort = 56000
 	OffsetWGPort    = 1
 	OffsetDirect    = 2
 	OffsetRawPort   = 3
+	DefaultMTU      = 1280
+
+	ModeRaw  = "raw"
+	ModeWG   = "wg"
+	ModeDual = "dual"
 )
+
+// NormalizeServerMode приводит режим сервера к одному из raw|wg|dual.
+// Пустое значение трактуется как "raw" для 100% обратной совместимости со старыми конфигами.
+func NormalizeServerMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case ModeWG:
+		return ModeWG
+	case ModeDual:
+		return ModeDual
+	default:
+		return ModeRaw
+	}
+}
+
+// NormalizeClientMode приводит режим клиента к raw|wg (по умолчанию raw).
+func NormalizeClientMode(mode string) string {
+	if strings.EqualFold(strings.TrimSpace(mode), ModeWG) {
+		return ModeWG
+	}
+	return ModeRaw
+}
 
 type ClientConfig struct {
 	Host            string   `json:"host"`
-	PeerPort        int      `json:"peerPort"`
+	Mode            string   `json:"mode,omitempty"`   // "raw" (default) | "wg"
+	NoTLS           bool     `json:"noTls,omitempty"`  // Direct (-notls) для mode="wg"
+	PeerPort        int      `json:"peerPort"`         // RAW-порт (или fallback для старых конфигов)
 	DTLSPort        int      `json:"dtlsPort,omitempty"`
+	WGPort          int      `json:"wgPort,omitempty"`
 	DirectPort      int      `json:"directPort,omitempty"`
 	RawPortExplicit bool     `json:"rawPortExplicit,omitempty"`
 	Password        string   `json:"password"`
@@ -47,13 +76,16 @@ type ClientConfig struct {
 
 type ServerConfig struct {
 	ExternalHost   string `json:"externalHost"`
-	UDPPort        int    `json:"udpPort"`
-	RawPort        int    `json:"rawPort,omitempty"`
-	Subnet         string `json:"subnet"`      // "10.77.66.1/24"
-	DNS            string `json:"dns"`         // "8.8.8.8"
-	NATOutIface    string `json:"natOutIface"`             // "" = auto
-	AccessMode     string `json:"accessMode,omitempty"`    // "full" | "internet"
-	RoutingPolicy  string `json:"routingPolicy,omitempty"` // "" = системная, либо "Policy0", "Policy1", ...
+	Mode           string `json:"mode,omitempty"`       // "raw" (default) | "wg" | "dual"
+	UDPPort        int    `json:"udpPort"`              // DTLS-порт (peer + 0)
+	WGPort         int    `json:"wgPort,omitempty"`     // внутренний loopback WG-порт (peer + 1)
+	DirectPort     int    `json:"directPort,omitempty"` // Direct -notls порт (peer + 2); < 0 = выкл
+	RawPort        int    `json:"rawPort,omitempty"`    // RAW-порт (peer + 3)
+	Subnet         string `json:"subnet"`               // "10.77.66.1/24"
+	DNS            string `json:"dns"`                  // "8.8.8.8"
+	NATOutIface    string `json:"natOutIface"`          // "" = auto
+	AccessMode     string `json:"accessMode,omitempty"` // "full" | "internet"
+	RoutingPolicy  string `json:"routingPolicy,omitempty"`
 	DefaultHash    string `json:"defaultVkHash,omitempty"`
 	DefaultWorkers int    `json:"defaultWorkers,omitempty"`
 }
@@ -78,15 +110,30 @@ func (a *Adapter) DecodeLink(raw string) (*engines.DecodedLink, error) {
 	if err != nil {
 		return nil, err
 	}
-	peerPort := p.DTLSPort
-	if p.RawPort > 0 {
-		peerPort = p.RawPort
+	mode := ModeRaw
+	noTLS := false
+	if p.Scheme == "wdtt" || strings.EqualFold(p.Mode, ModeWG) {
+		mode = ModeWG
+		noTLS = p.DirectPort > 0
 	}
+
+	peerPort := p.DTLSPort
+	if mode == ModeRaw {
+		if p.RawPort > 0 {
+			peerPort = p.RawPort
+		}
+	} else if noTLS && p.DirectPort > 0 {
+		peerPort = p.DirectPort
+	}
+
 	workers := engines.NormalizeWorkers(p.Workers, goRuntime.GOARCH)
 	cfgBytes, _ := json.Marshal(ClientConfig{
 		Host:            p.Host,
+		Mode:            mode,
+		NoTLS:           noTLS,
 		PeerPort:        peerPort,
 		DTLSPort:        p.DTLSPort,
+		WGPort:          p.WGPort,
 		DirectPort:      p.DirectPort,
 		RawPortExplicit: p.RawPort > 0,
 		Password:        p.Password,
@@ -108,6 +155,32 @@ func (a *Adapter) DecodeLink(raw string) (*engines.DecodedLink, error) {
 	}, nil
 }
 
+func (a *Adapter) resolveServerPorts(cfg ServerConfig) (mode string, dtlsPort, wgPort, directPort, rawPort int) {
+	mode = NormalizeServerMode(cfg.Mode)
+	dtlsPort = cfg.UDPPort
+	if dtlsPort <= 0 {
+		dtlsPort = DefaultPeerPort
+	}
+	if mode == ModeWG || mode == ModeDual {
+		wgPort = cfg.WGPort
+		if wgPort <= 0 {
+			wgPort = dtlsPort + OffsetWGPort
+		}
+		if cfg.DirectPort > 0 {
+			directPort = cfg.DirectPort
+		} else if cfg.DirectPort == 0 {
+			directPort = dtlsPort + OffsetDirect
+		}
+	}
+	if mode == ModeRaw || mode == ModeDual {
+		rawPort = cfg.RawPort
+		if rawPort <= 0 {
+			rawPort = dtlsPort + OffsetRawPort
+		}
+	}
+	return mode, dtlsPort, wgPort, directPort, rawPort
+}
+
 func (a *Adapter) EncodeUserLink(inst *engines.Instance, user *engines.ServerUser, _ string) (string, error) {
 	var cfg ServerConfig
 	if err := json.Unmarshal(inst.Config, &cfg); err != nil {
@@ -124,23 +197,52 @@ func (a *Adapter) EncodeUserLink(inst *engines.Instance, user *engines.ServerUse
 		workers = cfg.DefaultWorkers
 	}
 	workers = engines.NormalizeWorkers(workers, goRuntime.GOARCH)
-	dtlsPort := cfg.UDPPort
-	if dtlsPort <= 0 {
-		dtlsPort = DefaultPeerPort
-	}
-	rawPort := cfg.RawPort
-	if rawPort <= 0 {
-		rawPort = dtlsPort + OffsetRawPort
+	mode, dtlsPort, wgPort, directPort, rawPort := a.resolveServerPorts(cfg)
+	linkMode := ModeRaw
+	if mode == ModeWG {
+		linkMode = ModeWG
 	}
 	return EncodeLink(LinkPayload{
 		Scheme:     "qwdtt",
 		Name:       user.Name,
 		Host:       cfg.ExternalHost,
 		DTLSPort:   dtlsPort,
+		WGPort:     wgPort,
+		DirectPort: directPort,
 		RawPort:    rawPort,
 		ClientPort: 9000,
 		Workers:    workers,
-		Mode:       "raw",
+		Mode:       linkMode,
+		Password:   user.Password,
+		VKHashes:   hashes,
+	})
+}
+
+// EncodeWDTTUserLink возвращает классическую ссылку wdtt:// для клиентов, работающих
+// только через GETCONF/WireGuard (YPtun, vk-turn-proxy-ios). Доступна в режимах wg и dual.
+func (a *Adapter) EncodeWDTTUserLink(inst *engines.Instance, user *engines.ServerUser) (string, error) {
+	var cfg ServerConfig
+	if err := json.Unmarshal(inst.Config, &cfg); err != nil {
+		return "", err
+	}
+	mode, dtlsPort, wgPort, _, _ := a.resolveServerPorts(cfg)
+	if mode == ModeRaw {
+		return "", nil
+	}
+	var hashes []string
+	if user.VKHash != "" {
+		hashes = append(hashes, user.VKHash)
+	} else if cfg.DefaultHash != "" {
+		hashes = append(hashes, cfg.DefaultHash)
+	}
+	return EncodeLink(LinkPayload{
+		Scheme:     "wdtt",
+		Name:       user.Name,
+		Host:       cfg.ExternalHost,
+		DTLSPort:   dtlsPort,
+		WGPort:     wgPort,
+		ClientPort: 9000,
+		Mode:       ModeWG,
 		Password:   user.Password,
 		VKHashes:   hashes,
 	})
@@ -160,8 +262,26 @@ func (a *Adapter) BuildClientSpec(
 	if cfg.Host == "" || cfg.Password == "" {
 		return nil, errors.New("qwdtt client: не заданы host или password")
 	}
-	if cfg.PeerPort == 0 {
-		cfg.PeerPort = DefaultPeerPort + OffsetRawPort
+	mode := NormalizeClientMode(cfg.Mode)
+	targetPort := cfg.PeerPort
+	if mode == ModeWG {
+		if cfg.NoTLS {
+			if cfg.DirectPort > 0 {
+				targetPort = cfg.DirectPort
+			} else if cfg.DTLSPort > 0 {
+				targetPort = cfg.DTLSPort + OffsetDirect
+			} else if targetPort == 0 {
+				targetPort = DefaultPeerPort + OffsetDirect
+			}
+		} else {
+			if cfg.DTLSPort > 0 {
+				targetPort = cfg.DTLSPort
+			} else if targetPort == 0 {
+				targetPort = DefaultPeerPort
+			}
+		}
+	} else if targetPort == 0 {
+		targetPort = DefaultPeerPort + OffsetRawPort
 	}
 	cfg.Workers = engines.NormalizeWorkers(cfg.Workers, goRuntime.GOARCH)
 
@@ -174,13 +294,29 @@ func (a *Adapter) BuildClientSpec(
 	}
 
 	bin := bins("qwdtt", "qwdtt-client")
-	args := []string{
-		"-mode", "rawtun",
-		"-peer", fmt.Sprintf("%s:%d", cfg.Host, cfg.PeerPort),
-		"-password", cfg.Password,
-		"-device-id", cfg.DeviceID,
-		"-n", strconv.Itoa(cfg.Workers),
-		"-tun-fd-sock", tunSockPath,
+	var args []string
+	if mode == ModeWG {
+		args = []string{
+			"-mode", "wgtun",
+			"-listen", "127.0.0.1:0",
+			"-peer", fmt.Sprintf("%s:%d", cfg.Host, targetPort),
+			"-password", cfg.Password,
+			"-device-id", cfg.DeviceID,
+			"-n", strconv.Itoa(cfg.Workers),
+			"-tun-fd-sock", tunSockPath,
+		}
+		if cfg.NoTLS {
+			args = append(args, "-notls")
+		}
+	} else {
+		args = []string{
+			"-mode", "rawtun",
+			"-peer", fmt.Sprintf("%s:%d", cfg.Host, targetPort),
+			"-password", cfg.Password,
+			"-device-id", cfg.DeviceID,
+			"-n", strconv.Itoa(cfg.Workers),
+			"-tun-fd-sock", tunSockPath,
+		}
 	}
 
 	if inst.AuthMode == engines.AuthVKTeams {
@@ -259,28 +395,74 @@ func (a *Adapter) BuildServerSpec(
 		return nil, engines.ServerFirewallPorts{}, err
 	}
 
-	rawPort := cfg.RawPort
-	if rawPort <= 0 {
-		rawPort = cfg.UDPPort + OffsetRawPort
-	}
+	mode, dtlsPort, wgPort, directPort, rawPort := a.resolveServerPorts(cfg)
 	bin := bins("qwdtt", "qwdtt-server")
-	args := []string{
-		"-no-nat",
-		"-raw-only",
-		"-listen", fmt.Sprintf("0.0.0.0:%d", cfg.UDPPort),
-		"-listen-raw", fmt.Sprintf("0.0.0.0:%d", rawPort),
-		"-raw-iface", inst.KernelIface,
-		"-tun-addr", cfg.Subnet,
-		"-config-dir", stateDir,
-		"-dns", cfg.DNS,
+	var (
+		args          []string
+		extraUDPPorts []int
+		internalPorts []int
+	)
+
+	switch mode {
+	case ModeWG:
+		args = []string{
+			"-no-nat",
+			"-no-profile-api",
+			"-listen", fmt.Sprintf("0.0.0.0:%d", dtlsPort),
+			"-wg-port", strconv.Itoa(wgPort),
+			"-wg-iface", inst.KernelIface,
+			"-wg-addr", cfg.Subnet,
+			"-config-dir", stateDir,
+			"-dns", cfg.DNS,
+		}
+		internalPorts = append(internalPorts, wgPort)
+		if directPort > 0 {
+			args = append(args, "-listen-direct", fmt.Sprintf("0.0.0.0:%d", directPort))
+			extraUDPPorts = append(extraUDPPorts, directPort)
+		}
+	case ModeDual:
+		// Один OpkgTunN и одна подсеть: sharedTunMux обслуживает и RAW, и WG в одном процессе.
+		args = []string{
+			"-no-nat",
+			"-no-profile-api",
+			"-listen", fmt.Sprintf("0.0.0.0:%d", dtlsPort),
+			"-wg-port", strconv.Itoa(wgPort),
+			"-listen-raw", fmt.Sprintf("0.0.0.0:%d", rawPort),
+			"-wg-iface", inst.KernelIface,
+			"-wg-addr", cfg.Subnet,
+			"-raw-iface", inst.KernelIface,
+			"-tun-addr", cfg.Subnet,
+			"-config-dir", stateDir,
+			"-dns", cfg.DNS,
+		}
+		internalPorts = append(internalPorts, wgPort)
+		if directPort > 0 {
+			args = append(args, "-listen-direct", fmt.Sprintf("0.0.0.0:%d", directPort))
+			extraUDPPorts = append(extraUDPPorts, directPort)
+		}
+		extraUDPPorts = append(extraUDPPorts, rawPort)
+	default: // ModeRaw — без wireguard-go, без wgPort и без Direct
+		args = []string{
+			"-no-nat",
+			"-raw-only",
+			"-listen", fmt.Sprintf("0.0.0.0:%d", dtlsPort),
+			"-listen-raw", fmt.Sprintf("0.0.0.0:%d", rawPort),
+			"-raw-iface", inst.KernelIface,
+			"-tun-addr", cfg.Subnet,
+			"-config-dir", stateDir,
+			"-dns", cfg.DNS,
+		}
+		extraUDPPorts = append(extraUDPPorts, rawPort)
 	}
 
 	fw := engines.ServerFirewallPorts{
-		UDPPort:       cfg.UDPPort,
-		ExtraUDPPorts: []int{rawPort},
-		Subnet:        cfg.Subnet,
-		NATOutIface:   cfg.NATOutIface,
-		AccessMode:    cfg.AccessMode,
+		UDPPort:          dtlsPort,
+		ExtraUDPPorts:    extraUDPPorts,
+		InternalUDPPorts: internalPorts,
+		MTU:              DefaultMTU,
+		Subnet:           cfg.Subnet,
+		NATOutIface:      cfg.NATOutIface,
+		AccessMode:       cfg.AccessMode,
 	}
 	return &runtime.ProcessSpec{
 		ID:              inst.ID,
