@@ -119,7 +119,7 @@ function createAppStore() {
 		const id = ++toastSeq;
 		const formatted = capitalizeFirst(text);
 		toasts = [...toasts, { id, text: formatted, kind }];
-		const ttl = kind === 'error' ? 5200 : 3600;
+		const ttl = kind === 'error' || kind === 'warn' ? 5600 : 3600;
 		setTimeout(() => {
 			toasts = toasts.filter((t) => t.id !== id);
 		}, ttl);

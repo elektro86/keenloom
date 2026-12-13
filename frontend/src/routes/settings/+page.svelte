@@ -22,6 +22,7 @@
 
 	let busyCompId = $state<string | null>(null);
 	let busyArtifactKey = $state<string | null>(null);
+	let restartHintByComp = $state<Record<string, string[]>>({});
 	let refreshingComps = $state(false);
 	let autoRefreshedManifest = $state(false);
 	let installWizardId = $state<string | null>(null);
@@ -351,13 +352,53 @@
 		}
 	}
 
+	function markCoreRestartHint(compId: string, engine: string) {
+		const cur = restartHintByComp[compId] ?? [];
+		if (cur.includes(engine)) return;
+		restartHintByComp = {
+			...restartHintByComp,
+			[compId]: [...cur, engine]
+		};
+	}
+
+	function clearCoreRestartHint(compId: string, engine?: string) {
+		const cur = restartHintByComp[compId];
+		if (!cur || cur.length === 0) return;
+		if (!engine) {
+			const next = { ...restartHintByComp };
+			delete next[compId];
+			restartHintByComp = next;
+			return;
+		}
+		const filtered = cur.filter((e) => e !== engine);
+		if (filtered.length === 0) {
+			const next = { ...restartHintByComp };
+			delete next[compId];
+			restartHintByComp = next;
+		} else {
+			restartHintByComp = { ...restartHintByComp, [compId]: filtered };
+		}
+	}
+
 	async function installArtifact(comp: ComponentInfo, engine: string) {
 		const key = `${comp.id}:${engine}`;
+		const prevCore = comp.cores?.find((c) => c.engine === engine);
+		const wasInstalled = Boolean(prevCore?.installed);
+		const hadUpdate = Boolean(prevCore?.updateAvailable);
+		const needsRestartHint = wasInstalled || (comp.summary?.activeCount ?? 0) > 0;
 		busyArtifactKey = key;
 		try {
 			await api.installComponentArtifact(comp.id, engine);
 			await app.refreshComponents();
-			app.notifySuccess(`Ядро ${engine.toUpperCase()} установлено`);
+			if (needsRestartHint) {
+				markCoreRestartHint(comp.id, engine);
+				app.notify(
+					`Ядро ${engine.toUpperCase()} ${hadUpdate ? 'обновлено' : 'переустановлено'} — перезапустите запущенные туннели и серверы, чтобы применить новую версию`,
+					'warn'
+				);
+			} else {
+				app.notifySuccess(`Ядро ${engine.toUpperCase()} установлено`);
+			}
 		} catch (err) {
 			app.notifyError(err instanceof APIError ? err.message : `Ошибка установки ядра ${engine}`);
 		} finally {
@@ -370,6 +411,8 @@
 		const file = input.files?.[0];
 		if (!file) return;
 		const key = `${comp.id}:${engine}`;
+		const prevCore = comp.cores?.find((c) => c.engine === engine);
+		const needsRestartHint = Boolean(prevCore?.installed) || (comp.summary?.activeCount ?? 0) > 0;
 		busyArtifactKey = key;
 		try {
 			const fd = new FormData();
@@ -385,7 +428,15 @@
 			const data = await res.json().catch(() => ({}));
 			if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 			await app.refreshComponents();
-			app.notifySuccess(`Архив ядра ${engine.toUpperCase()} загружен и распакован`);
+			if (needsRestartHint) {
+				markCoreRestartHint(comp.id, engine);
+				app.notify(
+					`Архив ядра ${engine.toUpperCase()} загружен — перезапустите запущенные туннели и серверы, чтобы применить новую версию`,
+					'warn'
+				);
+			} else {
+				app.notifySuccess(`Архив ядра ${engine.toUpperCase()} загружен и распакован`);
+			}
 		} catch (err) {
 			app.notifyError(err instanceof Error ? err.message : 'Ошибка загрузки архива ядра');
 		} finally {
@@ -399,6 +450,7 @@
 		busyArtifactKey = key;
 		try {
 			await api.deleteComponentArtifact(comp.id, engine);
+			clearCoreRestartHint(comp.id, engine);
 			await app.refreshComponents();
 			app.notify(`Ядро ${engine.toUpperCase()} удалено`);
 		} catch (err) {
@@ -953,6 +1005,42 @@
 													</div>
 												{/each}
 											</div>
+											{#if (restartHintByComp[comp.id]?.length ?? 0) > 0}
+												{@const updatedEngines = restartHintByComp[comp.id]}
+												<div
+													class="p-3 rounded-md border flex items-center justify-between gap-3 flex-wrap text-[13px]"
+													style="background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 38%, transparent); color: var(--warn);"
+												>
+													<div class="flex items-start gap-2 min-w-0 flex-1">
+														<svg class="flex-none mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+															<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+															<line x1="12" y1="9" x2="12" y2="13" />
+															<line x1="12" y1="17" x2="12.01" y2="17" />
+														</svg>
+														<span>
+															<strong>Перезапустите запущенные туннели и серверы:</strong>
+															{updatedEngines.length === 1
+																? `ядро ${updatedEngines[0].toUpperCase()} обновлено на диске`
+																: `ядра ${updatedEngines.map((e) => e.toUpperCase()).join(', ')} обновлены на диске`},
+															но уже работающие процессы продолжат использовать прежнюю версию до перезапуска.
+														</span>
+													</div>
+													<div class="flex items-center gap-2 flex-none">
+														{#if comp.enabled && comp.nav}
+															<a href={comp.nav.href} class="kl-btn kl-btn-sm no-underline">
+																Перейти в {comp.name} →
+															</a>
+														{/if}
+														<button
+															type="button"
+															class="kl-btn kl-btn-sm"
+															onclick={() => clearCoreRestartHint(comp.id)}
+														>
+															Понятно
+														</button>
+													</div>
+												</div>
+											{/if}
 										</div>
 									{/if}
 
