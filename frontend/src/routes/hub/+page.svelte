@@ -35,7 +35,7 @@
 	let hubHost = $state('');
 	let hubSubnet = $state('10.100.0.1/24');
 	let hubWGPort = $state(51820);
-	let hubEnableASC = $state(false);
+	let hubEnableASC = $state(true);
 	let hubCtrlPort = $state(9443);
 	let hubAutoApprove = $state(true);
 	let hubAllowS2S = $state(false);
