@@ -791,7 +791,8 @@
 		<button type="button" role="tab" class="kl-tab" aria-selected={addTab === 'main'} onclick={() => (addTab = 'main')}>Основные</button>
 		<button type="button" role="tab" class="kl-tab" aria-selected={addTab === 'net'} onclick={() => (addTab = 'net')}>Сеть и порты</button>
 	</div>
-	<form onsubmit={createServer} class="p-5 flex flex-col gap-3.5 overflow-y-auto max-h-[calc(100dvh-175px)]">
+	<form onsubmit={createServer} class="kl-dialog-form">
+		<div class="kl-dialog-body">
 		{#if addTab === 'main'}
 			<div class="kl-section">
 				<div class="kl-section-head">
@@ -937,14 +938,14 @@
 
 					<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
 						<div class="flex flex-col gap-1.5">
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								<span class="kl-active-dot"></span>
 								<label for="srvUdp" class="kl-label">DTLS</label>
 								<InfoTip text="Основной UDP-порт сервера (WG-over-DTLS, ping/diag)." />
 							</div>
 							<input
 								id="srvUdp"
-								class="kl-input mono kl-port-active"
+								class="kl-input mono kl-port-active mt-auto"
 								type="number"
 								min="1"
 								max="65532"
@@ -958,14 +959,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={srvMode === 'raw'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if srvMode !== 'raw'}<span class="kl-active-dot"></span>{/if}
-								<label for="srvWgPort" class="kl-label">WG (127.0.0.1)</label>
-								<InfoTip text="Внутренний loopback-порт WireGuard (закрыт снаружи и в LAN). В режиме RAW не используется и не открывается." />
+								<label for="srvWgPort" class="kl-label">WG</label>
+								<InfoTip text="Внутренний loopback-порт WireGuard (127.0.0.1, закрыт снаружи и в LAN). В режиме RAW не используется и не открывается." />
 							</div>
 							<input
 								id="srvWgPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={srvMode !== 'raw'}
 								type="number"
 								min="1"
@@ -977,14 +978,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={srvMode === 'raw'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if srvMode !== 'raw' && Number(srvDirectPort) > 0}<span class="kl-active-dot"></span>{/if}
-								<label for="srvDirectPort" class="kl-label">Direct (-notls)</label>
-								<InfoTip text="Прямой UDP-порт WG без DTLS (ниже задержка и CPU). Укажите 0, чтобы отключить Direct." />
+								<label for="srvDirectPort" class="kl-label">Direct</label>
+								<InfoTip text="Прямой UDP-порт WireGuard без DTLS (-notls; ниже задержка и CPU). Укажите 0, чтобы отключить Direct." />
 							</div>
 							<input
 								id="srvDirectPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={srvMode !== 'raw' && Number(srvDirectPort) > 0}
 								type="number"
 								min="0"
@@ -995,14 +996,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={srvMode === 'wg'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if srvMode !== 'wg'}<span class="kl-active-dot"></span>{/if}
 								<label for="srvRawPort" class="kl-label">RAW</label>
-								<InfoTip text="UDP-порт RAW-IP туннеля без WireGuard (обычно основной + 3)." />
+								<InfoTip text="UDP-порт RAW-IP туннеля без WireGuard (обычно DTLS + 3). В режиме WG не используется." />
 							</div>
 							<input
 								id="srvRawPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={srvMode !== 'wg'}
 								type="number"
 								min="1"
@@ -1050,7 +1051,9 @@
 			</div>
 		{/if}
 
-		<div class="flex items-center justify-between gap-2 pt-2 border-t flex-wrap" style="border-color: var(--border);">
+		</div>
+
+		<div class="kl-dialog-footer">
 			<span class="mono text-[12px]" style="color: var(--text-faint);">
 				{loadingSuggest ? 'подбор портов…' : addAdvPreview}
 			</span>
@@ -1087,7 +1090,8 @@
 		</button>
 	</div>
 
-	<form onsubmit={saveEdit} class="p-5 flex flex-col gap-3.5 overflow-y-auto max-h-[calc(100dvh-160px)]">
+	<form onsubmit={saveEdit} class="kl-dialog-form">
+		<div class="kl-dialog-body">
 		{#if editTab === 'main'}
 			<div class="kl-section">
 				<div class="kl-section-head">
@@ -1217,22 +1221,22 @@
 
 					<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
 						<div class="flex flex-col gap-1.5">
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								<span class="kl-active-dot"></span>
 								<label for="editSrvUdp" class="kl-label">DTLS</label>
 								<InfoTip text="Основной UDP-порт сервера (WG-over-DTLS и диагностика)." />
 							</div>
-							<input id="editSrvUdp" class="kl-input mono kl-port-active" type="number" min="1" max="65532" bind:value={editUdp} required />
+							<input id="editSrvUdp" class="kl-input mono kl-port-active mt-auto" type="number" min="1" max="65532" bind:value={editUdp} required />
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editMode === 'raw'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if editMode !== 'raw'}<span class="kl-active-dot"></span>{/if}
-								<label for="editSrvWgPort" class="kl-label">WG (127.0.0.1)</label>
-								<InfoTip text="Внутренний loopback-порт WireGuard (закрыт снаружи). В режиме RAW не используется." />
+								<label for="editSrvWgPort" class="kl-label">WG</label>
+								<InfoTip text="Внутренний loopback-порт WireGuard (127.0.0.1, закрыт снаружи). В режиме RAW не используется." />
 							</div>
 							<input
 								id="editSrvWgPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={editMode !== 'raw'}
 								type="number"
 								min="1"
@@ -1243,14 +1247,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editMode === 'raw'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if editMode !== 'raw' && Number(editDirectPort) > 0}<span class="kl-active-dot"></span>{/if}
-								<label for="editSrvDirectPort" class="kl-label">Direct (-notls)</label>
-								<InfoTip text="Прямой порт WG без DTLS (0 = отключён)." />
+								<label for="editSrvDirectPort" class="kl-label">Direct</label>
+								<InfoTip text="Прямой UDP-порт WireGuard без DTLS (-notls). Укажите 0, чтобы отключить." />
 							</div>
 							<input
 								id="editSrvDirectPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={editMode !== 'raw' && Number(editDirectPort) > 0}
 								type="number"
 								min="0"
@@ -1260,14 +1264,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editMode === 'wg'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if editMode !== 'wg'}<span class="kl-active-dot"></span>{/if}
 								<label for="editSrvRawPort" class="kl-label">RAW</label>
-								<InfoTip text="UDP-порт RAW-IP туннеля (обычно основной + 3)." />
+								<InfoTip text="UDP-порт RAW-IP туннеля (обычно DTLS + 3). В режиме WG не используется." />
 							</div>
 							<input
 								id="editSrvRawPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={editMode !== 'wg'}
 								type="number"
 								min="1"
@@ -1314,7 +1318,9 @@
 			</div>
 		{/if}
 
-		<div class="flex items-center justify-between gap-2 pt-2 border-t flex-wrap" style="border-color: var(--border);">
+		</div>
+
+		<div class="kl-dialog-footer">
 			<span class="kl-hint">Запущенный сервер перезапустится после сохранения.</span>
 			<div class="flex gap-2 ml-auto">
 				<button type="button" class="kl-btn" onclick={() => editDlg?.close()}>Отмена</button>

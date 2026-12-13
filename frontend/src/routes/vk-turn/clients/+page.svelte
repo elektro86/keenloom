@@ -646,7 +646,7 @@
 	</div>
 
 	{#if addStep === 1}
-		<div class="p-5 flex flex-col gap-3.5">
+		<div class="kl-dialog-scroll p-5 flex flex-col gap-3.5">
 			<div class="flex flex-col gap-1.5">
 				<label for="rawLink" class="kl-label">Ссылка подключения (<span class="mono">mrtt://</span>, <span class="mono">qwdtt://</span> или <span class="mono">wdtt://</span>)</label>
 				<textarea
@@ -678,7 +678,8 @@
 			<button type="button" role="tab" class="kl-tab" aria-selected={addTab === 'tuning'} onclick={() => (addTab = 'tuning')}>Тюнинг</button>
 		</div>
 
-		<form onsubmit={createClient} class="p-5 flex flex-col gap-3.5 overflow-y-auto max-h-[calc(100dvh-215px)]">
+		<form onsubmit={createClient} class="kl-dialog-form">
+			<div class="kl-dialog-body">
 			{#if addTab === 'main'}
 				<div
 					class="px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap"
@@ -835,14 +836,14 @@
 					{#if decoded.engine === 'qwdtt'}
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
 							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'raw'}>
-								<div class="kl-label-row">
+								<div class="kl-label-row whitespace-nowrap">
 									{#if cliQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
-									<label for="cliPort" class="kl-label">Порт RAW</label>
-									<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно основной + 3)." />
+									<label for="cliPort" class="kl-label">RAW</label>
+									<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно DTLS + 3)." />
 								</div>
 								<input
 									id="cliPort"
-									class="kl-input mono"
+									class="kl-input mono mt-auto"
 									class:kl-port-active={cliQwdttMode === 'raw'}
 									type="number"
 									min="1"
@@ -853,14 +854,14 @@
 								/>
 							</div>
 							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'wg' || cliNoTls}>
-								<div class="kl-label-row">
+								<div class="kl-label-row whitespace-nowrap">
 									{#if cliQwdttMode === 'wg' && !cliNoTls}<span class="kl-active-dot"></span>{/if}
-									<label for="cliDtls" class="kl-label">Порт DTLS</label>
+									<label for="cliDtls" class="kl-label">DTLS</label>
 									<InfoTip text="Основной UDP-порт сервера для WG-over-DTLS." />
 								</div>
 								<input
 									id="cliDtls"
-									class="kl-input mono"
+									class="kl-input mono mt-auto"
 									class:kl-port-active={cliQwdttMode === 'wg' && !cliNoTls}
 									type="number"
 									min="0"
@@ -870,14 +871,14 @@
 								/>
 							</div>
 							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'wg' || !cliNoTls}>
-								<div class="kl-label-row">
+								<div class="kl-label-row whitespace-nowrap">
 									{#if cliQwdttMode === 'wg' && cliNoTls}<span class="kl-active-dot"></span>{/if}
-									<label for="cliDirect" class="kl-label">Порт Direct</label>
-									<InfoTip text="Прямой UDP-порт WG без DTLS (обычно основной + 2)." />
+									<label for="cliDirect" class="kl-label">Direct</label>
+									<InfoTip text="Прямой UDP-порт WireGuard без DTLS (-notls; обычно DTLS + 2)." />
 								</div>
 								<input
 									id="cliDirect"
-									class="kl-input mono"
+									class="kl-input mono mt-auto"
 									class:kl-port-active={cliQwdttMode === 'wg' && cliNoTls}
 									type="number"
 									min="0"
@@ -998,7 +999,9 @@
 				</div>
 			{/if}
 
-			<div class="flex justify-between items-center pt-2 border-t gap-2 flex-wrap" style="border-color: var(--border);">
+			</div>
+
+			<div class="kl-dialog-footer">
 				<button type="button" class="kl-btn" onclick={() => (addStep = 1)}>← Назад</button>
 				<span class="mono text-[12px]" style="color: var(--text-faint);">
 					{cliWorkers} пот. · {cliTransport.toUpperCase()} · {cliObfs === 'unified' ? 'микс' : cliObfs === 'video' ? 'видео' : 'аудио'}
@@ -1039,7 +1042,8 @@
 		</button>
 	</div>
 
-	<form onsubmit={saveEdit} class="p-5 flex flex-col gap-3.5 overflow-y-auto max-h-[calc(100dvh-160px)]">
+	<form onsubmit={saveEdit} class="kl-dialog-form">
+		<div class="kl-dialog-body">
 		{#if editTab === 'main'}
 			<div class="kl-section">
 				<div class="kl-section-head">
@@ -1190,14 +1194,14 @@
 				{#if editEngine === 'qwdtt'}
 					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'raw'}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if editQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
-								<label for="editCliPort" class="kl-label">Порт RAW</label>
-								<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно основной + 3)." />
+								<label for="editCliPort" class="kl-label">RAW</label>
+								<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно DTLS + 3)." />
 							</div>
 							<input
 								id="editCliPort"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={editQwdttMode === 'raw'}
 								type="number"
 								min="1"
@@ -1208,14 +1212,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'wg' || editNoTls}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if editQwdttMode === 'wg' && !editNoTls}<span class="kl-active-dot"></span>{/if}
-								<label for="editCliDtls" class="kl-label">Порт DTLS</label>
+								<label for="editCliDtls" class="kl-label">DTLS</label>
 								<InfoTip text="Основной UDP-порт сервера для WG-over-DTLS." />
 							</div>
 							<input
 								id="editCliDtls"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={editQwdttMode === 'wg' && !editNoTls}
 								type="number"
 								min="0"
@@ -1225,14 +1229,14 @@
 							/>
 						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'wg' || !editNoTls}>
-							<div class="kl-label-row">
+							<div class="kl-label-row whitespace-nowrap">
 								{#if editQwdttMode === 'wg' && editNoTls}<span class="kl-active-dot"></span>{/if}
-								<label for="editCliDirect" class="kl-label">Порт Direct</label>
-								<InfoTip text="Прямой UDP-порт WG без DTLS (обычно основной + 2)." />
+								<label for="editCliDirect" class="kl-label">Direct</label>
+								<InfoTip text="Прямой UDP-порт WireGuard без DTLS (-notls; обычно DTLS + 2)." />
 							</div>
 							<input
 								id="editCliDirect"
-								class="kl-input mono"
+								class="kl-input mono mt-auto"
 								class:kl-port-active={editQwdttMode === 'wg' && editNoTls}
 								type="number"
 								min="0"
@@ -1381,7 +1385,9 @@
 			</div>
 		{/if}
 
-		<div class="flex justify-between items-center gap-2 pt-3 mt-1 border-t flex-wrap" style="border-color: var(--border);">
+		</div>
+
+		<div class="kl-dialog-footer">
 			<span class="kl-hint">Запущенный клиент перезапустится после сохранения.</span>
 			<div class="flex gap-2 ml-auto">
 				<button type="button" class="kl-btn" onclick={() => editDlg?.close()}>Отмена</button>
