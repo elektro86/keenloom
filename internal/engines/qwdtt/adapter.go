@@ -76,15 +76,17 @@ type ClientConfig struct {
 
 type ServerConfig struct {
 	ExternalHost   string `json:"externalHost"`
-	Mode           string `json:"mode,omitempty"`       // "raw" (default) | "wg" | "dual"
-	UDPPort        int    `json:"udpPort"`              // DTLS-порт (peer + 0)
-	WGPort         int    `json:"wgPort,omitempty"`     // внутренний loopback WG-порт (peer + 1)
-	DirectPort     int    `json:"directPort,omitempty"` // Direct -notls порт (peer + 2); < 0 = выкл
-	RawPort        int    `json:"rawPort,omitempty"`    // RAW-порт (peer + 3)
-	Subnet         string `json:"subnet"`               // "10.77.66.1/24"
-	DNS            string `json:"dns"`                  // "8.8.8.8"
-	NATOutIface    string `json:"natOutIface"`          // "" = auto
-	AccessMode     string `json:"accessMode,omitempty"` // "full" | "internet"
+	Mode           string `json:"mode,omitempty"`         // "raw" (default) | "wg" | "dual"
+	UDPPort        int    `json:"udpPort"`                // DTLS-порт (peer + 0)
+	WGPort         int    `json:"wgPort,omitempty"`       // внутренний loopback WG-порт (peer + 1)
+	DirectPort     int    `json:"directPort,omitempty"`   // Direct -notls порт (peer + 2); < 0 = выкл
+	RawPort        int    `json:"rawPort,omitempty"`      // RAW-порт (peer + 3)
+	Subnet         string `json:"subnet"`                 // "10.77.66.1/24"
+	DNSMode        string `json:"dnsMode,omitempty"`      // "auto" | "custom" | "passthrough"
+	DNS            string `json:"dns,omitempty"`          // "192.168.1.1:5353" / "1.1.1.1"
+	DNSIntercept   *bool  `json:"dnsIntercept,omitempty"` // nil = true для auto/custom
+	NATOutIface    string `json:"natOutIface"`            // "" = auto
+	AccessMode     string `json:"accessMode,omitempty"`   // "full" | "internet"
 	RoutingPolicy  string `json:"routingPolicy,omitempty"`
 	DefaultHash    string `json:"defaultVkHash,omitempty"`
 	DefaultWorkers int    `json:"defaultWorkers,omitempty"`
@@ -383,9 +385,7 @@ func (a *Adapter) BuildServerSpec(
 	if cfg.Subnet == "" {
 		cfg.Subnet = "10.73.0.1/24"
 	}
-	if cfg.DNS == "" {
-		cfg.DNS = "8.8.8.8"
-	}
+	dnsCfg := engines.NormalizeServerDNS(cfg.DNSMode, cfg.DNS, cfg.DNSIntercept, cfg.Subnet)
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, engines.ServerFirewallPorts{}, err
 	}
@@ -413,7 +413,7 @@ func (a *Adapter) BuildServerSpec(
 			"-wg-iface", inst.KernelIface,
 			"-wg-addr", cfg.Subnet,
 			"-config-dir", stateDir,
-			"-dns", cfg.DNS,
+			"-dns", dnsCfg.ClientDNS,
 		}
 		internalPorts = append(internalPorts, wgPort)
 		if directPort > 0 {
@@ -433,7 +433,7 @@ func (a *Adapter) BuildServerSpec(
 			"-raw-iface", inst.KernelIface,
 			"-tun-addr", cfg.Subnet,
 			"-config-dir", stateDir,
-			"-dns", cfg.DNS,
+			"-dns", dnsCfg.ClientDNS,
 		}
 		internalPorts = append(internalPorts, wgPort)
 		if directPort > 0 {
@@ -450,11 +450,12 @@ func (a *Adapter) BuildServerSpec(
 			"-raw-iface", inst.KernelIface,
 			"-tun-addr", cfg.Subnet,
 			"-config-dir", stateDir,
-			"-dns", cfg.DNS,
+			"-dns", dnsCfg.ClientDNS,
 		}
 		extraUDPPorts = append(extraUDPPorts, rawPort)
 	}
 
+	dnsIntercept := dnsCfg.Intercept
 	fw := engines.ServerFirewallPorts{
 		UDPPort:          dtlsPort,
 		ExtraUDPPorts:    extraUDPPorts,
@@ -463,6 +464,9 @@ func (a *Adapter) BuildServerSpec(
 		Subnet:           cfg.Subnet,
 		NATOutIface:      cfg.NATOutIface,
 		AccessMode:       cfg.AccessMode,
+		DNSMode:          dnsCfg.Mode,
+		DNSTarget:        dnsCfg.TargetAddr,
+		DNSIntercept:     &dnsIntercept,
 	}
 	return &runtime.ProcessSpec{
 		ID:              inst.ID,

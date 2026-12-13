@@ -114,6 +114,9 @@ type ServerFirewallPorts struct {
 	Subnet           string
 	NATOutIface      string
 	AccessMode       string // "full" (default) | "internet" (изоляция LAN 192.168.0.0/16, 172.16.0.0/12)
+	DNSMode          string // "auto" | "custom" | "passthrough"
+	DNSTarget        string // "IP:port" (в auto пусто — подставляется Bridge0:53 или gwIP:53)
+	DNSIntercept     *bool  // nil = true
 }
 
 type Registry struct {

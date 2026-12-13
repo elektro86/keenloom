@@ -42,7 +42,9 @@ type ServerConfig struct {
 	UDPPort        int    `json:"udpPort"`
 	BindPort       int    `json:"bindPort"`
 	Subnet         string `json:"subnet"`                  // "10.77.66.1/24"
-	DNS            string `json:"dns"`                     // "8.8.8.8"
+	DNSMode        string `json:"dnsMode,omitempty"`       // "auto" | "custom" | "passthrough"
+	DNS            string `json:"dns,omitempty"`           // "192.168.1.1:5353" / "1.1.1.1"
+	DNSIntercept   *bool  `json:"dnsIntercept,omitempty"`  // nil = true для auto/custom
 	NATOutIface    string `json:"natOutIface"`             // "" = auto
 	AccessMode     string `json:"accessMode,omitempty"`    // "full" | "internet"
 	RoutingPolicy  string `json:"routingPolicy,omitempty"` // "" = системная, либо "Policy0", "Policy1", ...
@@ -273,9 +275,7 @@ func (a *Adapter) BuildServerSpec(
 	if cfg.Subnet == "" {
 		cfg.Subnet = "10.77.66.1/24"
 	}
-	if cfg.DNS == "" {
-		cfg.DNS = "8.8.8.8"
-	}
+	dnsCfg := engines.NormalizeServerDNS(cfg.DNSMode, cfg.DNS, cfg.DNSIntercept, cfg.Subnet)
 
 	if goRuntime.GOOS == "linux" {
 		// mrtt-server создаёт lock-файл в /run/lock; на части прошивок Entware каталога нет.
@@ -323,18 +323,22 @@ func (a *Adapter) BuildServerSpec(
 		"-config-dir", stateDir,
 		"-iface", inst.KernelIface,
 		"-tun-addr", cfg.Subnet,
-		"-dns", cfg.DNS,
+		"-dns", dnsCfg.ClientDNS,
 		"-provider-accounts-dir", accDir,
 		"-provider-key-file", accKey,
 		"-turn-bindings", bindingsPath,
 	}
 
+	dnsIntercept := dnsCfg.Intercept
 	fw := engines.ServerFirewallPorts{
-		UDPPort:     cfg.UDPPort,
-		TCPPort:     cfg.BindPort,
-		Subnet:      cfg.Subnet,
-		NATOutIface: cfg.NATOutIface,
-		AccessMode:  cfg.AccessMode,
+		UDPPort:      cfg.UDPPort,
+		TCPPort:      cfg.BindPort,
+		Subnet:       cfg.Subnet,
+		NATOutIface:  cfg.NATOutIface,
+		AccessMode:   cfg.AccessMode,
+		DNSMode:      dnsCfg.Mode,
+		DNSTarget:    dnsCfg.TargetAddr,
+		DNSIntercept: &dnsIntercept,
 	}
 	return &runtime.ProcessSpec{
 		ID:              inst.ID,

@@ -20,14 +20,34 @@ const (
 
 // ServerFirewallRule описывает правила фаервола, DNS DNAT и NAT для одного серверного инстанса.
 type ServerFirewallRule struct {
-	ID          string // короткий ID инстанса
-	KernelIface string // "opkgtun4"
-	Subnet      string // "10.77.66.1/24" или "10.77.66.0/24"
-	NATOutIface string // "" = любой WAN (авто), иначе имя интерфейса ("ppp0")
+	ID            string // короткий ID инстанса
+	KernelIface   string // "opkgtun4"
+	Subnet        string // "10.77.66.1/24" или "10.77.66.0/24"
+	NATOutIface   string // "" = любой WAN (авто), иначе имя интерфейса ("ppp0")
 	UDPPort       int    // основной порт (56000)
-	ExtraUDPPorts []int  // дополнительные UDP-порты (например, qWDTT RAW = UDPPort+1)
+	ExtraUDPPorts []int  // дополнительные UDP-порты (например, qWDTT RAW = UDPPort+3)
 	TCPPort       int    // порт binding API (56002, опционально)
 	AccessMode    string // "full" (Интернет + LAN) | "internet" (изоляция LAN и сервисов роутера)
+	DNSIntercept  *bool  // nil = true (перехват :53 на DNSTarget или gwIP:53); false = без перехвата
+	DNSTarget     string // "IP:port" (например "192.168.1.1:53", "127.0.0.1:5353", "1.1.1.1:53"); "" = gwIP:53
+}
+
+// resolveDNSTarget разбирает DNSTarget ("IP:port" или "IP") либо откатывается на gwIP:53.
+func resolveDNSTarget(rawTarget, gwIP string) (ip string, port string) {
+	rawTarget = strings.TrimSpace(rawTarget)
+	if rawTarget != "" {
+		if h, p, err := net.SplitHostPort(rawTarget); err == nil && h != "" && p != "" {
+			if parsed := net.ParseIP(strings.TrimSpace(h)).To4(); parsed != nil {
+				return parsed.String(), strings.TrimSpace(p)
+			}
+		} else if parsed := net.ParseIP(rawTarget).To4(); parsed != nil {
+			return parsed.String(), "53"
+		}
+	}
+	if gwIP != "" {
+		return gwIP, "53"
+	}
+	return "", ""
 }
 
 // normalizeSubnet превращает "10.77.66.1/24" в networkCIDR="10.77.66.0/24" и gatewayIP="10.77.66.1".
@@ -92,6 +112,15 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 	b.WriteString("    while ipt -t \"$tbl\" -D \"$chain\" \"$@\"; do :; done\n")
 	b.WriteString("}\n\n")
 
+	b.WriteString("flush_tag_chain() {\n")
+	b.WriteString("    tbl=\"$1\"; chain=\"$2\"; tag=\"$3\"\n")
+	b.WriteString("    ipt -t \"$tbl\" -S \"$chain\" 2>/dev/null | grep -F \"--comment $tag\" | while IFS= read -r rule; do\n")
+	b.WriteString("        del=\"${rule#-A }\"\n")
+	b.WriteString("        # shellcheck disable=SC2086\n")
+	b.WriteString("        ipt -t \"$tbl\" -D $del || true\n")
+	b.WriteString("    done\n")
+	b.WriteString("}\n\n")
+
 	b.WriteString("apply_all() {\n")
 	if len(rules) == 0 {
 		b.WriteString("    return 0\n")
@@ -99,6 +128,9 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 		b.WriteString("    echo 1 > /proc/sys/net/ipv4/ip_forward 2>/dev/null || true\n")
 		b.WriteString("    if [ -z \"$table\" ] || [ \"$table\" = \"filter\" ]; then\n")
 		for _, r := range rules {
+			_, gwIP := normalizeSubnet(r.Subnet)
+			dnsIP, dnsPort := resolveDNSTarget(r.DNSTarget, gwIP)
+			doIntercept := r.DNSIntercept == nil || *r.DNSIntercept
 			tag := "KEENLOOM_" + sanitizeTag(r.ID)
 			if r.UDPPort > 0 {
 				fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -p udp --dport %d -m comment --comment %s -j ACCEPT\n", r.UDPPort, tag)
@@ -114,12 +146,16 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 			if r.KernelIface != "" {
 				// Порядок LIFO (каждый ensure_top_rule вставляет в позицию 1):
 				// сначала общие разрешающие правила, затем (в режиме internet) блокировка LAN,
-				// и самыми верхними — разрешение DNS :53.
+				// и самыми верхними — разрешение DNS (:53 и целевого порта DNS, если отличается).
 				fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -o %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				if strings.EqualFold(strings.TrimSpace(r.AccessMode), "internet") {
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -d 172.16.0.0/12 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -d 192.168.0.0/16 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
+					if doIntercept && dnsIP != "" && dnsPort != "" && dnsPort != "53" {
+						fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -d %s -p tcp --dport %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, dnsIP, dnsPort, tag)
+						fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -d %s -p udp --dport %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, dnsIP, dnsPort, tag)
+					}
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -p tcp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -p udp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
@@ -127,6 +163,10 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 					fmt.Fprintf(&b, "        drop_rule filter FORWARD -i %s -d 172.16.0.0/12 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        drop_rule filter FORWARD -i %s -d 192.168.0.0/16 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        drop_rule filter INPUT -i %s -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
+				}
+				if doIntercept && dnsIP != "" && dnsPort != "" && dnsPort != "53" {
+					fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -p tcp --dport %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, dnsPort, tag)
+					fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -p udp --dport %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, dnsPort, tag)
 				}
 				fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -p tcp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				fmt.Fprintf(&b, "        ensure_top_rule filter INPUT -i %s -p udp --dport 53 -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
@@ -137,12 +177,21 @@ func RenderNetfilterHook(rules []ServerFirewallRule, lockFile string) string {
 		b.WriteString("    if [ -z \"$table\" ] || [ \"$table\" = \"nat\" ]; then\n")
 		for _, r := range rules {
 			netCIDR, gwIP := normalizeSubnet(r.Subnet)
+			dnsIP, dnsPort := resolveDNSTarget(r.DNSTarget, gwIP)
+			doIntercept := r.DNSIntercept == nil || *r.DNSIntercept
 			tag := "KEENLOOM_" + sanitizeTag(r.ID)
-			// DNS Hijack (:53 -> шлюз роутера): мобильные клиенты (Tele2/МТС/Билайн) шлют DNS
-			// на операторские IP, которые отвечают REFUSED с домашнего WAN — перехватываем на Keenetic DNS.
-			if r.KernelIface != "" && gwIP != "" {
-				fmt.Fprintf(&b, "        ensure_top_rule nat PREROUTING -i %s -p udp --dport 53 -m comment --comment %s -j DNAT --to-destination %s:53\n", r.KernelIface, tag, gwIP)
-				fmt.Fprintf(&b, "        ensure_top_rule nat PREROUTING -i %s -p tcp --dport 53 -m comment --comment %s -j DNAT --to-destination %s:53\n", r.KernelIface, tag, gwIP)
+			// Сбрасываем старые PREROUTING DNAT этого инстанса (на случай смены DNS-сервера или выключения перехвата).
+			if r.KernelIface != "" {
+				fmt.Fprintf(&b, "        flush_tag_chain nat PREROUTING %s\n", tag)
+			}
+			// DNS Hijack (:53 -> Bridge0 / выбранный SmartDNS / шлюз роутера):
+			// мобильные клиенты (Tele2/МТС/Билайн) шлют DNS на операторские IP, которые отвечают REFUSED с домашнего WAN.
+			if doIntercept && r.KernelIface != "" && dnsIP != "" && dnsPort != "" {
+				if dnsIP == "127.0.0.1" {
+					fmt.Fprintf(&b, "        echo 1 > /proc/sys/net/ipv4/conf/%s/route_localnet 2>/dev/null || true\n", r.KernelIface)
+				}
+				fmt.Fprintf(&b, "        ensure_top_rule nat PREROUTING -i %s -p udp --dport 53 -m comment --comment %s -j DNAT --to-destination %s:%s\n", r.KernelIface, tag, dnsIP, dnsPort)
+				fmt.Fprintf(&b, "        ensure_top_rule nat PREROUTING -i %s -p tcp --dport 53 -m comment --comment %s -j DNAT --to-destination %s:%s\n", r.KernelIface, tag, dnsIP, dnsPort)
 			}
 			if netCIDR == "" {
 				continue

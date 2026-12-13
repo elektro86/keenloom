@@ -307,6 +307,15 @@ func (h *SystemHandlers) ExternalHost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DNSInfo возвращает сведения о домашнем DNS роутера (Bridge0, opkg dns-override, локальные слушатели).
+func (h *SystemHandlers) DNSInfo(w http.ResponseWriter, r *http.Request) {
+	if h.opkgTun == nil {
+		writeJSON(w, http.StatusOK, ndms.RouterDNSInfo{})
+		return
+	}
+	writeJSON(w, http.StatusOK, h.opkgTun.DetectRouterDNS(r.Context()))
+}
+
 func (h *SystemHandlers) GetSettings(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, h.settings.Get())
 }

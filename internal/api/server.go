@@ -51,6 +51,7 @@ func NewServer(cfg ServerConfig) *Server {
 	protected.HandleFunc("GET /api/system/logs", sysH.ServiceLogs)
 	protected.HandleFunc("GET /api/system/diagnostics/logs", sysH.DownloadDiagnostics)
 	protected.HandleFunc("GET /api/system/external-host", sysH.ExternalHost)
+	protected.HandleFunc("GET /api/system/dns-info", sysH.DNSInfo)
 	protected.HandleFunc("GET /api/ndms/policies", sysH.Policies)
 	protected.HandleFunc("GET /api/settings", sysH.GetSettings)
 	protected.HandleFunc("PATCH /api/settings", sysH.PatchSettings)

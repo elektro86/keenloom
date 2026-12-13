@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { api, APIError, type ExternalHostInfo, type InstanceView } from '$lib/api';
+	import { api, APIError, type ExternalHostInfo, type InstanceView, type RouterDNSInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { vkTurn } from '$lib/vkturn.svelte';
 	import { copyText } from '$lib/clipboard';
@@ -44,6 +44,15 @@
 	let unsubLogSSE: (() => void) | null = null;
 
 	type QwdttServerMode = 'dual' | 'raw' | 'wg';
+	type ServerDNSMode = 'auto' | 'custom' | 'passthrough';
+
+	function normalizeDNSMode(cfg: Record<string, unknown> | undefined): ServerDNSMode {
+		const m = String(cfg?.dnsMode ?? '').toLowerCase();
+		if (m === 'auto' || m === 'custom' || m === 'passthrough') return m;
+		const dns = String(cfg?.dns ?? '').trim();
+		if (dns && dns !== '8.8.8.8') return 'custom';
+		return 'auto';
+	}
 
 	function normalizeQwdttMode(raw: unknown): QwdttServerMode {
 		const m = String(raw ?? '').toLowerCase();
@@ -73,6 +82,9 @@
 	let srvRawPortCustomized = $state(false);
 	let srvBind = $state(56000);
 	let srvSubnet = $state('10.77.66.1/24');
+	let srvDnsMode = $state<ServerDNSMode>('auto');
+	let srvDns = $state('');
+	let srvDnsIntercept = $state(true);
 	let srvAccessMode = $state<'full' | 'internet'>('full');
 	let srvRoutingPolicy = $state('');
 	let srvDefaultVkHash = $state('');
@@ -81,6 +93,7 @@
 	let loadingSuggest = $state(false);
 	let detectingHost = $state(false);
 	let hostInfo = $state<ExternalHostInfo | null>(null);
+	let dnsInfo = $state<RouterDNSInfo | null>(null);
 
 	let editDlg: HTMLDialogElement | undefined;
 	let editTab = $state<'main' | 'net'>('main');
@@ -95,6 +108,9 @@
 	let editRawPort = $state(56003);
 	let editBind = $state(56000);
 	let editSubnet = $state('10.77.66.1/24');
+	let editDnsMode = $state<ServerDNSMode>('auto');
+	let editDns = $state('');
+	let editDnsIntercept = $state(true);
 	let editAccessMode = $state<'full' | 'internet'>('full');
 	let editRoutingPolicy = $state('');
 	let editDefaultVkHash = $state('');
@@ -261,17 +277,53 @@
 		}
 	}
 
+	async function ensureDnsInfo() {
+		if (dnsInfo) return;
+		try {
+			dnsInfo = await api.dnsInfo();
+		} catch {
+			// non-fatal
+		}
+	}
+
+	const dnsQuickChips = $derived.by(() => {
+		const out: { label: string; value: string }[] = [];
+		const seen = new Set<string>();
+		const push = (label: string, value: string) => {
+			if (!value || seen.has(value)) return;
+			seen.add(value);
+			out.push({ label, value });
+		};
+		if (dnsInfo?.bridgeIp) {
+			push(dnsInfo.opkgDnsOverride ? `Роутер / Entware (${dnsInfo.bridgeIp})` : `Роутер (${dnsInfo.bridgeIp})`, dnsInfo.bridgeIp);
+		}
+		for (const l of dnsInfo?.localListeners ?? []) {
+			if (l.endsWith(':53') && dnsInfo?.bridgeIp && l === `${dnsInfo.bridgeIp}:53`) continue;
+			push(`Локальный (${l})`, l);
+		}
+		for (const ns of dnsInfo?.nameServers ?? []) {
+			push(`DNS роутера (${ns})`, ns);
+		}
+		push('Cloudflare (1.1.1.1)', '1.1.1.1');
+		push('Google (8.8.8.8)', '8.8.8.8');
+		return out;
+	});
+
 	async function openAdd() {
 		addTab = 'main';
 		srvMode = 'dual';
 		srvWgPortCustomized = false;
 		srvDirectPortCustomized = false;
 		srvRawPortCustomized = false;
+		srvDnsMode = 'auto';
+		srvDns = '';
+		srvDnsIntercept = true;
 		srvAccessMode = 'full';
 		srvRoutingPolicy = '';
 		srvDefaultVkHash = '';
 		hostInfo = null;
 		addDlg?.showModal();
+		void ensureDnsInfo();
 		await applySuggestion(srvEngine, false);
 		if (!srvHost.trim()) {
 			void detectExternalHost('add', true);
@@ -294,6 +346,9 @@
 				externalHost: srvHost.trim(),
 				udpPort: Number(srvUdp),
 				subnet: srvSubnet.trim(),
+				dnsMode: srvDnsMode,
+				dns: srvDnsMode === 'auto' ? '' : srvDns.trim(),
+				dnsIntercept: srvDnsMode === 'passthrough' ? false : srvDnsIntercept,
 				accessMode: srvAccessMode,
 				routingPolicy: srvRoutingPolicy
 			};
@@ -347,12 +402,21 @@
 		editRawPort = Number(s.config?.rawPort || editUdp + 3);
 		editBind = Number(s.config?.bindPort ?? editUdp);
 		editSubnet = String(s.config?.subnet ?? '10.77.66.1/24');
+		editDnsMode = normalizeDNSMode(s.config);
+		editDns = editDnsMode === 'auto' ? '' : String(s.config?.dns ?? '');
+		editDnsIntercept =
+			editDnsMode === 'passthrough'
+				? false
+				: typeof s.config?.dnsIntercept === 'boolean'
+					? s.config.dnsIntercept
+					: true;
 		editAccessMode = s.config?.accessMode === 'internet' ? 'internet' : 'full';
 		editRoutingPolicy = String(s.config?.routingPolicy ?? '');
 		editDefaultVkHash = String(s.config?.defaultVkHash ?? '');
 		editAccIds = [...(s.accountIds ?? [])];
 		hostInfo = null;
 		editDlg?.showModal();
+		void ensureDnsInfo();
 	}
 
 	async function saveEdit(e: SubmitEvent) {
@@ -363,6 +427,9 @@
 				externalHost: editHost.trim(),
 				udpPort: Number(editUdp),
 				subnet: editSubnet.trim(),
+				dnsMode: editDnsMode,
+				dns: editDnsMode === 'auto' ? '' : editDns.trim(),
+				dnsIntercept: editDnsMode === 'passthrough' ? false : editDnsIntercept,
 				accessMode: editAccessMode,
 				routingPolicy: editRoutingPolicy
 			};
@@ -1049,6 +1116,56 @@
 					</div>
 				{/if}
 			</div>
+
+			<div class="kl-section">
+				<div class="kl-section-head">
+					<span class="kl-section-title">DNS для клиентов</span>
+					{#if dnsInfo?.opkgDnsOverride}
+						<span class="kl-mini-pill kl-mini-pill-ok">opkg dns-override</span>
+					{/if}
+				</div>
+				<div class="flex flex-col gap-1.5">
+					<div class="kl-label-row">
+						<label for="srvDnsMode" class="kl-label">Режим DNS</label>
+						<InfoTip text="«Роутер» направляет DNS-запросы в домашний DNS роутера (включая SmartDNS / AdGuard Home на Bridge0). «Свой DNS» позволяет задать любой IP или IP:порт (например 192.168.1.1:5353). «Без перехвата» отключает редирект порта 53." />
+					</div>
+					<select id="srvDnsMode" class="kl-select" bind:value={srvDnsMode}>
+						<option value="auto">Роутер (как домашние устройства)</option>
+						<option value="custom">Свой DNS-сервер (IP или IP:порт)</option>
+						<option value="passthrough">Без перехвата (DNS клиента)</option>
+					</select>
+				</div>
+				{#if srvDnsMode === 'auto'}
+					<span class="kl-hint">
+						Запросы порта 53 направляются на {dnsInfo?.bridgeIp ? `${dnsInfo.bridgeIp}:53 (Bridge0)` : 'шлюз роутера'}{dnsInfo?.opkgDnsOverride ? ' — совместимо со SmartDNS / AdGuard Home в Entware' : ''}.
+					</span>
+				{:else if srvDnsMode === 'custom'}
+					<div class="flex flex-col gap-1.5">
+						<label for="srvDnsAddr" class="kl-label">Адрес DNS (IPv4 или IPv4:порт)</label>
+						<input id="srvDnsAddr" class="kl-input mono" type="text" placeholder="192.168.1.1:5353 или 1.1.1.1" bind:value={srvDns} required />
+						<div class="flex flex-wrap gap-1.5 mt-0.5">
+							{#each dnsQuickChips as chip}
+								<button
+									type="button"
+									class="kl-btn kl-btn-sm mono"
+									style={srvDns.trim() === chip.value ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent);' : ''}
+									onclick={() => (srvDns = chip.value)}
+								>{chip.label}</button>
+							{/each}
+						</div>
+					</div>
+					<label class="flex items-center gap-2 text-[13px] cursor-pointer">
+						<input type="checkbox" bind:checked={srvDnsIntercept} />
+						<span>Перехватывать DNS клиентов (порт 53 → выбранный DNS)</span>
+					</label>
+				{:else}
+					<div class="flex flex-col gap-1.5">
+						<label for="srvDnsPass" class="kl-label">DNS в профиле клиента (опц.)</label>
+						<input id="srvDnsPass" class="kl-input mono" type="text" placeholder="1.1.1.1" bind:value={srvDns} />
+						<span class="kl-hint">Перехват порта 53 на роутере отключён — клиент использует свой или указанный DNS напрямую.</span>
+					</div>
+				{/if}
+			</div>
 		{/if}
 
 		</div>
@@ -1313,6 +1430,56 @@
 							</div>
 							<input id="editSrvSubnet" class="kl-input mono" type="text" bind:value={editSubnet} required />
 						</div>
+					</div>
+				{/if}
+			</div>
+
+			<div class="kl-section">
+				<div class="kl-section-head">
+					<span class="kl-section-title">DNS для клиентов</span>
+					{#if dnsInfo?.opkgDnsOverride}
+						<span class="kl-mini-pill kl-mini-pill-ok">opkg dns-override</span>
+					{/if}
+				</div>
+				<div class="flex flex-col gap-1.5">
+					<div class="kl-label-row">
+						<label for="editSrvDnsMode" class="kl-label">Режим DNS</label>
+						<InfoTip text="«Роутер» направляет DNS-запросы в домашний DNS роутера (включая SmartDNS / AdGuard Home на Bridge0). «Свой DNS» позволяет задать любой IP или IP:порт (например 192.168.1.1:5353). «Без перехвата» отключает редирект порта 53." />
+					</div>
+					<select id="editSrvDnsMode" class="kl-select" bind:value={editDnsMode}>
+						<option value="auto">Роутер (как домашние устройства)</option>
+						<option value="custom">Свой DNS-сервер (IP или IP:порт)</option>
+						<option value="passthrough">Без перехвата (DNS клиента)</option>
+					</select>
+				</div>
+				{#if editDnsMode === 'auto'}
+					<span class="kl-hint">
+						Запросы порта 53 направляются на {dnsInfo?.bridgeIp ? `${dnsInfo.bridgeIp}:53 (Bridge0)` : 'шлюз роутера'}{dnsInfo?.opkgDnsOverride ? ' — совместимо со SmartDNS / AdGuard Home в Entware' : ''}.
+					</span>
+				{:else if editDnsMode === 'custom'}
+					<div class="flex flex-col gap-1.5">
+						<label for="editSrvDnsAddr" class="kl-label">Адрес DNS (IPv4 или IPv4:порт)</label>
+						<input id="editSrvDnsAddr" class="kl-input mono" type="text" placeholder="192.168.1.1:5353 или 1.1.1.1" bind:value={editDns} required />
+						<div class="flex flex-wrap gap-1.5 mt-0.5">
+							{#each dnsQuickChips as chip}
+								<button
+									type="button"
+									class="kl-btn kl-btn-sm mono"
+									style={editDns.trim() === chip.value ? 'background: var(--accent-soft); color: var(--accent); border-color: var(--accent);' : ''}
+									onclick={() => (editDns = chip.value)}
+								>{chip.label}</button>
+							{/each}
+						</div>
+					</div>
+					<label class="flex items-center gap-2 text-[13px] cursor-pointer">
+						<input type="checkbox" bind:checked={editDnsIntercept} />
+						<span>Перехватывать DNS клиентов (порт 53 → выбранный DNS)</span>
+					</label>
+				{:else}
+					<div class="flex flex-col gap-1.5">
+						<label for="editSrvDnsPass" class="kl-label">DNS в профиле клиента (опц.)</label>
+						<input id="editSrvDnsPass" class="kl-input mono" type="text" placeholder="1.1.1.1" bind:value={editDns} />
+						<span class="kl-hint">Перехват порта 53 на роутере отключён — клиент использует свой или указанный DNS напрямую.</span>
 					</div>
 				{/if}
 			</div>

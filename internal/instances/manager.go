@@ -662,6 +662,12 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		spec, fw, buildErr = adapter.BuildServerSpec(ctx, &inst, stateDir, m.cores.BinaryPath, accs)
 		if buildErr == nil {
 			internalUDPPorts = append([]int(nil), fw.InternalUDPPorts...)
+			dnsTarget := fw.DNSTarget
+			if fw.DNSMode == engines.DNSModeAuto && dnsTarget == "" && m.opkgTun != nil {
+				if bridgeIP := m.opkgTun.GetHomeBridgeIP(ctx); bridgeIP != "" {
+					dnsTarget = bridgeIP + ":53"
+				}
+			}
 			fwRule = &netctrl.ServerFirewallRule{
 				ID:            inst.ID,
 				KernelIface:   inst.KernelIface,
@@ -671,6 +677,8 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 				ExtraUDPPorts: fw.ExtraUDPPorts,
 				TCPPort:       fw.TCPPort,
 				AccessMode:    fw.AccessMode,
+				DNSIntercept:  fw.DNSIntercept,
+				DNSTarget:     dnsTarget,
 			}
 			if inst.NDMSIface != "" && m.opkgTun != nil {
 				ip, mask, cidrErr := ndms.CIDRToIPMask(fw.Subnet)

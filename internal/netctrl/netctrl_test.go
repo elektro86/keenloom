@@ -68,3 +68,51 @@ func TestRenderNetfilterHookInternetOnlyIsolationOrder(t *testing.T) {
 		t.Fatalf("expected LIFO order INPUT REJECT < INPUT DNS ACCEPT:\n%s", script)
 	}
 }
+
+func TestRenderNetfilterHookCustomDNSAndPassthrough(t *testing.T) {
+	tr := true
+	fl := false
+
+	// 1. SmartDNS на 127.0.0.1:5353 в режиме internet-only -> route_localnet + DNAT 127.0.0.1:5353 + ACCEPT 5353 выше REJECT
+	s1 := RenderNetfilterHook([]ServerFirewallRule{
+		{
+			ID:           "qwdtt-smartdns",
+			KernelIface:  "opkgtun5",
+			Subnet:       "10.73.0.1/24",
+			UDPPort:      56000,
+			AccessMode:   "internet",
+			DNSIntercept: &tr,
+			DNSTarget:    "127.0.0.1:5353",
+		},
+	}, "/var/run/keenloom/netfilter.lock")
+
+	for _, want := range []string{
+		"flush_tag_chain nat PREROUTING KEENLOOM_qwdtt_smartdns",
+		"/proc/sys/net/ipv4/conf/opkgtun5/route_localnet",
+		"-j DNAT --to-destination 127.0.0.1:5353",
+		"-i opkgtun5 -p udp --dport 5353 -m comment --comment KEENLOOM_qwdtt_smartdns -j ACCEPT",
+		"-i opkgtun5 -d 127.0.0.1 -p udp --dport 5353 -m comment --comment KEENLOOM_qwdtt_smartdns -j ACCEPT",
+	} {
+		if !strings.Contains(s1, want) {
+			t.Fatalf("expected %q in smartdns hook:\n%s", want, s1)
+		}
+	}
+
+	// 2. Passthrough (DNSIntercept=false) -> без DNAT, но с очисткой старых PREROUTING правил
+	s2 := RenderNetfilterHook([]ServerFirewallRule{
+		{
+			ID:           "qwdtt-pass",
+			KernelIface:  "opkgtun6",
+			Subnet:       "10.73.1.1/24",
+			UDPPort:      56010,
+			DNSIntercept: &fl,
+		},
+	}, "/var/run/keenloom/netfilter.lock")
+
+	if !strings.Contains(s2, "flush_tag_chain nat PREROUTING KEENLOOM_qwdtt_pass") {
+		t.Fatalf("expected flush_tag_chain in passthrough hook:\n%s", s2)
+	}
+	if strings.Contains(s2, "--to-destination") {
+		t.Fatalf("passthrough hook must not emit DNAT rules:\n%s", s2)
+	}
+}

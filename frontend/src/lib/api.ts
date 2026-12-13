@@ -269,6 +269,13 @@ export interface ExternalHostInfo {
 	candidates: ExternalHostCandidate[];
 }
 
+export interface RouterDNSInfo {
+	bridgeIp?: string;
+	opkgDnsOverride: boolean;
+	nameServers?: string[];
+	localListeners?: string[];
+}
+
 export class APIError extends Error {
 	status: number;
 	code: string;
@@ -316,6 +323,7 @@ export const api = {
 	systemResources: () => request<SystemResources>('/api/system/resources'),
 	systemLogs: (tail = 200) => request<{ lines: string[] }>(`/api/system/logs?tail=${tail}`),
 	detectExternalHost: () => request<ExternalHostInfo>('/api/system/external-host'),
+	dnsInfo: () => request<RouterDNSInfo>('/api/system/dns-info'),
 	getSettings: () => request<Settings>('/api/settings'),
 	patchSettings: (patch: Partial<Settings>) =>
 		request<{ settings: Settings; restartRequired: boolean }>('/api/settings', {
