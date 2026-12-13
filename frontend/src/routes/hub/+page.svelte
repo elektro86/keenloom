@@ -33,7 +33,7 @@
 	// Форма создания / редактирования Хаба
 	let hubName = $state('Основной хаб');
 	let hubHost = $state('');
-	let hubSubnet = $state('10.188.0.1/24');
+	let hubSubnet = $state('10.100.0.1/24');
 	let hubWGPort = $state(51820);
 	let hubEnableASC = $state(false);
 	let hubCtrlPort = $state(9443);
@@ -46,6 +46,7 @@
 	let decoded = $state<HubDecodedInvite | null>(null);
 	let spokeSelectedSubnets = $state<string[]>([]);
 	let spokeAllowAdmin = $state(true);
+	let spokeUseVirtual = $state(false);
 	let spokeVirtualSubnet = $state('');
 	let spokeRouteMode = $state<'direct' | 'tunnel'>('direct');
 	let spokeViaExitIface = $state('');
@@ -125,7 +126,7 @@
 		if (!st || !st.role) {
 			if (sug) {
 				hubHost = sug.externalHost || '';
-				hubSubnet = sug.hubSubnet || '10.188.0.1/24';
+				hubSubnet = sug.hubSubnet || '10.100.0.1/24';
 				hubWGPort = sug.wgPort || 51820;
 				hubCtrlPort = sug.controlPort || 9443;
 				const br0 = sug.localSubnets?.find((s) => s.name === 'Bridge0');
@@ -387,7 +388,8 @@
 		try {
 			decoded = await api.hubDecodeInvite(inviteInput.trim());
 			spokeSelectedSubnets = [...(decoded.suggestedSubnets ?? [])];
-			spokeVirtualSubnet = '';
+			spokeVirtualSubnet = decoded.suggestedVirtualSubnet || '';
+			spokeUseVirtual = Boolean(decoded.conflictingCidrs?.length && decoded.suggestedVirtualSubnet);
 			spokeEndpointOverride = decoded.invite.hubLanIp || '';
 			if (decoded.availableExits && decoded.availableExits.length > 0 && !spokeViaExitIface) {
 				spokeViaExitIface = decoded.availableExits[0].ndmsIface;
@@ -409,7 +411,7 @@
 				invite: inviteInput.trim(),
 				localSubnets: spokeSelectedSubnets,
 				allowRemoteAdmin: spokeAllowAdmin,
-				virtualSubnet: spokeVirtualSubnet.trim() || undefined,
+				virtualSubnet: spokeUseVirtual && spokeVirtualSubnet.trim() ? spokeVirtualSubnet.trim() : undefined,
 				viaExitIface: spokeRouteMode === 'tunnel' ? spokeViaExitIface : undefined,
 				viaExitName: spokeRouteMode === 'tunnel' ? selectedExit?.name : undefined,
 				endpointOverride: spokeRouteMode === 'tunnel' ? spokeEndpointOverride.trim() : undefined
@@ -1090,24 +1092,15 @@
 						<div class="text-sm px-3 py-2.5 rounded-md flex flex-col gap-2" style="background: var(--warn-soft); color: var(--warn);">
 							<div>
 								<strong>Совпадение подсетей:</strong> <code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
-								Смените LAN-подсеть на одном роутере, используйте режим «Только администрирование» или укажите виртуальную подсеть 1:1.
 							</div>
 							{#if decoded.suggestedVirtualSubnet}
-								<div class="flex flex-wrap items-center gap-2">
-									<input
-										class="kl-input mono w-48"
-										type="text"
-										placeholder={decoded.suggestedVirtualSubnet}
-										bind:value={spokeVirtualSubnet}
-									/>
-									<button
-										type="button"
-										class="kl-btn kl-btn-sm"
-										onclick={() => (spokeVirtualSubnet = decoded?.suggestedVirtualSubnet || '')}
-									>
-										Подставить {decoded.suggestedVirtualSubnet}
-									</button>
-								</div>
+								<label class="flex items-center gap-2 text-sm cursor-pointer" style="color: var(--text);">
+									<input type="checkbox" bind:checked={spokeUseVirtual} />
+									<span>Включить виртуальную подсеть 1:1 (<code class="mono">{spokeVirtualSubnet}</code>)</span>
+								</label>
+								<span class="kl-hint">
+									Устройства этого роутера будут доступны со стороны Хаба по адресам <code class="mono">{spokeVirtualSubnet.replace(/\.0\/\d+$/, '.X')}</code> (последний октет совпадает).
+								</span>
 							{/if}
 						</div>
 					{/if}
@@ -1355,7 +1348,7 @@
 						<label for="editNodeVS" class="kl-label">Виртуальная подсеть 1:1 (опционально)</label>
 						<InfoTip text="Трансляция префикса при совпадении локальных подсетей (например 192.168.1.0/24): последний октет устройств сохраняется 1-в-1." />
 					</div>
-					<input id="editNodeVS" class="kl-input mono" type="text" placeholder="192.168.109.0/24" bind:value={editNodeVirtualSubnet} />
+					<input id="editNodeVS" class="kl-input mono" type="text" placeholder="10.100.2.0/24" bind:value={editNodeVirtualSubnet} />
 				</div>
 				<div class="flex flex-col gap-2.5 pt-1">
 					<label class="flex items-center gap-2 text-sm cursor-pointer">

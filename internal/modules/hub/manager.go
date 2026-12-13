@@ -527,7 +527,7 @@ func (m *Manager) DecodeInviteWithCheck(ctx context.Context, raw string) (*Decod
 		}
 	}
 	if len(res.ConflictingCIDRs) > 0 {
-		res.SuggestedVirtualSubnet = SuggestVirtualSubnet(allUsed)
+		res.SuggestedVirtualSubnet = DeriveNodeVirtualSubnet(inv.NodeTunIP, allUsed)
 	}
 	return res, nil
 }
@@ -1268,11 +1268,11 @@ func (m *Manager) Suggest(ctx context.Context) SuggestView {
 					res.LocalSubnets = append(res.LocalSubnets, s)
 				}
 			}
-			// Подбираем неконфликтующую подсеть 10.188.X.1/24.
-			for third := 0; third < 50; third++ {
-				cand := fmt.Sprintf("10.188.%d.1/24", third)
-				if !overlapsAny(cand, used) {
-					res.HubSubnet = cand
+			// Подбираем неконфликтующую /16-базу 10.100..150.0.1/24 (чтобы 10.X.N.0/24 тоже были свободны).
+			for second := 100; second < 150; second++ {
+				cand16 := fmt.Sprintf("10.%d.0.0/16", second)
+				if !overlapsAny(cand16, used) {
+					res.HubSubnet = fmt.Sprintf("10.%d.0.1/24", second)
 					break
 				}
 			}

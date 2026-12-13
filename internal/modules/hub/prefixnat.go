@@ -123,11 +123,16 @@ func csumUpdate16(oldCsum, oldVal, newVal uint16) uint16 {
 	return ^uint16(sum)
 }
 
-// SuggestVirtualSubnet подбирает свободную виртуальную /24 подсеть (192.168.109.0/24..192.168.199.0/24)
-// для сценария совпадающих локальных подсетей (например 192.168.1.0/24 ↔ 192.168.1.0/24).
-func SuggestVirtualSubnet(usedCIDRs []string) string {
-	for third := 109; third <= 199; third++ {
-		cand := fmt.Sprintf("192.168.%d.0/24", third)
+// DeriveNodeVirtualSubnet вычисляет детерминированную виртуальную /24 подсеть для узла
+// по его служебному IP в Хабе: например, для "10.100.0.2/32" -> "10.100.2.0/24".
+// Гарантирует отсутствие конфликтов между узлами и простое запоминание (10.100.0.N <-> 10.100.N.X).
+func DeriveNodeVirtualSubnet(nodeTunIP string, usedCIDRs []string) string {
+	raw := strings.TrimSpace(nodeTunIP)
+	if idx := strings.IndexByte(raw, '/'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	if ip := net.ParseIP(raw).To4(); ip != nil && ip[3] >= 2 && ip[3] <= 254 {
+		cand := fmt.Sprintf("%d.%d.%d.0/24", ip[0], ip[1], ip[3])
 		conflict := false
 		for _, u := range usedCIDRs {
 			if ndms.CIDRsOverlap(cand, u) {
@@ -139,5 +144,23 @@ func SuggestVirtualSubnet(usedCIDRs []string) string {
 			return cand
 		}
 	}
-	return "10.199.1.0/24"
+	return SuggestVirtualSubnet(usedCIDRs)
+}
+
+// SuggestVirtualSubnet подбирает свободную виртуальную /24 подсеть из диапазона 10.100.2..254.0/24.
+func SuggestVirtualSubnet(usedCIDRs []string) string {
+	for third := 2; third <= 254; third++ {
+		cand := fmt.Sprintf("10.100.%d.0/24", third)
+		conflict := false
+		for _, u := range usedCIDRs {
+			if ndms.CIDRsOverlap(cand, u) {
+				conflict = true
+				break
+			}
+		}
+		if !conflict {
+			return cand
+		}
+	}
+	return "10.200.2.0/24"
 }

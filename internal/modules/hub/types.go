@@ -26,7 +26,7 @@ const (
 
 	InviteScheme = "klhub://"
 
-	DefaultHubSubnet   = "10.188.0.1/24"
+	DefaultHubSubnet   = "10.100.0.1/24"
 	DefaultControlPort = 9443
 	DefaultWGPort      = 51820
 )

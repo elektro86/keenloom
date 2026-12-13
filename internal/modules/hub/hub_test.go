@@ -253,8 +253,11 @@ func TestPrefixTranslatorRoundTripAndChecksum(t *testing.T) {
 	_ = origIPSum
 	_ = origUDPSum
 
-	if sug := SuggestVirtualSubnet([]string{"192.168.109.0/24"}); sug != "192.168.110.0/24" {
-		t.Fatalf("SuggestVirtualSubnet = %s, want 192.168.110.0/24", sug)
+	if got := DeriveNodeVirtualSubnet("10.100.0.2/32", nil); got != "10.100.2.0/24" {
+		t.Fatalf("DeriveNodeVirtualSubnet = %s, want 10.100.2.0/24", got)
+	}
+	if sug := SuggestVirtualSubnet([]string{"10.100.2.0/24"}); sug != "10.100.3.0/24" {
+		t.Fatalf("SuggestVirtualSubnet = %s, want 10.100.3.0/24", sug)
 	}
 }
 
