@@ -834,16 +834,39 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 		remoteSubs = append(remoteSubs, sp.RemoteNodeSubnets...)
 	}
 
+	var netmapReal, netmapVirt string
+	if sp.VirtualSubnet != "" {
+		netmapVirt = sp.VirtualSubnet
+		if len(sp.LocalSubnets) > 0 {
+			netmapReal = sp.LocalSubnets[0]
+		} else if m.pctx.OpkgTun != nil {
+			if subs, err := m.pctx.OpkgTun.ListInterfaceSubnets(ctx); err == nil {
+				for _, s := range subs {
+					if s.Name == "Bridge0" {
+						netmapReal = s.CIDR
+						break
+					}
+				}
+			}
+		}
+	}
+	fwdLocal := sp.LocalSubnets
+	if len(fwdLocal) == 0 && netmapReal != "" {
+		fwdLocal = []string{netmapReal}
+	}
+
 	fwRule := netctrl.HubFirewallRule{
-		ID:              "spoke",
-		KernelIface:     sp.KernelIface,
-		Role:            RoleSpoke,
-		HubSubnet:       sp.HubTunIP + "/32",
-		AdminPorts:      adminPorts,
-		LocalSubnets:    sp.LocalSubnets,
-		RemoteSubnets:   remoteSubs,
-		AllowHubToSpoke: sp.Profile == ProfileHubToSpoke || sp.Profile == ProfileBidirectional,
-		AllowSpokeToHub: sp.Profile == ProfileBidirectional,
+		ID:                "spoke",
+		KernelIface:       sp.KernelIface,
+		Role:              RoleSpoke,
+		HubSubnet:         sp.HubTunIP + "/32",
+		AdminPorts:        adminPorts,
+		LocalSubnets:      fwdLocal,
+		RemoteSubnets:     remoteSubs,
+		AllowHubToSpoke:   sp.Profile == ProfileHubToSpoke || sp.Profile == ProfileBidirectional,
+		AllowSpokeToHub:   sp.Profile == ProfileBidirectional,
+		NetmapRealCIDR:    netmapReal,
+		NetmapVirtualCIDR: netmapVirt,
 	}
 	if m.pctx.Firewall != nil {
 		if err := m.pctx.Firewall.SetHubRules(ModuleID, []netctrl.HubFirewallRule{fwRule}); err != nil {
@@ -1363,6 +1386,7 @@ func collectHubRoutesForTransport(h *HubConfig, transport string) []string {
 func buildHubFirewallRule(h *HubConfig, id, kernelIface string, udpPort int, extraUDP []int, tcpPort int, transport string) netctrl.HubFirewallRule {
 	var peers []netctrl.HubPeerForwardRule
 	var allRemote []string
+	var masqCIDRs []string
 	for _, n := range h.Nodes {
 		if !n.Enabled || n.Transport != transport {
 			continue
@@ -1373,7 +1397,11 @@ func buildHubFirewallRule(h *HubConfig, id, kernelIface string, udpPort int, ext
 			Profile:           n.Profile,
 			AllowSpokeToSpoke: n.AllowSpokeToSpoke,
 		})
-		allRemote = append(allRemote, subs...)
+		if n.VirtualSubnet != "" {
+			masqCIDRs = append(masqCIDRs, n.VirtualSubnet)
+		} else {
+			allRemote = append(allRemote, subs...)
+		}
 	}
 	return netctrl.HubFirewallRule{
 		ID:                id,
@@ -1388,6 +1416,7 @@ func buildHubFirewallRule(h *HubConfig, id, kernelIface string, udpPort int, ext
 		RemoteSubnets:     allRemote,
 		AllowSpokeToSpoke: h.AllowSpokeToSpoke,
 		ForwardPeers:      peers,
+		MasqueradeToCIDRs: masqCIDRs,
 	}
 }
 

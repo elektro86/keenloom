@@ -78,3 +78,37 @@ func TestFirewallManagerHubOwners(t *testing.T) {
 		t.Fatalf("after ClearOwner(hub): want 1 srv & 0 hub, got %d & %d", len(lastSrv), len(lastHub))
 	}
 }
+
+func TestRenderNetfilterHookHubNetmap(t *testing.T) {
+	spokeRule := HubFirewallRule{
+		ID:                "spoke",
+		KernelIface:       "nwg5",
+		Role:              "spoke",
+		HubSubnet:         "10.188.0.1/32",
+		LocalSubnets:      []string{"192.168.1.0/24"},
+		AllowHubToSpoke:   true,
+		NetmapRealCIDR:    "192.168.1.0/24",
+		NetmapVirtualCIDR: "192.168.109.0/24",
+	}
+	hubRule := HubFirewallRule{
+		ID:                "wg",
+		KernelIface:       "nwg5",
+		Role:              "hub",
+		HubSubnet:         "10.188.0.1/24",
+		LocalSubnets:      []string{"192.168.1.0/24"},
+		MasqueradeToCIDRs: []string{"192.168.109.0/24"},
+	}
+
+	script := RenderNetfilterHookAll(nil, []HubFirewallRule{spokeRule, hubRule}, "")
+	wants := []string{
+		`insmod "/lib/modules/${KVER}/xt_NETMAP.ko"`,
+		"ensure_top_rule nat PREROUTING -i nwg5 -d 192.168.109.0/24 -m comment --comment KEENLOOM_HUB_spoke -j NETMAP --to 192.168.1.0/24",
+		"ensure_top_rule nat POSTROUTING -o nwg5 -s 192.168.1.0/24 -m comment --comment KEENLOOM_HUB_spoke -j NETMAP --to 192.168.109.0/24",
+		"ensure_top_rule nat POSTROUTING -d 192.168.109.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_wg -j MASQUERADE",
+	}
+	for _, want := range wants {
+		if !strings.Contains(script, want) {
+			t.Errorf("missing expected NETMAP rule:\n%s", want)
+		}
+	}
+}

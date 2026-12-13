@@ -102,6 +102,9 @@ type HubFirewallRule struct {
 	AllowSpokeToHub   bool                 // на узле: разрешить исходящий FORWARD из LocalSubnets в туннель
 	AllowSpokeToSpoke bool                 // на Хабе: глобально разрешить Spoke-to-Spoke
 	ForwardPeers      []HubPeerForwardRule // на Хабе: гранулярные правила по узлам
+	NetmapRealCIDR    string               // на узле: реальная LAN-подсеть для 1:1 NETMAP (например 192.168.1.0/24)
+	NetmapVirtualCIDR string               // на узле: виртуальная подсеть 1:1 (например 192.168.109.0/24)
+	MasqueradeToCIDRs []string             // на Хабе: виртуальные подсети узлов (MASQUERADE на -o KernelIface при совпадении LAN)
 }
 
 // RenderNetfilterHook генерирует идемпотентный /opt/etc/ndm/netfilter.d/85-keenloom.sh.
@@ -125,6 +128,18 @@ func RenderNetfilterHookAll(rules []ServerFirewallRule, hubRules []HubFirewallRu
 	b.WriteString("if ! grep -q '^xt_comment ' /proc/modules 2>/dev/null; then\n")
 	b.WriteString("    insmod \"/lib/modules/${KVER}/xt_comment.ko\" 2>/dev/null || true\n")
 	b.WriteString("fi\n\n")
+	needNetmap := false
+	for _, hr := range hubRules {
+		if hr.NetmapRealCIDR != "" && hr.NetmapVirtualCIDR != "" {
+			needNetmap = true
+			break
+		}
+	}
+	if needNetmap {
+		b.WriteString("if ! grep -q '^xt_NETMAP ' /proc/modules 2>/dev/null; then\n")
+		b.WriteString("    insmod \"/lib/modules/${KVER}/xt_NETMAP.ko\" 2>/dev/null || true\n")
+		b.WriteString("fi\n\n")
+	}
 
 	b.WriteString("ipt() {\n")
 	b.WriteString("    \"$IPT\" -w \"$@\" 2>/dev/null || \"$IPT\" \"$@\" 2>/dev/null\n")
@@ -397,6 +412,7 @@ func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
 		return
 	}
 	tag := "KEENLOOM_HUB_" + sanitizeTag(hr.ID)
+	fmt.Fprintf(b, "        flush_tag_chain nat PREROUTING %s\n", tag)
 	fmt.Fprintf(b, "        flush_tag_chain nat POSTROUTING %s\n", tag)
 	if hubNet, _ := normalizeSubnet(hr.HubSubnet); hubNet != "" {
 		for _, loc := range hr.LocalSubnets {
@@ -418,6 +434,19 @@ func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
 			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -o %s -m comment --comment %s -j RETURN\n", locNet, remNet, hr.KernelIface, tag)
 			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -m comment --comment %s -j RETURN\n", remNet, locNet, tag)
 		}
+	}
+	// На Хабе: для виртуальных подсетей 1:1 (совпадающие LAN) маскарадим в IP Хаба, чтобы ответ вернулся в туннель.
+	for _, mCIDR := range hr.MasqueradeToCIDRs {
+		if mNet, _ := normalizeSubnet(mCIDR); mNet != "" {
+			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -d %s -o %s -m comment --comment %s -j MASQUERADE\n", mNet, hr.KernelIface, tag)
+		}
+	}
+	// На Узле: ядерный 1:1 NETMAP между виртуальной подсетью (192.168.109.0/24) и реальной LAN (192.168.1.0/24).
+	realNet, _ := normalizeSubnet(hr.NetmapRealCIDR)
+	virtNet, _ := normalizeSubnet(hr.NetmapVirtualCIDR)
+	if realNet != "" && virtNet != "" {
+		fmt.Fprintf(b, "        ensure_top_rule nat PREROUTING -i %s -d %s -m comment --comment %s -j NETMAP --to %s\n", hr.KernelIface, virtNet, tag, realNet)
+		fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -o %s -s %s -m comment --comment %s -j NETMAP --to %s\n", hr.KernelIface, realNet, tag, virtNet)
 	}
 }
 
