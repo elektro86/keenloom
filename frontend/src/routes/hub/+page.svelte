@@ -35,6 +35,7 @@
 	let hubHost = $state('');
 	let hubSubnet = $state('10.188.0.1/24');
 	let hubWGPort = $state(51820);
+	let hubEnableASC = $state(false);
 	let hubCtrlPort = $state(9443);
 	let hubAutoApprove = $state(true);
 	let hubAllowS2S = $state(false);
@@ -135,6 +136,7 @@
 			hubHost = st.hub.externalHost;
 			hubSubnet = st.hub.hubSubnet;
 			hubWGPort = st.hub.wgListenPort || 51820;
+			hubEnableASC = Boolean(st.hub.wgAsc && (st.hub.wgAsc.jc || st.hub.wgAsc.s1 || st.hub.wgAsc.h1));
 			hubAutoApprove = st.hub.autoApproveSubnets;
 			hubAllowS2S = st.hub.allowSpokeToSpoke;
 			hubSelectedSubnets = [...(st.hub.localSubnets ?? [])];
@@ -227,7 +229,8 @@
 				localSubnets: hubSelectedSubnets,
 				autoApproveSubnets: hubAutoApprove,
 				allowSpokeToSpoke: hubAllowS2S,
-				wgListenPort: Number(hubWGPort)
+				wgListenPort: Number(hubWGPort),
+				enableAsc: hubEnableASC
 			});
 			hubStore.setStatus(next);
 			syncFormFromStore();
@@ -252,7 +255,8 @@
 				hasLocalSubnets: true,
 				autoApproveSubnets: hubAutoApprove,
 				allowSpokeToSpoke: hubAllowS2S,
-				wgListenPort: Number(hubWGPort)
+				wgListenPort: Number(hubWGPort),
+				enableAsc: hubEnableASC
 			});
 			hubStore.setStatus(next);
 			syncFormFromStore();
@@ -528,21 +532,33 @@
 	{:else if status.role === 'hub' && status.hub}
 		{@const hub = status.hub}
 		{@const onlineNodes = hub.nodes.filter((n) => n.online).length}
+		{@const ascActive = Boolean(hub.wgAsc && (hub.wgAsc.jc || hub.wgAsc.s1 || hub.wgAsc.h1))}
 
-		<!-- Карточка Хаба в стиле карточек серверов VK TURN -->
-		<div class="kl-card overflow-hidden">
-			<div class="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-				<div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+		<div class="kl-toolbar-c kl-summary-strip">
+			<div class="kl-summary-chips">
+				<span class="kl-summary-chip">
+					<span class="kl-status-dot up"></span>
+					<span>Узлы</span>
+					<strong class="tabular">{onlineNodes} / {hub.nodes.length}</strong>
+				</span>
+				<span class="kl-summary-chip">
+					<span>Хост</span>
+					<strong class="mono">{hub.externalHost}</strong>
+				</span>
+			</div>
+		</div>
+
+		<!-- Карточка Хаба 1-в-1 в стиле карточек серверов VK TURN -->
+		<article class="kl-srv-card">
+			<div class="kl-srv-top">
+				<div class="kl-srv-head-title">
 					<span class="kl-status-dot up" title="Хаб активен"></span>
-					<strong class="text-[15px]">{hub.name}</strong>
-					<span class="kl-badge kl-badge-accent">WireGuard</span>
-					{#if onlineNodes > 0}
-						<span class="kl-badge kl-badge-ok tabular">Онлайн: {onlineNodes}/{hub.nodes.length}</span>
-					{/if}
+					<h2 class="text-[15px] font-semibold m-0 truncate">{hub.name}</h2>
+					<span class="kl-proto-tag">{ascActive ? 'AmneziaWG' : 'WireGuard'}</span>
 				</div>
 
 				<div class="kl-srv-inline-meta mono">
-					<span>{hub.externalHost}:{hub.wgListenPort}</span>
+					<span title="UDP-порт WireGuard">:{hub.wgListenPort}</span>
 					<span>{hub.wgIface || 'WireGuard'} ({hub.hubSubnet})</span>
 					<span style="font-family: inherit;">
 						{#if hub.localSubnets && hub.localSubnets.length > 0}
@@ -553,7 +569,7 @@
 					</span>
 				</div>
 
-				<div class="flex items-center gap-1">
+				<div class="kl-srv-actions">
 					<button
 						type="button"
 						class="kl-ghost-btn"
@@ -592,30 +608,44 @@
 				</div>
 			</div>
 
-			<!-- Вложенный список узлов (как пользователи внутри карточки сервера VK TURN) -->
-			<div class="kl-users-section">
-				<div class="flex items-center justify-between gap-2 flex-wrap">
-					<div class="kl-label-row">
-						<span class="kl-label">Узлы ({hub.nodes.length})</span>
-						<InfoTip text="Подключённые роутеры. Каждый узел получает постоянный IP в подсети туннеля." />
-					</div>
-					<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={openAddNodeModal}>
-						+ Добавить узел
+			<!-- Аккордеон узлов (как «Пользователи» в карточке сервера VK TURN) -->
+			<details class="kl-srv-details" open={hub.nodes.length > 0}>
+				<summary>
+					<span class="inline-flex items-center gap-2 font-semibold flex-wrap">
+						<span class="kl-chev" aria-hidden="true">▸</span>
+						<span>Узлы ({hub.nodes.length})</span>
+						{#if onlineNodes > 0}
+							<span class="kl-online-pill">
+								<span class="kl-online-dot"></span>
+								{onlineNodes} онлайн
+							</span>
+						{/if}
+					</span>
+					<button
+						type="button"
+						class="kl-btn kl-btn-sm !py-0.5 !px-2.5 text-[12px]"
+						onclick={(e) => {
+							e.stopPropagation();
+							e.preventDefault();
+							openAddNodeModal();
+						}}
+					>
+						+ Добавить
 					</button>
-				</div>
+				</summary>
 
 				{#if hub.nodes.length === 0}
-					<div class="kl-users-list px-4 py-5 text-center kl-hint">
-						Узлов нет. Нажмите <strong>«+ Добавить узел»</strong>, чтобы создать ссылку подключения.
+					<div class="px-4 py-4 text-center kl-hint">
+						Узлов нет. Нажмите <strong>«+ Добавить»</strong>, чтобы создать ссылку подключения.
 					</div>
 				{:else}
-					<div class="kl-users-list">
+					<div>
 						{#each hub.nodes as node (node.id)}
-							<div class="kl-user-row">
-								<div class="flex flex-col gap-1 min-w-0">
-									<div class="flex items-center gap-2 flex-wrap">
+							<div class="kl-user-flat-row">
+								<div class="kl-user-flat-left">
+									<div class="flex items-center gap-2 min-w-0 max-w-full flex-wrap">
 										<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
-										<strong>{node.name}</strong>
+										<strong class="truncate">{node.name}</strong>
 										<code class="mono">{node.tunnelIp}</code>
 										<span class="kl-badge">{profileLabels[node.profile] ?? node.profile}</span>
 										{#if !node.enabled}<span class="kl-badge kl-badge-warn">Выключен</span>{/if}
@@ -690,22 +720,22 @@
 										</svg>
 									</button>
 								</div>
-
-								{#if node.pendingSubnets && node.pendingSubnets.length > 0}
-									<div class="w-full flex flex-wrap items-center justify-between gap-2 text-sm px-3 py-2 rounded-md mt-1" style="background: var(--warn-soft); color: var(--warn);">
-										<span>Запрос на добавление подсетей: <code class="mono">{node.pendingSubnets.join(', ')}</code></span>
-										<div class="flex gap-2">
-											<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" onclick={() => handleApproveSubnets(node, true)}>Одобрить</button>
-											<button type="button" class="kl-btn kl-btn-sm" onclick={() => handleApproveSubnets(node, false)}>Отклонить</button>
-										</div>
-									</div>
-								{/if}
 							</div>
+
+							{#if node.pendingSubnets && node.pendingSubnets.length > 0}
+								<div class="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-sm border-t" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
+									<span>Запрос на добавление подсетей: <code class="mono">{node.pendingSubnets.join(', ')}</code></span>
+									<div class="flex gap-2">
+										<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" onclick={() => handleApproveSubnets(node, true)}>Одобрить</button>
+										<button type="button" class="kl-btn kl-btn-sm" onclick={() => handleApproveSubnets(node, false)}>Отклонить</button>
+									</div>
+								</div>
+							{/if}
 						{/each}
 					</div>
 				{/if}
-			</div>
-		</div>
+			</details>
+		</article>
 	{:else if status.role === 'spoke' && status.spoke}
 		{@const sp = status.spoke}
 		<div class="kl-card overflow-hidden">
@@ -936,6 +966,11 @@
 						</div>
 						<input id="createHubSubnet" class="kl-input mono" type="text" bind:value={hubSubnet} required />
 					</div>
+					<label class="flex items-center gap-2 text-sm cursor-pointer pt-1">
+						<input type="checkbox" bind:checked={hubEnableASC} />
+						<span>Обфускация AmneziaWG (ASC)</span>
+						<InfoTip text="Включает встроенную обфускацию AmneziaWG в ядерном WireGuard KeeneticOS. Параметры ASC автоматически передаются узлам в ссылке подключения." />
+					</label>
 				</div>
 			{/if}
 		</div>
@@ -1214,6 +1249,11 @@
 						<label class="flex flex-col gap-1.5 kl-label">
 							UDP-порт WireGuard (KeeneticOS)
 							<input class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
+						</label>
+						<label class="flex items-center gap-2 text-sm cursor-pointer">
+							<input type="checkbox" bind:checked={hubEnableASC} />
+							<span>Обфускация AmneziaWG (ASC)</span>
+							<InfoTip text="При смене этого флага переподключите узлы по обновлённой ссылке (параметры ASC должны совпадать с обеих сторон)." />
 						</label>
 					{/if}
 					<div class="kl-hint">

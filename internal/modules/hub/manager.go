@@ -110,6 +110,7 @@ type CreateHubRequest struct {
 	AutoApproveSubnets *bool              `json:"autoApproveSubnets,omitempty"`
 	AllowSpokeToSpoke  bool               `json:"allowSpokeToSpoke"`
 	WGListenPort       int                `json:"wgListenPort,omitempty"`
+	EnableASC          bool               `json:"enableAsc"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
 }
 
@@ -159,6 +160,10 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 		ndmsIface = iface
 		kernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, iface)
 	}
+	ascCfg := req.WGASC
+	if req.EnableASC && !ascCfg.IsSet() {
+		ascCfg = generateDefaultASC()
+	}
 	wgCfg := &HubWGConfig{
 		Enabled:     true,
 		NDMSIface:   ndmsIface,
@@ -166,7 +171,7 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 		ListenPort:  wgPort,
 		PrivateKey:  priv,
 		PublicKey:   pub,
-		ASC:         req.WGASC,
+		ASC:         ascCfg,
 	}
 
 	// Очищаем старую конфигурацию, если была.
@@ -204,6 +209,7 @@ type UpdateHubRequest struct {
 	AutoApproveSubnets *bool              `json:"autoApproveSubnets,omitempty"`
 	AllowSpokeToSpoke  *bool              `json:"allowSpokeToSpoke,omitempty"`
 	WGListenPort       *int               `json:"wgListenPort,omitempty"`
+	EnableASC          *bool              `json:"enableAsc,omitempty"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
 }
 
@@ -231,7 +237,17 @@ func (m *Manager) UpdateHub(ctx context.Context, req UpdateHubRequest) error {
 		if req.WGListenPort != nil && *req.WGListenPort > 0 {
 			cfg.Hub.WG.ListenPort = *req.WGListenPort
 		}
-		if req.WGASC != nil {
+		if req.EnableASC != nil {
+			if *req.EnableASC {
+				if req.WGASC.IsSet() {
+					cfg.Hub.WG.ASC = req.WGASC
+				} else if !cfg.Hub.WG.ASC.IsSet() {
+					cfg.Hub.WG.ASC = generateDefaultASC()
+				}
+			} else {
+				cfg.Hub.WG.ASC = nil
+			}
+		} else if req.WGASC != nil {
 			cfg.Hub.WG.ASC = req.WGASC
 		}
 	}
@@ -1205,10 +1221,19 @@ func (m *Manager) Suggest(ctx context.Context) SuggestView {
 		if host := m.pctx.OpkgTun.GetKeenDNS(ctx); host != "" {
 			res.ExternalHost = host
 		} else if wans, err := m.pctx.OpkgTun.ListWANs(ctx); err == nil {
+			// Выбираем только публичный IPv4 (приоритет — DefaultGW), никогда не подставляем серые 172.16/10/192.168.
 			for _, w := range wans {
-				if w.Connected && w.Address != "" {
+				if w.Connected && w.DefaultGW && netctrl.IsPublicIPv4(w.Address) {
 					res.ExternalHost = w.Address
 					break
+				}
+			}
+			if res.ExternalHost == "" {
+				for _, w := range wans {
+					if w.Connected && netctrl.IsPublicIPv4(w.Address) {
+						res.ExternalHost = w.Address
+						break
+					}
 				}
 			}
 		}
@@ -1492,4 +1517,20 @@ func pickFreeTCPPort(start int) int {
 		}
 	}
 	return start
+}
+
+// generateDefaultASC генерирует валидный набор параметров обфускации AmneziaWG (KeeneticOS wireguard asc).
+func generateDefaultASC() *ndms.WireGuardASC {
+	// Детерминированно безопасные диапазоны, совместимые с AmneziaWG 1.0 и KeeneticOS 5.x (S1+56 != S2).
+	return &ndms.WireGuardASC{
+		Jc:   4,
+		Jmin: 40,
+		Jmax: 70,
+		S1:   28,
+		S2:   44,
+		H1:   1048577,
+		H2:   2097153,
+		H3:   3145729,
+		H4:   4194305,
+	}
 }
