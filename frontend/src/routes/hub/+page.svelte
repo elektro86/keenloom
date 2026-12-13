@@ -22,7 +22,11 @@
 	let hubName = $state('Основной хаб');
 	let hubHost = $state('');
 	let hubSubnet = $state('10.188.0.1/24');
+	let hubEnableWG = $state(true);
 	let hubWGPort = $state(51820);
+	let hubEnableVKTurn = $state(false);
+	let hubVKTurnEngine = $state<'qwdtt' | 'mrtt'>('qwdtt');
+	let hubVKTurnPort = $state(56100);
 	let hubCtrlPort = $state(9443);
 	let hubAutoApprove = $state(true);
 	let hubAllowS2S = $state(false);
@@ -144,8 +148,11 @@
 				localSubnets: hubSelectedSubnets,
 				autoApproveSubnets: hubAutoApprove,
 				allowSpokeToSpoke: hubAllowS2S,
-				enableWg: true,
-				wgListenPort: Number(hubWGPort)
+				enableWg: hubEnableWG,
+				wgListenPort: Number(hubWGPort),
+				enableVkTurn: hubEnableVKTurn,
+				vkTurnEngine: hubVKTurnEngine,
+				vkTurnUdpPort: Number(hubVKTurnPort)
 			});
 			setupMode = '';
 			app.notifySuccess('Хаб создан и запущен');
@@ -456,9 +463,50 @@
 						<input class="kl-input font-mono" type="text" bind:value={hubSubnet} required />
 					</label>
 					<label class="flex flex-col gap-1 text-xs font-semibold">
-						UDP-порт WireGuard (KeeneticOS)
-						<input class="kl-input font-mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
+						Порт Control API (внутри туннеля)
+						<input class="kl-input font-mono" type="number" min="1024" max="65535" bind:value={hubCtrlPort} required />
 					</label>
+				</div>
+
+				<div class="flex flex-col gap-2.5 pt-1 border-t" style="border-color: var(--border);">
+					<span class="text-xs font-semibold">Транспорты Хаба (можно включить оба одновременно)</span>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div class="p-3 rounded-md border flex flex-col gap-2" style="border-color: var(--border);">
+							<label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+								<input type="checkbox" bind:checked={hubEnableWG} />
+								<span>WireGuard (нативный KeeneticOS)</span>
+							</label>
+							<p class="text-[11px] m-0" style="color: var(--text-muted);">Для обычных роутеров без белых списков. Работает в ядре без лишних бинарников.</p>
+							{#if hubEnableWG}
+								<label class="flex flex-col gap-1 text-[11px] font-semibold">
+									UDP-порт
+									<input class="kl-input font-mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
+								</label>
+							{/if}
+						</div>
+						<div class="p-3 rounded-md border flex flex-col gap-2" style="border-color: var(--border);">
+							<label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+								<input type="checkbox" bind:checked={hubEnableVKTurn} />
+								<span>VK TURN (qWDTT / MRTT)</span>
+							</label>
+							<p class="text-[11px] m-0" style="color: var(--text-muted);">Для модемов, DPI и белых списков. Переиспользует установленные ядра и VK Teams.</p>
+							{#if hubEnableVKTurn}
+								<div class="grid grid-cols-2 gap-2">
+									<label class="flex flex-col gap-1 text-[11px] font-semibold">
+										Ядро
+										<select class="kl-input" bind:value={hubVKTurnEngine}>
+											<option value="qwdtt">qWDTT</option>
+											<option value="mrtt">MRTT</option>
+										</select>
+									</label>
+									<label class="flex flex-col gap-1 text-[11px] font-semibold">
+										UDP-порт
+										<input class="kl-input font-mono" type="number" min="1024" max="65535" bind:value={hubVKTurnPort} required />
+									</label>
+								</div>
+							{/if}
+						</div>
+					</div>
 				</div>
 
 				<div class="flex flex-col gap-2">
@@ -582,6 +630,9 @@
 						{#if hub.wgEnabled}
 							<span class="kl-badge font-mono">{hub.wgIface || 'WireGuard'} :{hub.wgListenPort}</span>
 						{/if}
+						{#if hub.vkTurnEnabled}
+							<span class="kl-badge font-mono">VK TURN ({(hub.vkTurnEngine || 'qwdtt').toUpperCase()}) :{hub.vkTurnUdpPort}</span>
+						{/if}
 					</div>
 					<p class="text-xs m-0 mt-1" style="color: var(--text-muted);">
 						Адрес: <code>{hub.externalHost}</code> · Подсеть Хаба: <code>{hub.hubSubnet}</code> · Открытые сегменты:
@@ -649,7 +700,14 @@
 		<!-- Список узлов -->
 		<div class="flex items-center justify-between gap-2">
 			<h3 class="text-sm font-bold m-0">Подключённые узлы ({hub.nodes.length})</h3>
-			<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={() => (showAddNode = !showAddNode)}>
+			<button
+				type="button"
+				class="kl-btn kl-btn-primary kl-btn-sm"
+				onclick={() => {
+					newNodeTransport = hub.wgEnabled ? 'ndms-wg' : (hub.vkTurnEngine || 'qwdtt');
+					showAddNode = !showAddNode;
+				}}
+			>
 				+ Добавить узел
 			</button>
 		</div>

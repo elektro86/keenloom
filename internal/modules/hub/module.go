@@ -109,9 +109,30 @@ func (m *Module) Summary() components.RuntimeSummary {
 }
 
 func (m *Module) RunningProcesses() []components.ProcessRef {
-	// Для нативного WireGuard KeeneticOS дочерних процессов нет (работает в ядре).
-	// В Фазе 2 сюда добавятся процессы VK TURN (qwdtt/mrtt), запущенные Хабом.
-	return nil
+	m.mu.RLock()
+	mgr := m.mgr
+	m.mu.RUnlock()
+	if mgr == nil {
+		return nil
+	}
+	mgr.mu.Lock()
+	vr := mgr.vkRuntime
+	mgr.mu.Unlock()
+	if vr == nil {
+		return nil
+	}
+	pid := vr.pid()
+	if pid <= 0 {
+		return nil
+	}
+	return []components.ProcessRef{
+		{
+			PID:       pid,
+			Component: ModuleID,
+			Role:      vr.role,
+			Name:      vr.name,
+		},
+	}
 }
 
 func (m *Module) MountAPI(mux *http.ServeMux) {

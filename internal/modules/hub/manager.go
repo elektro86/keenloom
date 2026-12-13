@@ -29,6 +29,7 @@ type Manager struct {
 	stateDir string
 
 	ctrlSrv          *controlServer
+	vkRuntime        *vkTurnRuntime
 	spokeCancel      context.CancelFunc
 	lastSpokeCheckin time.Time
 	lastSpokeErr     string
@@ -67,6 +68,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 		m.ctrlSrv.Close()
 		m.ctrlSrv = nil
 	}
+	m.stopVKTurnLocked()
 	m.mu.Unlock()
 
 	if m.pctx.Firewall != nil {
@@ -114,6 +116,10 @@ type CreateHubRequest struct {
 	EnableWG           bool               `json:"enableWg"`
 	WGListenPort       int                `json:"wgListenPort,omitempty"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
+	EnableVKTurn       bool               `json:"enableVkTurn"`
+	VKTurnEngine       string             `json:"vkTurnEngine,omitempty"` // "qwdtt" | "mrtt"
+	VKTurnUDPPort      int                `json:"vkTurnUdpPort,omitempty"`
+	VKTurnSubnet       string             `json:"vkTurnSubnet,omitempty"`
 }
 
 func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
@@ -125,11 +131,11 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 	if host == "" {
 		return errors.New("укажите внешний адрес или домен KeenDNS для Хаба")
 	}
-	if !req.EnableWG {
-		return errors.New("включите хотя бы один транспорт Хаба (WireGuard KeeneticOS)")
+	if !req.EnableWG && !req.EnableVKTurn {
+		return errors.New("включите хотя бы один транспорт Хаба (WireGuard KeeneticOS или VK TURN)")
 	}
 	if req.EnableWG && m.pctx.OpkgTun != nil && !m.pctx.OpkgTun.HasWireGuardComponent(ctx) {
-		return errors.New("в прошивке KeeneticOS не установлен системный компонент «WireGuard VPN» — установите его в веб-интерфейсе Keenetic")
+		return errors.New("в прошивке KeeneticOS не установлен системный компонент «WireGuard VPN» — установите его в веб-интерфейсе Keenetic или используйте VK TURN")
 	}
 
 	subnet := strings.TrimSpace(req.HubSubnet)
@@ -178,6 +184,35 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 		}
 	}
 
+	var vkCfg *HubVKTurnConfig
+	if req.EnableVKTurn {
+		eng := normalizeVKTurnEngine(req.VKTurnEngine)
+		vtPort := req.VKTurnUDPPort
+		if vtPort <= 0 {
+			vtPort = DefaultHubVKTurnUDPPort
+		}
+		vtSub := strings.TrimSpace(req.VKTurnSubnet)
+		if vtSub == "" {
+			if req.EnableWG {
+				vtSub = DefaultHubVKTurnSubnet
+			} else {
+				vtSub = subnet
+			}
+		}
+		if _, _, err := ndms.CIDRToIPMask(vtSub); err != nil {
+			return fmt.Errorf("некорректная подсеть VK TURN Хаба: %w", err)
+		}
+		vkCfg = &HubVKTurnConfig{
+			Enabled: true,
+			Engine:  eng,
+			Subnet:  vtSub,
+			UDPPort: vtPort,
+			RawPort: vtPort + 3,
+			BindPort: vtPort + 2,
+			AuthMode: "vk_teams",
+		}
+	}
+
 	// Очищаем старую конфигурацию, если была.
 	m.PurgeAll(ctx)
 
@@ -192,6 +227,7 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 			AutoApproveSubnets: autoApprove,
 			AllowSpokeToSpoke:  req.AllowSpokeToSpoke,
 			WG:                 wgCfg,
+			VKTurn:             vkCfg,
 			AppliedRoutes:      map[string][]string{},
 		},
 	}
@@ -280,13 +316,26 @@ func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, str
 	}
 	transport := strings.TrimSpace(req.Transport)
 	if transport == "" {
-		transport = TransportNDMSWG
+		if cfg.Hub.WG != nil && cfg.Hub.WG.Enabled {
+			transport = TransportNDMSWG
+		} else if cfg.Hub.VKTurn != nil && cfg.Hub.VKTurn.Enabled {
+			transport = normalizeVKTurnEngine(cfg.Hub.VKTurn.Engine)
+		} else {
+			transport = TransportNDMSWG
+		}
 	}
 	if transport == TransportNDMSWG && (cfg.Hub.WG == nil || !cfg.Hub.WG.Enabled) {
 		return HubNode{}, "", errors.New("транспорт WireGuard не включён на Хабе")
 	}
+	if (transport == TransportQWDTT || transport == TransportMRTT) && (cfg.Hub.VKTurn == nil || !cfg.Hub.VKTurn.Enabled) {
+		return HubNode{}, "", errors.New("транспорт VK TURN не включён на Хабе")
+	}
 
-	tunIP, err := allocateNextNodeIP(cfg.Hub.HubSubnet, cfg.Hub.Nodes)
+	targetSubnet := cfg.Hub.HubSubnet
+	if (transport == TransportQWDTT || transport == TransportMRTT) && cfg.Hub.VKTurn != nil && cfg.Hub.VKTurn.Subnet != "" {
+		targetSubnet = cfg.Hub.VKTurn.Subnet
+	}
+	tunIP, err := allocateNextNodeIP(targetSubnet, cfg.Hub.Nodes)
 	if err != nil {
 		return HubNode{}, "", err
 	}
@@ -470,6 +519,20 @@ func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
 		p.WGPrivateKey = node.WGPrivateKey
 		p.WGHubPubKey = hubCfg.WG.PublicKey
 		p.ASC = hubCfg.WG.ASC
+	} else if (node.Transport == TransportQWDTT || node.Transport == TransportMRTT) && hubCfg.VKTurn != nil {
+		if hubCfg.VKTurn.Subnet != "" {
+			if vtIP, _, err := ndms.CIDRToIPMask(hubCfg.VKTurn.Subnet); err == nil {
+				p.HubTunIP = vtIP
+			}
+		}
+		p.Port = hubCfg.VKTurn.UDPPort
+		p.VKTurn = &SpokeVKTurnConfig{
+			Engine:   normalizeVKTurnEngine(hubCfg.VKTurn.Engine),
+			Password: node.Password,
+			RawPort:  hubCfg.VKTurn.RawPort,
+			BindPort: hubCfg.VKTurn.BindPort,
+			AuthMode: "vk_teams",
+		}
 	}
 	return EncodeInvite(p)
 }
@@ -697,6 +760,20 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 		fwRules = append(fwRules, buildHubFirewallRule(hubCfg, "wg", hubCfg.WG.KernelIface, hubCfg.WG.ListenPort, nil, 0, TransportNDMSWG))
 	}
 
+	if hubCfg.VKTurn != nil && hubCfg.VKTurn.Enabled {
+		vtRule, err := m.syncHubVKTurn(ctx, hubCfg)
+		if err != nil {
+			log.Printf("[hub] syncHubVKTurn: %v", err)
+		}
+		if vtRule.ID != "" {
+			fwRules = append(fwRules, vtRule)
+		}
+	} else {
+		m.mu.Lock()
+		m.stopVKTurnLocked()
+		m.mu.Unlock()
+	}
+
 	_ = m.store.Save(cfg)
 
 	if m.pctx.Firewall != nil {
@@ -762,6 +839,17 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 			log.Printf("[hub] SyncRoutes spoke (%s): %v", sp.NDMSIface, err)
 		}
 		sp.AppliedRoutes = desiredRoutes
+		_ = m.store.Save(cfg)
+	} else if sp.Transport == TransportQWDTT || sp.Transport == TransportMRTT {
+		if err := m.startSpokeVKTurn(ctx, sp); err != nil {
+			log.Printf("[hub] startSpokeVKTurn: %v", err)
+		}
+		if m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
+			if err := m.pctx.OpkgTun.SyncRoutes(ctx, sp.NDMSIface, desiredRoutes, sp.AppliedRoutes); err != nil {
+				log.Printf("[hub] SyncRoutes spoke vkturn (%s): %v", sp.NDMSIface, err)
+			}
+			sp.AppliedRoutes = desiredRoutes
+		}
 		_ = m.store.Save(cfg)
 	}
 
@@ -1014,6 +1102,11 @@ type HubPublicView struct {
 	WGListenPort       int                `json:"wgListenPort,omitempty"`
 	WGPublicKey        string             `json:"wgPublicKey,omitempty"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
+	VKTurnEnabled      bool               `json:"vkTurnEnabled"`
+	VKTurnEngine       string             `json:"vkTurnEngine,omitempty"`
+	VKTurnIface        string             `json:"vkTurnIface,omitempty"`
+	VKTurnUDPPort      int                `json:"vkTurnUdpPort,omitempty"`
+	VKTurnSubnet       string             `json:"vkTurnSubnet,omitempty"`
 	Nodes              []NodeRuntimeView  `json:"nodes"`
 }
 
@@ -1107,6 +1200,13 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			hp.WGListenPort = h.WG.ListenPort
 			hp.WGPublicKey = h.WG.PublicKey
 			hp.WGASC = h.WG.ASC
+		}
+		if h.VKTurn != nil {
+			hp.VKTurnEnabled = h.VKTurn.Enabled
+			hp.VKTurnEngine = h.VKTurn.Engine
+			hp.VKTurnIface = h.VKTurn.NDMSIface
+			hp.VKTurnUDPPort = h.VKTurn.UDPPort
+			hp.VKTurnSubnet = h.VKTurn.Subnet
 		}
 		view.Hub = hp
 	} else if cfg.Role == RoleSpoke && cfg.Spoke != nil {
