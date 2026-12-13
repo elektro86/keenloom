@@ -229,9 +229,6 @@ func (m *OpkgTunManager) SyncWireGuardPeers(ctx context.Context, ifaceName strin
 		}
 		var cmds []string
 		cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s", ifaceName, pk))
-		if d := truncateUTF8(strings.ReplaceAll(strings.TrimSpace(p.Description), "\"", "'"), 128); d != "" {
-			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s comment \"%s\"", ifaceName, pk, d))
-		}
 		if ep := strings.TrimSpace(p.Endpoint); ep != "" {
 			cmds = append(cmds, fmt.Sprintf("interface %s wireguard peer %s endpoint %s", ifaceName, pk, ep))
 		}
@@ -252,6 +249,12 @@ func (m *OpkgTunManager) SyncWireGuardPeers(ctx context.Context, ifaceName strin
 			if err := m.rci.Post(ctx, map[string]any{"parse": cmd}, nil); err != nil {
 				return fmt.Errorf("sync wg peer %s (%s): %w", pk, cmd, err)
 			}
+		}
+		// Описание пира — best-effort (в KeeneticOS CLI используется `description`, не критично для работы туннеля).
+		if d := truncateUTF8(strings.ReplaceAll(strings.TrimSpace(p.Description), "\"", "'"), 128); d != "" {
+			_ = m.rci.Post(ctx, map[string]any{
+				"parse": fmt.Sprintf("interface %s wireguard peer %s description \"%s\"", ifaceName, pk, d),
+			}, nil)
 		}
 	}
 	return nil

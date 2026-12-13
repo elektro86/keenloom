@@ -494,17 +494,23 @@
 			// fallback ниже для HTTP-сессий на роутере
 		}
 		try {
+			// Важно: внутри открытого нативного <dialog> фон (document.body) inert,
+			// поэтому временный textarea нужно монтировать внутрь активного dialog[open].
+			const host = (document.querySelector('dialog[open]') as HTMLElement | null) ?? document.body;
 			const ta = document.createElement('textarea');
 			ta.value = text;
 			ta.setAttribute('readonly', '');
 			ta.style.position = 'fixed';
-			ta.style.left = '-9999px';
+			ta.style.opacity = '0';
+			ta.style.pointerEvents = 'none';
+			ta.style.left = '0';
 			ta.style.top = '0';
-			document.body.appendChild(ta);
+			host.appendChild(ta);
 			ta.focus();
 			ta.select();
+			ta.setSelectionRange(0, text.length);
 			const ok = document.execCommand('copy');
-			document.body.removeChild(ta);
+			host.removeChild(ta);
 			if (ok) {
 				app.notifySuccess('Скопировано в буфер обмена');
 				return;
