@@ -87,6 +87,19 @@ type Module interface {
 	Summary() RuntimeSummary
 }
 
+// ProcessRef описывает дочерний процесс, управляемый модулем KeenLoom (для мониторинга CPU/RAM).
+type ProcessRef struct {
+	PID       int    `json:"pid"`
+	Component string `json:"component"`
+	Role      string `json:"role"`
+	Name      string `json:"name"`
+}
+
+// ProcessReporter — опциональный интерфейс модуля, сообщающий список своих запущенных процессов.
+type ProcessReporter interface {
+	RunningProcesses() []ProcessRef
+}
+
 // ComponentRecord — персистентное состояние компонента в components.json.
 type ComponentRecord struct {
 	Installed   bool      `json:"installed"`

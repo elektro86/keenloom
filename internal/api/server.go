@@ -47,6 +47,7 @@ func NewServer(cfg ServerConfig) *Server {
 
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /api/system/info", sysH.Info)
+	protected.HandleFunc("GET /api/system/resources", sysH.Resources)
 	protected.HandleFunc("GET /api/system/logs", sysH.ServiceLogs)
 	protected.HandleFunc("GET /api/system/diagnostics/logs", sysH.DownloadDiagnostics)
 	protected.HandleFunc("GET /api/system/external-host", sysH.ExternalHost)

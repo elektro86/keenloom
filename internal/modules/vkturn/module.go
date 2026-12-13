@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/nikpsov/keenloom/internal/accounts"
@@ -211,6 +212,34 @@ func (m *Module) Summary() components.RuntimeSummary {
 			"defaultWorkers": engines.DefaultWorkers(arch),
 		},
 	}
+}
+
+// RunningProcesses возвращает список запущенных клиентских и серверных процессов модуля VK TURN.
+func (m *Module) RunningProcesses() []components.ProcessRef {
+	m.mu.RLock()
+	instMgr := m.instMgr
+	m.mu.RUnlock()
+	if instMgr == nil {
+		return nil
+	}
+	views := instMgr.ListViews()
+	out := make([]components.ProcessRef, 0, len(views))
+	for _, v := range views {
+		if v.Runtime.PID <= 0 {
+			continue
+		}
+		roleLabel := "клиент"
+		if v.Role == engines.RoleServer {
+			roleLabel = "сервер"
+		}
+		out = append(out, components.ProcessRef{
+			PID:       v.Runtime.PID,
+			Component: ModuleID,
+			Role:      v.Role,
+			Name:      fmt.Sprintf("%s (%s %s)", v.Name, roleLabel, strings.ToUpper(v.Engine)),
+		})
+	}
+	return out
 }
 
 func (m *Module) MountAPI(mux *http.ServeMux) {

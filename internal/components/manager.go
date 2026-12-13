@@ -555,3 +555,24 @@ func (m *Manager) emitChanged() {
 		m.pctx.PublishEvent("components.changed", m.List())
 	}
 }
+
+// RunningProcesses собирает список живых процессов всех активных модулей,
+// реализующих ProcessReporter (используется sysmon в «Настройки → Система»).
+func (m *Manager) RunningProcesses() []ProcessRef {
+	m.mu.RLock()
+	mods := make([]Module, 0, len(m.order))
+	for _, id := range m.order {
+		if mm, ok := m.mods[id]; ok && mm.initialized {
+			mods = append(mods, mm.mod)
+		}
+	}
+	m.mu.RUnlock()
+
+	var out []ProcessRef
+	for _, mod := range mods {
+		if rep, ok := mod.(ProcessReporter); ok {
+			out = append(out, rep.RunningProcesses()...)
+		}
+	}
+	return out
+}

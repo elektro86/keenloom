@@ -93,6 +93,28 @@ export interface SystemInfo {
 	updateBranch?: string;
 }
 
+export interface ProcessUsage {
+	pid: number;
+	component: string;
+	role: string;
+	name: string;
+	cpuPct: number;
+	rssMb: number;
+}
+
+export interface SystemResources {
+	cpuCores: number;
+	loadAvg?: number[];
+	routerCpuPct: number;
+	keenloomCpuPct: number;
+	memTotalMb: number;
+	memUsedMb: number;
+	memFreeMb: number;
+	keenloomRssMb: number;
+	keenloomRssPct: number;
+	processes: ProcessUsage[];
+}
+
 export interface AccountMeta {
 	id: string;
 	provider: 'vk' | 'max';
@@ -288,6 +310,7 @@ export const api = {
 		}),
 	logout: () => request<{ success: boolean }>('/api/auth/logout', { method: 'POST' }),
 	systemInfo: () => request<SystemInfo>('/api/system/info'),
+	systemResources: () => request<SystemResources>('/api/system/resources'),
 	systemLogs: (tail = 200) => request<{ lines: string[] }>(`/api/system/logs?tail=${tail}`),
 	detectExternalHost: () => request<ExternalHostInfo>('/api/system/external-host'),
 	getSettings: () => request<Settings>('/api/settings'),

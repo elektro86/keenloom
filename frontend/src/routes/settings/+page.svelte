@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { page } from '$app/state';
-	import { api, APIError, type BranchInfo, type ComponentInfo, type UpdateInfo } from '$lib/api';
+	import { api, APIError, type BranchInfo, type ComponentInfo, type SystemResources, type UpdateInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { copyText } from '$lib/clipboard';
 	import { theme, type ThemeMode } from '$lib/theme.svelte';
@@ -50,6 +50,67 @@
 	let svcLogLoading = $state(false);
 	let svcLogPreEl: HTMLPreElement | undefined;
 
+	let resources = $state<SystemResources | null>(null);
+	let resourcesLoading = $state(false);
+	let resourcesAuto = $state(true);
+	let resourcesTimer: ReturnType<typeof setInterval> | null = null;
+	let resourcesInFlight = false;
+
+	async function loadResources(silent = false) {
+		if (resourcesInFlight) return;
+		resourcesInFlight = true;
+		if (!silent) resourcesLoading = true;
+		try {
+			resources = await api.systemResources();
+		} catch {
+			// keep previous snapshot on transient failure
+		} finally {
+			resourcesInFlight = false;
+			resourcesLoading = false;
+		}
+	}
+
+	function stopResourcesPolling() {
+		if (resourcesTimer) {
+			clearInterval(resourcesTimer);
+			resourcesTimer = null;
+		}
+	}
+
+	function syncResourcesPolling() {
+		stopResourcesPolling();
+		if (activeTab !== 'system') return;
+		void loadResources(resources !== null);
+		if (!resourcesAuto) return;
+		resourcesTimer = setInterval(() => {
+			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+			void loadResources(true);
+		}, 3000);
+	}
+
+	function pctWidth(v: number): string {
+		const clamped = Math.max(0, Math.min(100, Number.isFinite(v) ? v : 0));
+		return `${clamped.toFixed(1)}%`;
+	}
+
+	function routerMemPct(res: SystemResources | null): number {
+		if (!res || res.memTotalMb <= 0) return 0;
+		return Math.min(100, (res.memUsedMb / res.memTotalMb) * 100);
+	}
+
+	function roleBadge(role: string): string {
+		switch (role) {
+			case 'daemon':
+				return 'ядро';
+			case 'server':
+				return 'сервер';
+			case 'client':
+				return 'клиент';
+			default:
+				return 'процесс';
+		}
+	}
+
 	function componentsSummary(): string {
 		const installed = app.components.filter((c) => c.installed);
 		if (installed.length === 0) return 'нет установленных';
@@ -66,13 +127,22 @@
 
 	async function copySystemInfoForIssue() {
 		const si = app.systemInfo;
+		const res = resources;
+		const ramLine = res
+			? `- **Память (RAM):** свободно ${Math.round(res.memFreeMb)} / ${Math.round(res.memTotalMb)} МБ (весь KeenLoom: ${res.keenloomRssMb.toFixed(1)} МБ / ${res.keenloomRssPct.toFixed(1)}%, процессов: ${res.processes.length})`
+			: `- **Память (RAM):** свободно ${si?.memFreeMB ?? 0} / ${si?.memTotalMB ?? 0} МБ (KeenLoom: ${si?.appAllocMB ?? 0} МБ)`;
 		const lines = [
 			`- **Модель роутера:** ${si?.router?.model || si?.hostname || '—'}`,
 			`- **KeeneticOS:** ${si?.router?.release || '—'}`,
 			`- **Ядро Linux:** ${si?.kernelRelease || '—'}`,
 			`- **Архитектура:** ${si?.entwareArch || si?.router?.arch || si?.goArch || '—'} (${si?.goOS ?? '—'}/${si?.goArch ?? '—'})`,
 			`- **KeenLoom:** ${si?.version ?? '—'} · \`${si?.commit ?? '—'}\` (ветка: \`${si?.updateBranch || 'main'}\`)`,
-			`- **Память (RAM):** свободно ${si?.memFreeMB ?? 0} / ${si?.memTotalMB ?? 0} МБ (KeenLoom: ${si?.appAllocMB ?? 0} МБ)`,
+			...(res
+				? [
+						`- **CPU:** роутер ${res.routerCpuPct.toFixed(1)}% · весь KeenLoom ${res.keenloomCpuPct.toFixed(1)}% (${res.cpuCores} ядер${res.loadAvg?.length ? `, LA ${res.loadAvg.map((x) => x.toFixed(2)).join(' / ')}` : ''})`
+					]
+				: []),
+			ramLine,
 			`- **Компоненты и ядра:** ${componentsSummary()}`,
 			`- **NDMS / Хуки:** ${si?.ndmsReady ? `${si.router.transportMode.toUpperCase()} OK` : 'Офлайн'} · хуки ${si?.hooksInstalled ? 'установлены' : 'не установлены'}`
 		];
@@ -149,6 +219,7 @@
 		if (id === 'components') {
 			void ensureComponentsManifest();
 		}
+		syncResourcesPolling();
 	}
 
 	function onTabKeydown(e: KeyboardEvent, idx: number) {
@@ -204,6 +275,11 @@
 				void ensureComponentsManifest();
 			}
 		});
+		syncResourcesPolling();
+	});
+
+	onDestroy(() => {
+		stopResourcesPolling();
 	});
 
 	async function ensureComponentsManifest() {
@@ -1245,7 +1321,140 @@
 			hidden={activeTab === 'system' ? undefined : ('until-found' as unknown as boolean)}
 			use:syncBeforeMatch={'system'}
 		>
-			<div class="kl-tabpanel-body">
+			<div class="kl-tabpanel-body flex flex-col gap-4">
+				<!-- Потребление CPU и RAM всего стека KeenLoom -->
+				<div class="kl-card overflow-hidden">
+					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
+						<div>
+							<h2 class="text-[16px] font-semibold m-0">Потребление ресурсов KeenLoom</h2>
+							<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
+								Суммарная нагрузка CPU и RAM (VmRSS) панели управления и всех запущенных модулей, серверов и клиентов.
+							</p>
+						</div>
+						<div class="flex items-center gap-2 flex-wrap">
+							<label class="text-[12px] flex items-center gap-1.5 cursor-pointer select-none" style="color: var(--text-muted);">
+								<input
+									type="checkbox"
+									bind:checked={resourcesAuto}
+									onchange={() => syncResourcesPolling()}
+								/>
+								Авто (3 с)
+							</label>
+							<button
+								type="button"
+								class="kl-btn kl-btn-sm"
+								disabled={resourcesLoading}
+								onclick={() => loadResources(false)}
+							>
+								{resourcesLoading ? 'Замер…' : 'Обновить'}
+							</button>
+						</div>
+					</div>
+
+					<div class="p-4 flex flex-col gap-4">
+						<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+							<!-- CPU Card -->
+							<div class="p-3.5 rounded-lg border flex flex-col gap-2" style="background: var(--surface-2); border-color: var(--border);">
+								<div class="flex items-baseline justify-between gap-2 flex-wrap">
+									<span class="text-[13px] font-semibold">Процессор (CPU)</span>
+									<span class="mono text-[13px] tabular">
+										<strong style="color: var(--accent);">KeenLoom {resources ? resources.keenloomCpuPct.toFixed(1) : '—'}%</strong>
+										<span style="color: var(--text-muted);"> / роутер {resources ? resources.routerCpuPct.toFixed(1) : '—'}%</span>
+									</span>
+								</div>
+								<div class="relative w-full h-2.5 rounded-full overflow-hidden" style="background: var(--bg-input); border: 1px solid var(--border);">
+									<div
+										class="absolute inset-y-0 left-0 transition-all duration-300"
+										style="width: {pctWidth(resources?.routerCpuPct ?? 0)}; background: var(--text-faint); opacity: 0.35;"
+									></div>
+									<div
+										class="absolute inset-y-0 left-0 transition-all duration-300"
+										style="width: {pctWidth(resources?.keenloomCpuPct ?? 0)}; background: var(--accent);"
+									></div>
+								</div>
+								<div class="flex items-center justify-between text-[12px] mono flex-wrap gap-1" style="color: var(--text-muted);">
+									<span>Ядер: {resources?.cpuCores ?? '—'}</span>
+									{#if resources?.loadAvg && resources.loadAvg.length >= 3}
+										<span>Load Avg: {resources.loadAvg.map((x) => x.toFixed(2)).join(' · ')}</span>
+									{/if}
+								</div>
+							</div>
+
+							<!-- RAM Card -->
+							<div class="p-3.5 rounded-lg border flex flex-col gap-2" style="background: var(--surface-2); border-color: var(--border);">
+								<div class="flex items-baseline justify-between gap-2 flex-wrap">
+									<span class="text-[13px] font-semibold">Память (RAM · VmRSS)</span>
+									<span class="mono text-[13px] tabular">
+										<strong style="color: var(--ok);">KeenLoom {resources ? resources.keenloomRssMb.toFixed(1) : '—'} МБ</strong>
+										{#if resources && resources.memTotalMb > 0}
+											<span style="color: var(--text-muted);"> ({resources.keenloomRssPct.toFixed(1)}%)</span>
+										{/if}
+									</span>
+								</div>
+								<div class="relative w-full h-2.5 rounded-full overflow-hidden" style="background: var(--bg-input); border: 1px solid var(--border);">
+									<div
+										class="absolute inset-y-0 left-0 transition-all duration-300"
+										style="width: {pctWidth(routerMemPct(resources))}; background: var(--text-faint); opacity: 0.35;"
+									></div>
+									<div
+										class="absolute inset-y-0 left-0 transition-all duration-300"
+										style="width: {pctWidth(resources?.keenloomRssPct ?? 0)}; background: var(--ok);"
+									></div>
+								</div>
+								<div class="flex items-center justify-between text-[12px] mono flex-wrap gap-1" style="color: var(--text-muted);">
+									{#if resources && resources.memTotalMb > 0}
+										<span>Занято: {Math.round(resources.memUsedMb)} / {Math.round(resources.memTotalMb)} МБ</span>
+										<span>Свободно: {Math.round(resources.memFreeMb)} МБ</span>
+									{:else}
+										<span>Системная память: н/д</span>
+									{/if}
+								</div>
+							</div>
+						</div>
+
+						{#if resources && resources.processes.length > 0}
+							<div class="kl-table-wrap rounded-md border" style="border-color: var(--border);">
+								<table class="kl-table">
+									<thead>
+										<tr>
+											<th>Процесс</th>
+											<th>Модуль</th>
+											<th class="text-right">PID</th>
+											<th class="text-right">CPU</th>
+											<th class="text-right">RAM (RSS)</th>
+										</tr>
+									</thead>
+									<tbody>
+										{#each resources.processes as proc (proc.pid)}
+											<tr>
+												<td>
+													<div class="flex items-center gap-2 flex-wrap">
+														<span class="font-medium">{proc.name}</span>
+														<span class="kl-badge">{roleBadge(proc.role)}</span>
+													</div>
+												</td>
+												<td class="mono text-[12px]" style="color: var(--text-muted);">{proc.component}</td>
+												<td class="mono text-right tabular" style="color: var(--text-muted);">{proc.pid}</td>
+												<td class="mono text-right tabular">{proc.cpuPct.toFixed(1)}%</td>
+												<td class="mono text-right tabular">{proc.rssMb.toFixed(1)} МБ</td>
+											</tr>
+										{/each}
+										<tr style="background: var(--surface-2);">
+											<td colspan="3" class="font-semibold">Всего KeenLoom ({resources.processes.length})</td>
+											<td class="mono text-right tabular font-semibold" style="color: var(--accent);">
+												{resources.keenloomCpuPct.toFixed(1)}%
+											</td>
+											<td class="mono text-right tabular font-semibold" style="color: var(--ok);">
+												{resources.keenloomRssMb.toFixed(1)} МБ
+											</td>
+										</tr>
+									</tbody>
+								</table>
+							</div>
+						{/if}
+					</div>
+				</div>
+
 				<div class="kl-card overflow-hidden">
 					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
 						<div>

@@ -17,6 +17,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
+	"github.com/nikpsov/keenloom/internal/sysmon"
 	"github.com/nikpsov/keenloom/internal/updater"
 	"github.com/nikpsov/keenloom/internal/version"
 )
@@ -34,12 +35,37 @@ type SystemHandlers struct {
 	hooksInstalled bool
 	startedAt      time.Time
 	memInfoFn      func() (totalMB, freeMB int)
+	sampler        *sysmon.Sampler
 }
 
 func (h *SystemHandlers) SetDiagnostics(compMgr *components.Manager, logsDir, entwareArch string) {
 	h.components = compMgr
 	h.logsDir = logsDir
 	h.entwareArch = entwareArch
+	h.sampler = sysmon.NewSampler(func() []sysmon.ProcessRef {
+		if h.components == nil {
+			return nil
+		}
+		compRefs := h.components.RunningProcesses()
+		out := make([]sysmon.ProcessRef, 0, len(compRefs))
+		for _, r := range compRefs {
+			out = append(out, sysmon.ProcessRef{
+				PID:       r.PID,
+				Component: r.Component,
+				Role:      r.Role,
+				Name:      r.Name,
+			})
+		}
+		return out
+	})
+}
+
+func (h *SystemHandlers) Resources(w http.ResponseWriter, r *http.Request) {
+	if h.sampler == nil {
+		h.sampler = sysmon.NewSampler(nil)
+	}
+	snap := h.sampler.Sample(r.Context())
+	writeJSON(w, http.StatusOK, snap)
 }
 
 func NewSystemHandlers(
