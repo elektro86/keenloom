@@ -179,34 +179,15 @@
 		</div>
 	</div>
 
-	<div class="pt-3.5 border-t border-border flex items-center justify-between gap-4 flex-wrap">
-		<label for="selBranch" class="min-w-0">
-			<div class="text-[14px] font-medium">Ветка</div>
-			{#if branchesErr}
-				<div class="text-[12px] text-warn">{branchesErr}</div>
-			{:else if loadingBranches}
-				<div class="text-[12px] text-muted">Загрузка списка веток…</div>
-			{:else if selectedBranchMeta}
-				<div class="flex items-center gap-1.5 flex-wrap text-[12px] mt-0.5 text-muted">
-					<span
-						class="kl-status-dot"
-						class:up={selectedBranchMeta.hasBuild}
-						class:warn={!selectedBranchMeta.hasBuild}
-					></span>
-					<span>{selectedBranchMeta.hasBuild ? 'Сборка готова' : 'Нет сборки'}</span>
-					{#if selectedBranchMeta.commit}
-						<span class="mono text-faint">· {selectedBranchMeta.commit}</span>
-					{/if}
-				</div>
-			{:else}
-				<div class="text-[12px] text-muted">Канал обновлений</div>
-			{/if}
+	<div class="pt-3.5 border-t border-border grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center sm:gap-x-4 sm:gap-y-0.5">
+		<label for="selBranch" class="text-[14px] font-medium sm:col-start-1 sm:row-start-1">
+			Ветка
 		</label>
 
 		<select
 			id="selBranch"
 			name="updateBranch"
-			class="kl-select mono flex-none !w-auto max-w-[230px]"
+			class="kl-select mono w-full min-w-0 overflow-hidden !whitespace-nowrap truncate sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:!w-[280px]"
 			bind:value={selectedBranch}
 			onchange={() => {
 				updInfo = null;
@@ -227,6 +208,28 @@
 				{/each}
 			{/if}
 		</select>
+
+		<div class="min-w-0 sm:col-start-1 sm:row-start-2">
+			{#if branchesErr}
+				<div class="text-[12px] text-warn">{branchesErr}</div>
+			{:else if loadingBranches}
+				<div class="text-[12px] text-muted">Загрузка списка веток…</div>
+			{:else if selectedBranchMeta}
+				<div class="flex items-center gap-1.5 flex-wrap text-[12px] text-muted">
+					<span
+						class="kl-status-dot"
+						class:up={selectedBranchMeta.hasBuild}
+						class:warn={!selectedBranchMeta.hasBuild}
+					></span>
+					<span>{selectedBranchMeta.hasBuild ? 'Сборка готова' : 'Нет сборки'}</span>
+					{#if selectedBranchMeta.commit}
+						<span class="mono text-faint">· {selectedBranchMeta.commit}</span>
+					{/if}
+				</div>
+			{:else}
+				<div class="text-[12px] text-muted">Канал обновлений</div>
+			{/if}
+		</div>
 	</div>
 
 	{#if updErr}
@@ -294,29 +297,31 @@
 		{/if}
 	</div>
 
-	<div class="pt-3.5 border-t border-border flex items-center justify-end gap-2 flex-wrap">
+	<div class="pt-3.5 border-t border-border flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-between">
 		<button type="button" class="kl-btn kl-btn-sm" onclick={() => (changelogOpen = true)}>
 			Список изменений
 		</button>
-		<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={() => void checkUpdate()}>
-			{checkingUpd ? 'Проверка…' : 'Проверить'}
-		</button>
-		{#if updInfo}
-			<button
-				type="button"
-				class="kl-btn kl-btn-sm kl-btn-primary"
-				disabled={applyingUpd}
-				onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
-			>
-				{#if applyingUpd}
-					Установка…
-				{:else if updInfo.updateAvailable}
-					Установить
-				{:else}
-					Переустановить
-				{/if}
+		<div class="flex items-center justify-end gap-2">
+			<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={() => void checkUpdate()}>
+				{checkingUpd ? 'Проверка…' : 'Проверить'}
 			</button>
-		{/if}
+			{#if updInfo}
+				<button
+					type="button"
+					class="kl-btn kl-btn-sm kl-btn-primary"
+					disabled={applyingUpd}
+					onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
+				>
+					{#if applyingUpd}
+						Установка…
+					{:else if updInfo.updateAvailable}
+						Установить
+					{:else}
+						Переустановить
+					{/if}
+				</button>
+			{/if}
+		</div>
 	</div>
 </section>
 
