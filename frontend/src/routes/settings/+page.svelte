@@ -1248,7 +1248,7 @@
 							</div>
 
 							<button type="button" class="kl-btn kl-btn-sm flex-none" disabled={loadingBranches} onclick={loadBranches}>
-								{loadingBranches ? 'Загрузка…' : 'Обновить список'}
+								{loadingBranches ? 'Загрузка…' : 'Обновить список веток'}
 							</button>
 						</div>
 
@@ -1358,15 +1358,13 @@
 							</div>
 						{/if}
 
-						<div class="pt-3.5 border-t flex items-center justify-between gap-2 flex-wrap" style="border-color: var(--border);">
-							<div class="flex items-center gap-2 flex-wrap">
-								<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={checkUpdate}>
-									{checkingUpd ? 'Проверка…' : `Проверить (${effectiveBranch})`}
-								</button>
-								<button type="button" class="kl-btn kl-btn-sm" onclick={openChangelog}>
-									Список изменений
-								</button>
-							</div>
+						<div class="pt-3.5 border-t flex items-center justify-end gap-2 flex-wrap" style="border-color: var(--border);">
+							<button type="button" class="kl-btn kl-btn-sm" onclick={openChangelog}>
+								Список изменений
+							</button>
+							<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={checkUpdate}>
+								{checkingUpd ? 'Проверка…' : `Проверить (${effectiveBranch})`}
+							</button>
 							{#if updInfo}
 								<button
 									type="button"
