@@ -159,6 +159,84 @@ export interface UpdateBranchesResponse {
 	branches: BranchInfo[];
 }
 
+export interface BackupSectionInfo {
+	id: string;
+	label: string;
+	description: string;
+	summary?: string;
+	hasSecrets: boolean;
+	archDependent?: boolean;
+	incompatibleReason?: string;
+	hasData: boolean;
+	fileCount: number;
+	sizeBytes: number;
+	moduleId?: string;
+}
+
+export interface BackupAppMeta {
+	version: string;
+	commit?: string;
+	branch?: string;
+	arch?: string;
+	routerModel?: string;
+	keeneticOs?: string;
+}
+
+export interface BackupUpdateMeta {
+	targetVersion?: string;
+	targetBranch?: string;
+	source?: string;
+}
+
+export interface BackupCoreRef {
+	engine: string;
+	version?: string;
+}
+
+export interface BackupManifest {
+	formatVersion: number;
+	createdAt: string;
+	kind: string;
+	app: BackupAppMeta;
+	updateMeta?: BackupUpdateMeta;
+	cores?: BackupCoreRef[];
+	sections: BackupSectionInfo[];
+}
+
+export interface BackupInspectResult {
+	stagingToken: string;
+	manifest: BackupManifest;
+	sections: BackupSectionInfo[];
+	warnings?: string[];
+}
+
+export interface SnapshotMeta {
+	id: string;
+	filename: string;
+	createdAt: string;
+	kind: string;
+	fromVersion: string;
+	fromCommit?: string;
+	fromBranch?: string;
+	targetVersion?: string;
+	targetBranch?: string;
+	sizeBytes: number;
+	sha256: string;
+	includesBinaries?: boolean;
+	note?: string;
+	sections: BackupSectionInfo[];
+}
+
+export interface BackupRestoreResult {
+	restored: boolean;
+	restoredSections: string[];
+	restartRequired: boolean;
+	autoRestarted: boolean;
+	newListenPort?: number;
+	warnings?: string[];
+	message: string;
+}
+
 export interface PolicyInfo {
 	id: string;
 	description: string;
@@ -171,6 +249,7 @@ export interface Settings {
 	coresManifestUrl: string;
 	updateBranch?: string;
 	githubRepo?: string;
+	autoSnapshotOnUpdate?: boolean;
 }
 
 export interface ExternalHostCandidate {

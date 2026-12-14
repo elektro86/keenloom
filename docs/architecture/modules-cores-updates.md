@@ -23,6 +23,7 @@ flowchart TD
 | `internal/modules/hub/` | Подключаемый модуль `hub` (Site-to-Site и удалённое администрирование): разбит на `manager.go`, `hub_ops.go`, `nodes.go`, `spoke_ops.go`, `runtime.go`, `checkin.go`, `status.go`, `ndms_cache.go`, `netutil.go`, `control.go`, `proxy.go`, `store.go`; роли Хаб/Узел, ссылки `klhub://`, HTTPS Control API (`/hub/checkin` с SPKI pin, метки `LastCheckin` в RAM без износа flash), нативный `WireGuard` KeeneticOS, Reverse Proxy и 1:1 Prefix NAT |
 | `internal/cores/{manager,manifest}.go` | Загрузка `cores-manifest.json`, проверка подписи **Ed25519** и **SHA-256**, проверка `minKeenloomVersion`, атомарная распаковка `.tar.gz` с откатом |
 | `internal/updater/updater.go` | Проверка обновлений через `Packages.gz` (канал `main`) или `branch-manifest.json` (тестовые ветки), загрузка `.ipk`, проверка SHA-256, detached-установка через `opkg` |
+| `internal/backup/` | Выборочное резервное копирование (`core`, `vkturn.instances`, `vkturn.accounts`, `hub`, `cores`, `binary`) в `.tar.gz` с `manifest.json` и SHA-256, проверка совместимости архитектуры CPU для бинарных секций, потоковое двухфазное восстановление (`inspect` → `restore` с откатом при сбое) и авто-снапшоты перед обновлением в `/opt/etc/keenloom/snapshots/` (retention = 2, Write-Before-Prune, fallback без бинарников при < 40 МБ свободно) |
 | `cmd/sign-manifest/main.go` | Утилита генерации ключей (`-keygen`) и подписи `cores-manifest.json` ключом Ed25519 |
 | `engines-specs/manifest.json` | Источник правды по версиям, upstream-ревизиям, `watchPaths` и `minKeenloomVersion` протокольных ядер |
 | `scripts/build-{frontend,backend,cores,ipk,opkg-index,branch-manifest}.sh` | Сборочные скрипты кросс-компиляции (`aarch64-3.10`, `mipsel-3.4`, `mips-3.4`) и упаковки `.ipk` |
@@ -47,6 +48,7 @@ flowchart TD
 ### 3. Самообновление (`internal/updater/`)
 - **Стабильный канал (`source="feed"`):** читает `Packages.gz` с GitHub Pages (`opkg`-фид), сравнивает версию, скачивает `.ipk`, сверяет SHA-256 и запускает `opkg install` в detached-процессе (чтобы перезапуск сервиса `S99keenloom` не оборвал установку).
 - **Тестовые ветки (`source="branch"`):** получает список rolling pre-release `branch-<slug>` через GitHub API, читает `branch-manifest.json` и ставит выбранную ветку тем же безопасным механизмом.
+- **Автоматические снапшоты перед обновлением:** если в `settings.json` включено `autoSnapshotOnUpdate` (по умолчанию `true`), перед установкой обновления из Web UI (`ApplyUpdate`) и при обновлении через SSH (`entware/CONTROL/prerm` → `keenloom -snapshot-pre-update` с 2-минутной дедупликацией) автоматически создаётся снапшот в `/opt/etc/keenloom/snapshots/`. При наличии ≥ 40 МБ свободного места в снапшот включаются и конфиги, и протокольные ядра компонентов (`cores`), и текущий бинарник `keenloom` (`binary`); иначе сохраняются только конфиги. Хранятся ровно 2 последних снапшота (удаление старого выполняется только после успешной атомарной записи нового).
 
 ### 4. Карта CI/CD workflow (`.github/workflows/`)
 

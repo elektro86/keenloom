@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/nikpsov/keenloom/internal/auth"
+	"github.com/nikpsov/keenloom/internal/backup"
 	"github.com/nikpsov/keenloom/internal/components"
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/exitreg"
@@ -23,6 +24,7 @@ type ServerConfig struct {
 	HooksInstalled    bool
 	Components        *components.Manager
 	Updater           *updater.Updater
+	Backups           *backup.Manager
 	SSE               *SSEHub
 	LogsDir           string
 	EntwareArch       string
@@ -44,6 +46,7 @@ func NewServer(cfg ServerConfig) *Server {
 	authH.SetNDMS(cfg.NDMS)
 	sysH := NewSystemHandlers(cfg.Settings, sse, cfg.NDMS, cfg.OpkgTun, cfg.Exits, cfg.Updater, cfg.HooksInstalled, cfg.MemInfoFn)
 	sysH.SetDiagnostics(cfg.Components, cfg.LogsDir, cfg.EntwareArch)
+	sysH.SetBackups(cfg.Backups)
 	compH := NewComponentHandlers(cfg.Components)
 
 	protected := http.NewServeMux()
@@ -61,6 +64,13 @@ func NewServer(cfg ServerConfig) *Server {
 	protected.HandleFunc("GET /api/system/update/changelog", sysH.UpdateChangelog)
 	protected.HandleFunc("POST /api/system/update/apply", sysH.ApplyUpdate)
 	protected.HandleFunc("POST /api/system/restart", sysH.RestartService)
+	protected.HandleFunc("GET /api/system/backups/sections", sysH.BackupSections)
+	protected.HandleFunc("POST /api/system/backups/export", sysH.BackupExport)
+	protected.HandleFunc("POST /api/system/backups/inspect", sysH.BackupInspect)
+	protected.HandleFunc("POST /api/system/backups/restore", sysH.BackupRestore)
+	protected.HandleFunc("GET /api/system/snapshots", sysH.ListSnapshots)
+	protected.HandleFunc("GET /api/system/snapshots/{id}/download", sysH.DownloadSnapshot)
+	protected.HandleFunc("DELETE /api/system/snapshots/{id}", sysH.DeleteSnapshot)
 	protected.HandleFunc("GET /api/components", compH.List)
 	protected.HandleFunc("POST /api/components/refresh", compH.Refresh)
 	protected.HandleFunc("POST /api/components/{id}/install", compH.Install)

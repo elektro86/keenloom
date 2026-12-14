@@ -10,6 +10,12 @@
 	 * Вкладка «Обновления»: выбор ветки GitHub/OPKG, проверка, установка с отслеживанием перезапуска
 	 * и просмотр списка изменений (`CHANGELOG.md`).
 	 */
+	let {
+		onOpenBackups
+	}: {
+		onOpenBackups?: () => void;
+	} = $props();
+
 	let selectedBranch = $state(app.settings?.updateBranch || 'main');
 	let branches = $state<BranchInfo[]>([]);
 	let loadingBranches = $state(false);
@@ -282,29 +288,43 @@
 		</div>
 	{/if}
 
-	<div class="pt-3.5 border-t border-border flex items-center justify-end gap-2 flex-wrap">
-		<button type="button" class="kl-btn kl-btn-sm" onclick={() => (changelogOpen = true)}>
-			Список изменений
-		</button>
-		<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={() => void checkUpdate()}>
-			{checkingUpd ? 'Проверка…' : `Проверить (${effectiveBranch})`}
-		</button>
-		{#if updInfo}
-			<button
-				type="button"
-				class="kl-btn kl-btn-sm kl-btn-primary"
-				disabled={applyingUpd}
-				onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
-			>
-				{#if applyingUpd}
-					Установка…
-				{:else if updInfo.updateAvailable}
-					Установить {updInfo.latestVersion}
-				{:else}
-					Переустановить ({updInfo.latestVersion})
-				{/if}
+	<div class="pt-3.5 border-t border-border flex items-center justify-between gap-2 flex-wrap">
+		<div class="text-[12px] text-muted">
+			{#if app.settings?.autoSnapshotOnUpdate === false}
+				Авто-снапшот перед обновлением отключён.
+			{:else}
+				Перед обновлением автоматически сохраняется снапшот (2 последних).
+			{/if}
+			{#if onOpenBackups}
+				<button type="button" class="underline text-accent bg-transparent border-0 p-0 cursor-pointer text-[12px]" onclick={onOpenBackups}>
+					Открыть бэкапы
+				</button>
+			{/if}
+		</div>
+		<div class="flex items-center justify-end gap-2 flex-wrap">
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => (changelogOpen = true)}>
+				Список изменений
 			</button>
-		{/if}
+			<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={() => void checkUpdate()}>
+				{checkingUpd ? 'Проверка…' : `Проверить (${effectiveBranch})`}
+			</button>
+			{#if updInfo}
+				<button
+					type="button"
+					class="kl-btn kl-btn-sm kl-btn-primary"
+					disabled={applyingUpd}
+					onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
+				>
+					{#if applyingUpd}
+						Установка…
+					{:else if updInfo.updateAvailable}
+						Установить {updInfo.latestVersion}
+					{:else}
+						Переустановить ({updInfo.latestVersion})
+					{/if}
+				</button>
+			{/if}
+		</div>
 	</div>
 </section>
 

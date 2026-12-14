@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nikpsov/keenloom/internal/backup"
 	"github.com/nikpsov/keenloom/internal/components"
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/exitreg"
@@ -34,6 +35,7 @@ type SystemHandlers struct {
 	opkgTun        *ndms.OpkgTunManager
 	exits          *exitreg.Registry
 	updater        *updater.Updater
+	backups        *backup.Manager
 	components     *components.Manager
 	logsDir        string
 	entwareArch    string
@@ -44,6 +46,10 @@ type SystemHandlers struct {
 	cacheMu        sync.Mutex
 	updateCache    map[string]cachedUpdateCheck
 	changelogCache map[string]cachedChangelog
+}
+
+func (h *SystemHandlers) SetBackups(mgr *backup.Manager) {
+	h.backups = mgr
 }
 
 func (h *SystemHandlers) SetDiagnostics(compMgr *components.Manager, logsDir, entwareArch string) {

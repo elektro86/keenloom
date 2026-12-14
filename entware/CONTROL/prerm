@@ -4,8 +4,11 @@ if [ -x /opt/etc/init.d/S99keenloom ]; then
     /opt/etc/init.d/S99keenloom stop </dev/null >/dev/null 2>&1 || true
 fi
 
-# При обновлении пакета (opkg upgrade) сохраняем активные туннели и настройки.
+# При обновлении пакета (opkg upgrade) делаем авто-снапшот конфигов (дедуплицируется с Web UI) и сохраняем туннели.
 if [ "$1" = "upgrade" ]; then
+    if [ -x /opt/bin/keenloom ] && [ -s /opt/bin/keenloom ]; then
+        /opt/bin/keenloom -snapshot-pre-update </dev/null >/dev/null 2>&1 || true
+    fi
     exit 0
 fi
 

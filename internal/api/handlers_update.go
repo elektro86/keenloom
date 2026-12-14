@@ -2,10 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/nikpsov/keenloom/internal/backup"
 	"github.com/nikpsov/keenloom/internal/config"
 )
 
@@ -179,14 +181,37 @@ func (h *SystemHandlers) ApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"updated": false, "message": "установлена актуальная версия"})
 		return
 	}
+
+	var snapshotID, snapshotWarn string
+	if h.backups != nil && h.settings.Get().AutoSnapshotEnabled() {
+		snap, serr := h.backups.CreateAutoSnapshot(backup.KindPreUpdate, &backup.UpdateMeta{
+			TargetVersion: info.LatestVersion,
+			TargetBranch:  info.Branch,
+			Source:        info.Source,
+		})
+		if serr != nil {
+			log.Printf("[updater] pre-update snapshot warning: %v", serr)
+			snapshotWarn = serr.Error()
+		} else {
+			snapshotID = snap.ID
+		}
+	}
+
 	if err := h.updater.DownloadAndApply(r.Context(), info); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "UPDATE_APPLY_FAILED")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"updated": true,
 		"version": info.LatestVersion,
 		"branch":  info.Branch,
 		"message": "обновление запущено, панель перезапустится через несколько секунд",
-	})
+	}
+	if snapshotID != "" {
+		resp["snapshotId"] = snapshotID
+	}
+	if snapshotWarn != "" {
+		resp["snapshotWarning"] = snapshotWarn
+	}
+	writeJSON(w, http.StatusOK, resp)
 }

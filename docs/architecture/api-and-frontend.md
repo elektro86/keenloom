@@ -20,7 +20,7 @@ flowchart LR
 | `internal/api/server.go`, `embed.go` | Сборка `http.ServeMux`, подключение `RequireSession`, монтирование модулей и отдача встроенного `.gz` SPA из `internal/api/web/` |
 | `internal/api/handlers_auth.go` | `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/logout` |
 | `internal/httpx/json.go` | Общие HTTP-хелперы (`WriteJSON`, `WriteError`, `DecodeJSON`, потоковый `ReadMultipartFilePart` без буферизации в RAM) |
-| `internal/api/handlers_system.go`, `handlers_network.go`, `handlers_settings.go`, `handlers_update.go` | Информация о роутере, ресурсы `sysmon`, рестарт, политики/внешний IP/DNS, настройки, обновления/ветки/changelog |
+| `internal/api/handlers_system.go`, `handlers_network.go`, `handlers_settings.go`, `handlers_update.go`, `handlers_backup.go` | Информация о роутере, ресурсы `sysmon`, рестарт, политики/внешний IP/DNS, настройки, обновления/ветки/changelog, выборочные бэкапы и авто-снапшоты |
 | `internal/api/handlers_components.go` | Список/обновление/установка/удаление/включение/выключение компонентов и артефактов (ядер) |
 | `internal/api/diagnostics.go` | Формирование сводки для Issue и санитизированного архива логов (вырезает пароли, токены, куки) |
 | `internal/api/sse.go` | `SSEHub`: трансляция событий в реальном времени (`/api/events`) |
@@ -41,6 +41,7 @@ flowchart LR
 - **Система и диагностика:** `GET /api/system/info`, `GET /api/system/resources`, `GET /api/system/logs`, `GET /api/system/diagnostics/logs`, `GET /api/system/external-host`, `GET /api/system/dns-info`, `GET /api/ndms/policies`, `POST /api/system/restart`
 - **Настройки:** `GET /api/settings`, `PATCH /api/settings`
 - **Обновления:** `GET /api/system/update`, `GET /api/system/update/branches`, `GET /api/system/update/changelog`, `POST /api/system/update/apply`
+- **Бэкапы и снапшоты:** `GET /api/system/backups/sections`, `POST /api/system/backups/export`, `POST /api/system/backups/inspect`, `POST /api/system/backups/restore`, `GET /api/system/snapshots`, `GET /api/system/snapshots/{id}/download`, `DELETE /api/system/snapshots/{id}`
 - **Компоненты и артефакты:** `GET /api/components`, `POST /api/components/refresh`, `POST /api/components/{id}/{install,uninstall,enable,disable}`, `POST /api/components/{id}/artifacts/{engine}/{install,upload}`, `DELETE /api/components/{id}/artifacts/{engine}`
 - **События:** `GET /api/events` (SSE)
 
@@ -64,7 +65,7 @@ flowchart LR
 |---|---|
 | `frontend/src/routes/+layout.svelte` + `lib/components/layout/` | Тонкая оболочка + `LoginScreen`, `Topbar`, `Sidebar`, `ToastHost`, `PageHeader`, глобальный `ConfirmDialog` |
 | `frontend/src/routes/+page.svelte` | «Обзор системы»: карточки роутера, активные выходы, сводка модулей |
-| `frontend/src/routes/settings/+page.svelte` + `lib/features/settings/` | 5 вкладок (`GeneralTab`, `ComponentsTab`, `UpdatesTab`, `AccessTab`, `SystemTab`) + `ChangelogModal` (`changelog.ts`), `CoresModal` и общий `LiveLogModal` |
+| `frontend/src/routes/settings/+page.svelte` + `lib/features/settings/` | 6 вкладок (`GeneralTab`, `ComponentsTab`, `UpdatesTab`, `BackupsTab`, `AccessTab`, `SystemTab`) + `ChangelogModal` (`changelog.ts`), `CoresModal`, `BackupExportModal`, `BackupRestoreModal` и общий `LiveLogModal` |
 | `frontend/src/routes/hub/+page.svelte` + `lib/features/hub/` | Выбор роли, карточки Хаба и Узла; единые модалки `HubFormModal`, `HubNodeModal`, `SpokeFormModal`, `InviteModal`, `SubnetList`, `RemoteAdminLinks`, `asc.ts` и общий `LiveLogModal` |
 | `frontend/src/routes/vk-turn/*/+page.svelte` + `lib/features/vkturn/` | Единые модалки `ServerFormModal`, `ServerUserModal`, `ClientFormModal`, а также `UserLinkModal`, `VkQrModal`, `AccountImportModal`, `helpers.ts` и общий `LiveLogModal` |
 | `frontend/src/app.css` + `frontend/src/styles/` | Модульные стили (`tokens.css` с `@theme inline`, `base.css`, `forms.css`, `components.css`), светлая/тёмная темы и мобильные медиа-запросы |

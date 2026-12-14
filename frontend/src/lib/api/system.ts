@@ -1,11 +1,15 @@
-import { request, uploadFormData } from './client';
+import { APIError, request, uploadFormData } from './client';
 import type {
 	AuthStatus,
+	BackupInspectResult,
+	BackupRestoreResult,
+	BackupSectionInfo,
 	ComponentInfo,
 	ExternalHostInfo,
 	PolicyInfo,
 	RouterDNSInfo,
 	Settings,
+	SnapshotMeta,
 	SystemInfo,
 	SystemResources,
 	UpdateBranchesResponse,
@@ -87,11 +91,56 @@ export const systemApi = {
 				: '/api/system/update/changelog'
 		),
 	applySelfUpdate: (opts?: { branch?: string; force?: boolean; saveBranch?: boolean }) =>
-		request<{ updated: boolean; version?: string; branch?: string; message: string }>(
-			'/api/system/update/apply',
-			{
-				method: 'POST',
-				body: JSON.stringify(opts ?? {})
-			}
-		)
+		request<{
+			updated: boolean;
+			version?: string;
+			branch?: string;
+			snapshotId?: string;
+			snapshotWarning?: string;
+			message: string;
+		}>('/api/system/update/apply', {
+			method: 'POST',
+			body: JSON.stringify(opts ?? {})
+		}),
+
+	backupSections: () => request<{ sections: BackupSectionInfo[] }>('/api/system/backups/sections'),
+	exportBackup: async (sections: string[]): Promise<{ blob: Blob; filename: string }> => {
+		const res = await fetch('/api/system/backups/export', {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-Requested-With': 'keenloom'
+			},
+			body: JSON.stringify({ sections })
+		});
+		if (!res.ok) {
+			const body: Record<string, unknown> = await res.json().catch(() => ({}));
+			throw new APIError(
+				res.status,
+				typeof body.error === 'string' ? body.error : `HTTP ${res.status}`,
+				typeof body.code === 'string' ? body.code : 'EXPORT_FAILED'
+			);
+		}
+		const cd = res.headers.get('Content-Disposition') ?? '';
+		const match = /filename="([^"]+)"/.exec(cd);
+		const filename = match?.[1] ?? 'keenloom-backup.tar.gz';
+		const blob = await res.blob();
+		return { blob, filename };
+	},
+	inspectBackup: (file: File) => {
+		const fd = new FormData();
+		fd.append('file', file);
+		return uploadFormData<BackupInspectResult>('/api/system/backups/inspect', fd);
+	},
+	restoreBackup: (payload: { stagingToken?: string; snapshotId?: string; sections: string[] }) =>
+		request<BackupRestoreResult>('/api/system/backups/restore', {
+			method: 'POST',
+			body: JSON.stringify(payload)
+		}),
+	listSnapshots: () => request<{ snapshots: SnapshotMeta[]; retention: number }>('/api/system/snapshots'),
+	deleteSnapshot: (id: string) =>
+		request<{ deleted: boolean }>(`/api/system/snapshots/${encodeURIComponent(id)}`, {
+			method: 'DELETE'
+		})
 };

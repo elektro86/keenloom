@@ -18,6 +18,7 @@ import (
 
 	"github.com/nikpsov/keenloom/internal/api"
 	"github.com/nikpsov/keenloom/internal/auth"
+	"github.com/nikpsov/keenloom/internal/backup"
 	"github.com/nikpsov/keenloom/internal/components"
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/cores"
@@ -40,6 +41,7 @@ func main() {
 	listenOverride := flag.String("listen", "", "переопределить адрес прослушивания (по умолчанию 0.0.0.0:<port>)")
 	devNoAuth := flag.Bool("dev-no-auth", false, "отключить проверку /auth роутера (только для локальной разработки)")
 	doCleanup := flag.Bool("cleanup", false, "очистить системные ресурсы при удалении пакета (prerm remove)")
+	doSnapshotPreUpdate := flag.Bool("snapshot-pre-update", false, "создать авто-снапшот конфигов перед обновлением пакета (prerm upgrade)")
 	showVersion := flag.Bool("version", false, "показать версию и выйти")
 	flag.Parse()
 
@@ -55,6 +57,11 @@ func main() {
 
 	if *doCleanup {
 		runCleanup(paths)
+		return
+	}
+
+	if *doSnapshotPreUpdate {
+		runPreUpdateSnapshot(paths)
 		return
 	}
 
@@ -135,6 +142,20 @@ func main() {
 	compMgr.Register(hub.NewModule())
 	compMgr.Bootstrap(rootCtx)
 
+	backupMgr := backup.NewManager(backup.Options{
+		Paths:      paths,
+		CoresDir:   coreDir,
+		BinaryPath: resolveSelfBinaryPath(),
+		Env: &daemonBackupEnv{
+			settings: settings,
+			rci:      rci,
+			cores:    coreMgr,
+		},
+		BeforeRestore: func(ctx context.Context) {
+			compMgr.Shutdown(ctx)
+		},
+	})
+
 	listenAddr := *listenOverride
 	if listenAddr == "" {
 		listenAddr = fmt.Sprintf("0.0.0.0:%d", settings.Get().ListenPort)
@@ -152,6 +173,7 @@ func main() {
 		HooksInstalled:    hooksInstalled,
 		Components:        compMgr,
 		Updater:           ipkUpdater,
+		Backups:           backupMgr,
 		SSE:               sseHub,
 		LogsDir:           paths.LogsDir(),
 		EntwareArch:       coreMgr.Arch(),
@@ -234,4 +256,102 @@ func runCleanup(paths config.Paths) {
 	ndms.RemoveHooks()
 	_ = os.Remove(netctrl.DefaultNetfilterHook)
 	_ = os.RemoveAll(paths.RunDir)
+}
+
+type daemonBackupEnv struct {
+	settings *config.SettingsStore
+	rci      *ndms.Client
+	cores    *cores.Manager
+}
+
+func (e *daemonBackupEnv) AppMeta() backup.AppMeta {
+	branch := strings.TrimSpace(version.Branch)
+	if branch == "" && e.settings != nil {
+		branch = strings.TrimSpace(e.settings.Get().UpdateBranch)
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	meta := backup.AppMeta{
+		Version: version.Version,
+		Commit:  version.Commit,
+		Branch:  branch,
+	}
+	if e.cores != nil {
+		meta.Arch = e.cores.Arch()
+	}
+	if e.rci != nil {
+		if info, ok := e.rci.CachedInfo(); ok {
+			meta.RouterModel = info.Model
+			meta.KeeneticOS = info.Release
+		}
+	}
+	return meta
+}
+
+func (e *daemonBackupEnv) InstalledCores() []backup.CoreRef {
+	if e.cores == nil {
+		return nil
+	}
+	var out []backup.CoreRef
+	for _, st := range e.cores.ListStatus() {
+		if !st.Installed {
+			continue
+		}
+		out = append(out, backup.CoreRef{
+			Engine:  st.Engine,
+			Version: st.Version,
+		})
+	}
+	return out
+}
+
+func (e *daemonBackupEnv) CurrentListenPort() int {
+	if e.settings == nil {
+		return config.DefaultListenPort
+	}
+	return e.settings.Get().ListenPort
+}
+
+func resolveSelfBinaryPath() string {
+	const entwareBin = "/opt/bin/keenloom"
+	if runtime.GOOS == "linux" {
+		if info, err := os.Stat(entwareBin); err == nil && info.Mode().IsRegular() {
+			return entwareBin
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+			return resolved
+		}
+		return exe
+	}
+	return ""
+}
+
+func runPreUpdateSnapshot(paths config.Paths) {
+	settings, _ := config.NewSettingsStore(paths.SettingsFile())
+	if settings != nil && !settings.Get().AutoSnapshotEnabled() {
+		log.Printf("[keenloom] pre-update snapshot disabled in settings")
+		return
+	}
+	coreDir := cores.DefaultCoresDir
+	if runtime.GOOS != "linux" {
+		coreDir = filepath.Join(paths.DataDir, "cores")
+	}
+	coreMgr := cores.NewManager(coreDir, "", config.DefaultCoresPublicKey, nil)
+	mgr := backup.NewManager(backup.Options{
+		Paths:      paths,
+		CoresDir:   coreDir,
+		BinaryPath: resolveSelfBinaryPath(),
+		Env: &daemonBackupEnv{
+			settings: settings,
+			cores:    coreMgr,
+		},
+	})
+	if snap, err := mgr.CreateAutoSnapshot(backup.KindPreUpdateCLI, nil); err != nil {
+		log.Printf("[keenloom] pre-update snapshot skipped: %v", err)
+	} else {
+		log.Printf("[keenloom] pre-update snapshot ready: %s (binaries=%v)", snap.ID, snap.IncludesBinaries)
+	}
 }

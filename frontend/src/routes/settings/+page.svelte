@@ -3,17 +3,19 @@
 	import { page } from '$app/state';
 	import { app } from '$lib/app.svelte';
 	import AccessTab from '$lib/features/settings/AccessTab.svelte';
+	import BackupsTab from '$lib/features/settings/BackupsTab.svelte';
 	import ComponentsTab from '$lib/features/settings/ComponentsTab.svelte';
 	import GeneralTab from '$lib/features/settings/GeneralTab.svelte';
 	import SystemTab from '$lib/features/settings/SystemTab.svelte';
 	import UpdatesTab from '$lib/features/settings/UpdatesTab.svelte';
 
-	type SettingsTab = 'general' | 'components' | 'updates' | 'access' | 'system';
+	type SettingsTab = 'general' | 'components' | 'updates' | 'backups' | 'access' | 'system';
 
 	const tabs: { id: SettingsTab; label: string }[] = [
 		{ id: 'general', label: 'Общие' },
 		{ id: 'components', label: 'Компоненты' },
 		{ id: 'updates', label: 'Обновления' },
+		{ id: 'backups', label: 'Бэкапы' },
 		{ id: 'access', label: 'Доступ' },
 		{ id: 'system', label: 'Система' }
 	];
@@ -119,7 +121,9 @@
 			{:else if activeTab === 'components'}
 				<ComponentsTab />
 			{:else if activeTab === 'updates'}
-				<UpdatesTab />
+				<UpdatesTab onOpenBackups={() => selectTab('backups')} />
+			{:else if activeTab === 'backups'}
+				<BackupsTab />
 			{:else if activeTab === 'access'}
 				<AccessTab />
 			{:else}
