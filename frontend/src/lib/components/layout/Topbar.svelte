@@ -156,6 +156,7 @@
 	}
 
 	.kl-brand-word {
+		flex: none;
 		font-size: 18px;
 		font-weight: 700;
 		letter-spacing: -0.02em;
@@ -165,6 +166,7 @@
 
 	.kl-brand-model,
 	.kl-brand-model-short {
+		min-width: 0;
 		font-size: 13px;
 		font-weight: 500;
 		line-height: 1;
@@ -205,8 +207,7 @@
 	}
 
 	@media (max-width: 440px) {
-		.kl-sse-label-short,
-		.kl-brand-model-short {
+		.kl-sse-label-short {
 			display: none;
 		}
 		.kl-sse-badge {
