@@ -973,10 +973,12 @@
 								<div class="flex flex-col gap-2.5">
 									<div class="flex items-start justify-between gap-2.5">
 										<div class="min-w-0">
-											<div class="flex items-center gap-2 min-w-0">
+											<div class="flex items-center gap-2.5 min-w-0">
 												<span
-													class="inline-block w-2 h-2 rounded-full flex-none"
-													style="background: {comp.state === 'active' ? 'var(--ok)' : comp.state === 'disabled' ? 'var(--warn)' : comp.state === 'error' ? 'var(--err)' : 'var(--text-faint)'};"
+													class="kl-status-dot"
+													class:up={comp.state === 'active'}
+													class:warn={comp.state === 'disabled'}
+													class:err={comp.state === 'error'}
 													title={comp.state === 'active' ? 'Активен' : comp.state === 'disabled' ? 'Отключён' : comp.state === 'error' ? 'Ошибка' : 'Не установлен'}
 												></span>
 												<h3 class="text-[15px] font-semibold m-0 truncate">{comp.name}</h3>
@@ -1826,17 +1828,18 @@
 			<button type="button" class="kl-icon-btn" onclick={() => coresDlg?.close()} aria-label="Закрыть">✕</button>
 		</div>
 
-		<div class="p-5 flex flex-col divide-y" style="border-color: var(--border);">
+		<div class="p-5 flex flex-col">
 			{#each coresDlgComp.cores ?? [] as core, idx (core.engine)}
 				{@const artKey = `${coresDlgComp.id}:${core.engine}`}
 				{@const artBusy = busyArtifactKey === artKey}
 				{@const pct = app.coreProgress[core.engine]}
 				<div class="flex flex-col gap-2 {idx > 0 ? 'pt-3.5 mt-3.5 border-t' : ''}" style="border-color: var(--border);">
 					<div class="flex items-center justify-between gap-2 flex-wrap">
-						<div class="flex items-center gap-2 min-w-0 flex-wrap">
+						<div class="flex items-center gap-2.5 min-w-0 flex-wrap">
 							<span
-								class="inline-block w-2 h-2 rounded-full flex-none"
-								style="background: {core.requiresKeenloomUpdate || core.updateAvailable ? 'var(--warn)' : core.installed ? 'var(--ok)' : 'var(--text-faint)'};"
+								class="kl-status-dot"
+								class:up={core.installed && !core.updateAvailable && !core.requiresKeenloomUpdate}
+								class:warn={core.updateAvailable || core.requiresKeenloomUpdate}
 							></span>
 							<strong class="uppercase text-[14px]">{core.engine}</strong>
 							{#if core.requiresKeenloomUpdate}
@@ -1851,70 +1854,55 @@
 							{/if}
 						</div>
 
-						<div class="flex items-center gap-2 flex-none">
-							<span class="mono text-[12px]" style="color: var(--text-faint);">
+						<div class="flex items-center gap-1.5 flex-none">
+							<span class="mono text-[12px] mr-1" style="color: var(--text-faint);">
 								{core.sizeBytes ? formatSize(core.sizeBytes) : core.arch}
 							</span>
-							{#if !core.installed || core.updateAvailable}
+							<button
+								type="button"
+								class="kl-btn kl-btn-sm {!core.installed || core.updateAvailable ? 'kl-btn-primary' : ''}"
+								disabled={artBusy || core.requiresKeenloomUpdate}
+								onclick={() => installArtifact(coresDlgComp, core.engine)}
+							>
+								{#if artBusy}
+									Установка…
+								{:else if !core.installed}
+									Установить
+								{:else if core.updateAvailable}
+									Обновить
+								{:else}
+									Переустановить
+								{/if}
+							</button>
+							<label class="kl-btn kl-btn-sm" title="Загрузить архив .tar.gz вручную">
+								.tar.gz
+								<input
+									type="file"
+									accept=".tar.gz,.tgz"
+									class="hidden"
+									disabled={artBusy}
+									onchange={(e) => uploadArtifact(coresDlgComp, core.engine, e)}
+								/>
+							</label>
+							{#if core.installed}
 								<button
 									type="button"
-									class="kl-btn kl-btn-sm kl-btn-primary"
-									disabled={artBusy || core.requiresKeenloomUpdate}
-									onclick={() => installArtifact(coresDlgComp, core.engine)}
+									class="kl-icon-btn"
+									style="color: var(--err);"
+									title="Удалить ядро"
+									aria-label="Удалить ядро {core.engine}"
+									disabled={artBusy}
+									onclick={() => deleteArtifact(coresDlgComp, core.engine)}
 								>
-									{artBusy ? 'Установка…' : core.updateAvailable ? 'Обновить' : 'Установить'}
+									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<polyline points="3 6 5 6 21 6" />
+										<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+										<path d="M10 11v6" />
+										<path d="M14 11v6" />
+										<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+									</svg>
 								</button>
 							{/if}
-							<details class="kl-more-menu">
-								<summary aria-label="Действия с ядром {core.engine}" title="Действия">
-									<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-										<circle cx="5" cy="12" r="1.8" />
-										<circle cx="12" cy="12" r="1.8" />
-										<circle cx="19" cy="12" r="1.8" />
-									</svg>
-								</summary>
-								<div class="kl-more-menu-pop">
-									{#if core.installed}
-										<button
-											type="button"
-											class="kl-more-menu-item"
-											disabled={artBusy || core.requiresKeenloomUpdate}
-											onclick={(e) => {
-												closeMoreMenu(e);
-												void installArtifact(coresDlgComp, core.engine);
-											}}
-										>
-											Переустановить
-										</button>
-									{/if}
-									<label class="kl-more-menu-item">
-										Загрузить .tar.gz…
-										<input
-											type="file"
-											accept=".tar.gz,.tgz"
-											class="hidden"
-											disabled={artBusy}
-											onchange={(e) => {
-												closeMoreMenu(e);
-												void uploadArtifact(coresDlgComp, core.engine, e);
-											}}
-										/>
-									</label>
-									{#if core.installed}
-										<button
-											type="button"
-											class="kl-more-menu-item is-danger"
-											disabled={artBusy}
-											onclick={(e) => {
-												closeMoreMenu(e);
-												void deleteArtifact(coresDlgComp, core.engine);
-											}}
-										>
-											Удалить ядро
-										</button>
-									{/if}
-								</div>
-							</details>
 						</div>
 					</div>
 
@@ -1945,10 +1933,6 @@
 					</button>
 				</div>
 			{/if}
-		</div>
-
-		<div class="px-5 py-3 border-t flex items-center justify-end gap-2" style="background: var(--surface-2); border-color: var(--border);">
-			<button type="button" class="kl-btn kl-btn-sm" onclick={() => coresDlg?.close()}>Закрыть</button>
 		</div>
 	{/if}
 </dialog>
