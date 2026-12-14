@@ -812,88 +812,118 @@
 			use:syncBeforeMatch={'general'}
 		>
 			<div class="kl-tabpanel-body">
-				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-					<!-- Внешний вид -->
-					<section class="kl-card p-5 flex flex-col">
-						<div class="pb-3.5 border-b" style="border-color: var(--border);">
-							<h2 class="text-[15px] font-semibold m-0">Внешний вид</h2>
-							<p class="text-[12px] m-0 mt-0.5" style="color: var(--text-muted);">
-								Применяется сразу и сохраняется локально в этом браузере.
-							</p>
-						</div>
-
-						<div class="flex flex-col flex-1">
-							<div class="py-3.5 flex items-center justify-between gap-4">
-								<label for="selTheme" class="min-w-0">
-									<div class="text-[14px] font-medium">Цветовая схема</div>
-									<div class="text-[12px]" style="color: var(--text-muted);">
-										Сейчас: {theme.mode === 'system' ? (theme.systemDark ? 'тёмная (системная)' : 'светлая (системная)') : theme.mode === 'dark' ? 'тёмная' : 'светлая'}
-									</div>
-								</label>
-								<select
-									id="selTheme"
-									name="theme"
-									class="kl-select w-auto min-w-[160px] flex-none"
-									value={theme.mode}
-									onchange={(e) => theme.set((e.currentTarget as HTMLSelectElement).value as ThemeMode)}
-								>
-									<option value="dark">Тёмная</option>
-									<option value="light">Светлая</option>
-									<option value="system">Системная</option>
-								</select>
-							</div>
-
-							<div class="py-3.5 flex items-center justify-between gap-4 border-t" style="border-color: var(--border);">
+				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+					<!-- Left column -->
+					<div class="flex flex-col gap-4">
+						<section class="kl-card p-5 flex flex-col gap-3.5">
+							<div class="flex items-start gap-3">
+								<span class="kl-card-icon err">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+										<line x1="12" y1="2" x2="12" y2="12" />
+									</svg>
+								</span>
 								<div class="min-w-0">
-									<div class="text-[14px] font-medium">Показывать сводку</div>
-									<div class="text-[12px]" style="color: var(--text-muted);">
-										Краткая статистика вверху вкладок «Клиенты» и «Серверы»
-									</div>
+									<h2 class="text-[16px] font-semibold m-0">Действия</h2>
+									<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Управление фоновой службой keenloom на роутере.</p>
 								</div>
-								<input
-									type="checkbox"
-									switch
-									checked={ui.showSummary}
-									onchange={(e) => ui.setShowSummary((e.currentTarget as HTMLInputElement).checked)}
-									aria-label="Показывать сводку"
-								/>
 							</div>
-						</div>
-					</section>
 
-					<!-- Служба и сборка -->
-					<section class="kl-card p-5 flex flex-col">
-						<div class="pb-3.5 border-b" style="border-color: var(--border);">
-							<h2 class="text-[15px] font-semibold m-0">Служба и сборка</h2>
-							<p class="text-[12px] m-0 mt-0.5" style="color: var(--text-muted);">
-								Управление демоном keenloom и текущая версия на роутере.
-							</p>
-						</div>
-
-						<div class="flex flex-col flex-1">
-							<div class="py-3.5 flex items-center justify-between gap-4">
+							<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
 								<div class="min-w-0">
-									<div class="text-[14px] font-medium">Фоновая служба</div>
-									<div class="text-[12px]" style="color: var(--text-muted);">
-										Перезапуск процесса keenloom без перезагрузки роутера
-									</div>
+									<div class="text-[14px] font-medium">Перезапуск keenloom</div>
+									<div class="text-[13px]" style="color: var(--text-muted);">Без перезагрузки роутера</div>
 								</div>
 								<button type="button" class="kl-btn kl-btn-sm flex-none" disabled={restartingSvc} onclick={restartKeenloom}>
 									{restartingSvc ? 'Перезапуск…' : 'Перезапустить'}
 								</button>
 							</div>
+						</section>
 
-							<div class="py-3.5 flex items-center justify-between gap-4 border-t" style="border-color: var(--border);">
+						<section class="kl-card p-5 flex flex-col gap-3.5">
+							<div class="flex items-start gap-3">
+								<span class="kl-card-icon teal">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+										<circle cx="12" cy="12" r="10" />
+										<path d="M12 6v6l4 2" />
+									</svg>
+								</span>
 								<div class="min-w-0">
-									<div class="text-[14px] font-medium">Текущая сборка</div>
-									<div class="text-[12px] mono truncate" style="color: var(--text-muted);">
-										{app.systemInfo?.version ?? '—'} · ветка {savedBranch}
+									<h2 class="text-[16px] font-semibold m-0">Текущая сборка</h2>
+									<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
+										Активная версия и ветка обновлений на этом роутере.
+									</p>
+								</div>
+							</div>
+
+							<div class="flex items-center justify-between gap-4 flex-wrap pt-3.5 border-t" style="border-color: var(--border);">
+								<div class="flex items-center gap-6 text-[14px]">
+									<div>
+										<div class="text-[12px]" style="color: var(--text-faint);">Версия</div>
+										<div class="mono font-semibold mt-0.5">{app.systemInfo?.version ?? '—'}</div>
+									</div>
+									<div>
+										<div class="text-[12px]" style="color: var(--text-faint);">Ветка обновлений</div>
+										<div class="mono font-semibold mt-0.5">{savedBranch}</div>
 									</div>
 								</div>
 								<button type="button" class="kl-btn kl-btn-sm flex-none" onclick={() => selectTab('updates')}>
 									Обновления →
 								</button>
 							</div>
+						</section>
+					</div>
+
+					<!-- Right column -->
+					<section class="kl-card p-5 flex flex-col gap-3.5">
+						<div class="flex items-start gap-3">
+							<span class="kl-card-icon indigo">
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+									<circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+									<circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+									<circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+									<circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+									<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+								</svg>
+							</span>
+							<div class="min-w-0">
+								<h2 class="text-[16px] font-semibold m-0">Внешний вид</h2>
+								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Применяется сразу и сохраняется локально в этом браузере.</p>
+							</div>
+						</div>
+
+						<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
+							<label for="selTheme" class="min-w-0">
+								<div class="text-[14px] font-medium">Цветовая схема</div>
+								<div class="text-[13px]" style="color: var(--text-muted);">
+									Сейчас: {theme.mode === 'system' ? (theme.systemDark ? 'тёмная' : 'светлая') : theme.mode === 'dark' ? 'тёмная' : 'светлая'}
+								</div>
+							</label>
+							<select
+								id="selTheme"
+								name="theme"
+								class="kl-select w-auto min-w-[150px] flex-none"
+								value={theme.mode}
+								onchange={(e) => theme.set((e.currentTarget as HTMLSelectElement).value as ThemeMode)}
+							>
+								<option value="dark">Тёмная</option>
+								<option value="light">Светлая</option>
+								<option value="system">Системная</option>
+							</select>
+						</div>
+
+						<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
+							<div class="min-w-0">
+								<div class="text-[14px] font-medium">Показывать сводку</div>
+								<div class="text-[13px]" style="color: var(--text-muted);">Краткая статистика вверху вкладок «Клиенты» и «Серверы»</div>
+							</div>
+							<input
+								type="checkbox"
+								switch
+								checked={ui.showSummary}
+								onchange={(e) => ui.setShowSummary((e.currentTarget as HTMLInputElement).checked)}
+								aria-label="Показывать сводку"
+							/>
 						</div>
 					</section>
 				</div>
