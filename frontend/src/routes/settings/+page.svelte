@@ -1396,7 +1396,7 @@
 			use:syncBeforeMatch={'access'}
 		>
 			<div class="kl-tabpanel-body">
-				<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+				<div class="flex flex-col gap-4">
 					<form onsubmit={saveSettings} class="kl-card p-5 flex flex-col gap-4">
 						<div class="flex items-start gap-3">
 							<span class="kl-card-icon">
@@ -1405,16 +1405,27 @@
 									<path d="M7 11V7a5 5 0 0 1 10 0v4" />
 								</svg>
 							</span>
-<div>
+							<div class="min-w-0">
 								<h2 class="text-[16px] font-semibold m-0">Веб-интерфейс</h2>
 								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Порт веб-панели на роутере.</p>
 							</div>
 						</div>
 
-						<div class="flex flex-col gap-1.5">
-							<label for="listenPort" class="kl-label">Порт Web UI</label>
-							<input id="listenPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
-							<span class="kl-hint">По умолчанию 7780</span>
+						<div class="pt-3.5 border-t flex items-center justify-between gap-4 flex-wrap" style="border-color: var(--border);">
+							<label for="listenPort" class="min-w-0 flex-1">
+								<div class="text-[14px] font-medium">Порт Web UI</div>
+								<div class="text-[12px]" style="color: var(--text-muted);">По умолчанию 7780 (диапазон 1024–65535)</div>
+							</label>
+							<input
+								id="listenPort"
+								class="kl-input mono flex-none"
+								style="width: 140px;"
+								type="number"
+								min="1024"
+								max="65535"
+								bind:value={listenPort}
+								required
+							/>
 						</div>
 
 						{#if restartNote}
@@ -1423,43 +1434,12 @@
 							</div>
 						{/if}
 
-						<div class="flex justify-end">
-							<button type="submit" class="kl-btn kl-btn-primary" disabled={saving}>
+						<div class="pt-3.5 border-t flex justify-end" style="border-color: var(--border);">
+							<button type="submit" class="kl-btn kl-btn-sm kl-btn-primary" disabled={saving}>
 								{saving ? 'Сохранение…' : 'Сохранить порт'}
 							</button>
 						</div>
 					</form>
-
-					<div class="kl-card p-5 flex flex-col gap-4">
-						<div class="flex items-start gap-3">
-							<span class="kl-card-icon ok">
-								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-								</svg>
-							</span>
-<div>
-								<h2 class="text-[16px] font-semibold m-0">Авторизация KeeneticOS</h2>
-								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
-									Вход выполняется по логину и паролю администратора роутера Keenetic.
-								</p>
-							</div>
-						</div>
-
-						<div class="p-3.5 rounded-md border text-[13px]" style="background: var(--surface-2); border-color: var(--border);">
-							<div class="font-semibold">Текущая сессия: <span class="mono">{app.auth.login ?? 'admin'}</span></div>
-							<div class="mono mt-1" style="color: var(--text-muted);">
-								Режим: {app.auth.devMode ? 'dev-no-auth' : 'HttpOnly Cookie (24ч)'}
-							</div>
-						</div>
-
-						{#if !app.auth.devMode}
-<div>
-								<button type="button" class="kl-btn kl-btn-danger" onclick={() => app.logout()}>
-									Выйти из сессии
-								</button>
-							</div>
-						{/if}
-					</div>
 				</div>
 			</div>
 		</div>
