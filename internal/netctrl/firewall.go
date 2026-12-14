@@ -162,7 +162,7 @@ func RenderNetfilterHookAll(rules []ServerFirewallRule, hubRules []HubFirewallRu
 
 	b.WriteString("flush_tag_chain() {\n")
 	b.WriteString("    tbl=\"$1\"; chain=\"$2\"; tag=\"$3\"\n")
-	b.WriteString("    ipt -t \"$tbl\" -S \"$chain\" 2>/dev/null | grep -F \"--comment $tag\" | while IFS= read -r rule; do\n")
+	b.WriteString("    ipt -t \"$tbl\" -S \"$chain\" 2>/dev/null | grep -F -- \"--comment $tag\" | while IFS= read -r rule; do\n")
 	b.WriteString("        del=\"${rule#-A }\"\n")
 	b.WriteString("        # shellcheck disable=SC2086\n")
 	b.WriteString("        ipt -t \"$tbl\" -D $del || true\n")
@@ -329,13 +329,10 @@ func renderHubFilterRules(b *bytes.Buffer, hr HubFirewallRule) {
 		fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -o %s -m conntrack --ctstate ESTABLISHED,RELATED -m comment --comment %s -j ACCEPT\n", hr.KernelIface, tag)
 		fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -i %s -m conntrack --ctstate ESTABLISHED,RELATED -m comment --comment %s -j ACCEPT\n", hr.KernelIface, tag)
 
-		// Доступ из LAN Хаба к служебным IP узлов (10.188.0.X) для удалённого администрирования.
+		// Доступ из любой локальной сети Хаба к служебным IP узлов (10.100.0.X) для удалённого администрирования
+		// (работает даже если LocalSubnets не выбраны и при совпадающих подсетях 192.168.1.0/24).
 		if hubNet, _ := normalizeSubnet(hr.HubSubnet); hubNet != "" {
-			for _, loc := range hr.LocalSubnets {
-				if locNet, _ := normalizeSubnet(loc); locNet != "" {
-					fmt.Fprintf(b, "        ensure_top_rule filter FORWARD -s %s -d %s -o %s -m comment --comment %s -j ACCEPT\n", locNet, hubNet, hr.KernelIface, tag)
-				}
-			}
+			fmt.Fprintf(b, "        ensure_top_rule filter FORWARD ! -i %s -d %s -o %s -m comment --comment %s -j ACCEPT\n", hr.KernelIface, hubNet, hr.KernelIface, tag)
 		}
 
 		// Гранулярные правила по профилю каждого узла.
@@ -415,13 +412,6 @@ func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
 	tag := "KEENLOOM_HUB_" + sanitizeTag(hr.ID)
 	fmt.Fprintf(b, "        flush_tag_chain nat PREROUTING %s\n", tag)
 	fmt.Fprintf(b, "        flush_tag_chain nat POSTROUTING %s\n", tag)
-	if hubNet, _ := normalizeSubnet(hr.HubSubnet); hubNet != "" {
-		for _, loc := range hr.LocalSubnets {
-			if locNet, _ := normalizeSubnet(loc); locNet != "" {
-				fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -o %s -m comment --comment %s -j RETURN\n", locNet, hubNet, hr.KernelIface, tag)
-			}
-		}
-	}
 	for _, loc := range hr.LocalSubnets {
 		locNet, _ := normalizeSubnet(loc)
 		if locNet == "" {
@@ -436,7 +426,8 @@ func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
 			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -s %s -d %s -m comment --comment %s -j RETURN\n", remNet, locNet, tag)
 		}
 	}
-	// На Хабе: для виртуальных подсетей 1:1 (совпадающие LAN) маскарадим в IP Хаба, чтобы ответ вернулся в туннель.
+	// На Хабе: для виртуальных подсетей 1:1 (совпадающие LAN) и одностороннего режима hub_to_spoke
+	// маскарадим в туннельный IP Хаба, чтобы ответ гарантированно вернулся через WireGuard.
 	for _, mCIDR := range hr.MasqueradeToCIDRs {
 		if mNet, _ := normalizeSubnet(mCIDR); mNet != "" {
 			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -d %s -o %s -m comment --comment %s -j MASQUERADE\n", mNet, hr.KernelIface, tag)
@@ -452,6 +443,12 @@ func renderHubNATRules(b *bytes.Buffer, hr HubFirewallRule) {
 		if !strings.EqualFold(hr.Role, "hub") {
 			fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -o %s -s %s -m comment --comment %s -j NETMAP --to %s\n", hr.KernelIface, realNet, tag, virtNet)
 		}
+	}
+	// Трафик к служебным туннельным IP (10.100.0.X на Хабе / 10.100.0.1 на Узле) всегда маскарадим
+	// в собственный туннельный IP интерфейса (LIFO: вставляется самым верхним в POSTROUTING),
+	// чтобы доступ к Keenetic/keenloom/SSH работал и в режиме admin_only/hub_to_spoke, и при совпадающих LAN 192.168.1.0/24.
+	if hubNet, _ := normalizeSubnet(hr.HubSubnet); hubNet != "" {
+		fmt.Fprintf(b, "        ensure_top_rule nat POSTROUTING -d %s -o %s -m comment --comment %s -j MASQUERADE\n", hubNet, hr.KernelIface, tag)
 	}
 }
 

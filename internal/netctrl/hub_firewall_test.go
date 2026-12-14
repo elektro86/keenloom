@@ -29,13 +29,15 @@ func TestRenderNetfilterHookAllWithHub(t *testing.T) {
 
 	script := RenderNetfilterHookAll(srvRules, hubRules, "")
 	checks := []string{
+		`grep -F -- "--comment $tag"`,
 		"ensure_top_rule filter INPUT -p udp --dport 56000 -m comment --comment KEENLOOM_srv1 -j ACCEPT",
 		"ensure_top_rule filter INPUT -p udp --dport 51820 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
 		"ensure_top_rule filter INPUT -i nwg5 -p tcp --dport 9443 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
-		"ensure_top_rule filter FORWARD -s 192.168.10.0/24 -d 10.188.0.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
+		"ensure_top_rule filter FORWARD ! -i nwg5 -d 10.188.0.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
 		"ensure_top_rule filter FORWARD -i nwg5 -s 192.168.9.0/24 -d 192.168.10.0/24 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
 		"ensure_top_rule filter FORWARD -i nwg5 -o nwg5 -s 192.168.9.0/24 -d 192.168.20.0/24 -m comment --comment KEENLOOM_HUB_hub_wg -j ACCEPT",
 		"ensure_top_rule nat POSTROUTING -s 192.168.10.0/24 -d 192.168.9.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j RETURN",
+		"ensure_top_rule nat POSTROUTING -d 10.188.0.0/24 -o nwg5 -m comment --comment KEENLOOM_HUB_hub_wg -j MASQUERADE",
 		"ensure_top_rule mangle FORWARD -i nwg5 -p tcp --tcp-flags SYN,RST SYN -m comment --comment KEENLOOM_HUB_hub_wg -j TCPMSS --clamp-mss-to-pmtu",
 	}
 	for _, want := range checks {

@@ -2036,6 +2036,9 @@ func buildHubFirewallRule(h *HubConfig, id, kernelIface string, udpPort int, ext
 		})
 		if n.VirtualSubnet != "" {
 			masqCIDRs = append(masqCIDRs, n.VirtualSubnet)
+		} else if n.Profile == ProfileHubToSpoke {
+			// В одностороннем режиме hub_to_spoke Узел не знает подсеть Хаба в AllowedIPs -> маскарадим в IP Хаба.
+			masqCIDRs = append(masqCIDRs, subs...)
 		} else {
 			allRemote = append(allRemote, subs...)
 		}
