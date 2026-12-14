@@ -1735,3 +1735,133 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 		gap: 2px;
 	}
 }
+
+/* Unified Entity Cards & Structured Grid (Hub, Node, VK TURN Clients/Servers) */
+.kl-copy-inline {
+	display: inline;
+	padding: 0;
+	margin: 0;
+	border: 0;
+	background: transparent;
+	font: inherit;
+	font-variant-numeric: tabular-nums;
+	color: var(--text);
+	opacity: 0.86;
+	cursor: pointer;
+	text-align: left;
+	transition: color 140ms ease, opacity 140ms ease;
+}
+.kl-copy-inline:hover {
+	color: var(--accent);
+	opacity: 1;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.kl-copy-inline.is-muted {
+	color: var(--text-muted);
+	opacity: 1;
+}
+.kl-copy-inline.is-muted:hover {
+	color: var(--accent);
+}
+
+.kl-subnet-grid {
+	display: grid;
+	grid-template-columns: max-content 18px auto;
+	align-items: center;
+	row-gap: 2px;
+	font-size: var(--fs-badge);
+	line-height: 1.4;
+}
+
+.kl-acc-bar {
+	width: 100%;
+	min-height: 44px;
+	padding: 6px 16px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	background: transparent;
+	border: 0;
+	border-top: 1px solid var(--border);
+	color: var(--text-muted);
+	font-size: var(--fs-badge);
+	cursor: pointer;
+	text-align: left;
+	transition: background-color 140ms ease;
+}
+.kl-acc-bar:hover {
+	background: color-mix(in srgb, var(--bg-hover) 45%, transparent);
+}
+
+.kl-col-head-bar {
+	display: grid;
+	align-items: center;
+	gap: 12px;
+	padding: 8px 16px;
+	background: var(--bg-subpanel);
+	border-top: 1px solid var(--border);
+	font-size: var(--fs-badge);
+	font-weight: 600;
+	color: var(--text-faint);
+	letter-spacing: 0.02em;
+}
+
+.kl-entity-row {
+	display: grid;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 16px;
+	border-top: 1px solid var(--border);
+	transition: background-color 120ms ease;
+}
+.kl-entity-row:hover {
+	background: color-mix(in srgb, var(--bg-hover) 40%, transparent);
+}
+
+/* Column templates for Desktop */
+.kl-cols-hub-nodes {
+	grid-template-columns: minmax(150px, 0.9fr) minmax(145px, 0.85fr) minmax(240px, 1.35fr) minmax(135px, 0.75fr) auto;
+}
+.kl-cols-node-peers {
+	grid-template-columns: minmax(165px, 0.95fr) minmax(120px, 0.7fr) minmax(240px, 1.35fr) auto;
+}
+.kl-cols-vk-clients {
+	grid-template-columns: minmax(220px, 1.15fr) minmax(135px, 0.8fr) minmax(165px, 0.95fr) minmax(155px, 0.85fr) auto;
+}
+.kl-cols-vk-users {
+	grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) auto;
+}
+
+.kl-mob-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding-top: 8px;
+	border-top: 1px solid var(--border);
+}
+.kl-mob-actions .kl-btn {
+	height: 32px;
+	min-width: 32px;
+	padding: 0 10px;
+}
+.kl-mob-actions .kl-btn.kl-btn-icon-only {
+	padding: 0;
+	width: 32px;
+	flex: 0 0 32px;
+}
+
+@media (max-width: 720px) {
+	.kl-acc-bar {
+		background: var(--bg-subpanel);
+	}
+	.kl-col-head-bar {
+		display: none;
+	}
+	.kl-entity-row {
+		grid-template-columns: 1fr !important;
+		gap: 8px;
+		padding: 12px 16px;
+	}
+}

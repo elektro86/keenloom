@@ -23,6 +23,14 @@
 		return accounts.find((a) => a.id === id)?.label || id;
 	}
 
+	let expandedServers = $state<Record<string, boolean>>({});
+
+	async function copyInline(val: string) {
+		if (!val || val === '—') return;
+		const ok = await copyText(val);
+		if (ok) app.notifySuccess(`Скопировано: ${val}`);
+	}
+
 	const servers = $derived(vkTurn.servers);
 	const accounts = $derived(vkTurn.accounts);
 	const policies = $derived(vkTurn.policies);
@@ -668,11 +676,18 @@
 		<div class="kl-summary-chips kl-summary-strip">
 			<span class="kl-summary-chip">
 				<span class="kl-status-dot" class:up={upServers > 0}></span>
-				Серверы <strong>{upServers} / {servers.length}</strong>
+				<span>Работают</span>
+				<strong class="tabular">{upServers} из {servers.length}</strong>
 			</span>
-			<span class="kl-summary-chip">Пользователей <strong>{totalUsers}</strong></span>
+			<span class="kl-summary-chip">
+				<span>Пользователей</span>
+				<strong class="tabular">{totalUsers}</strong>
+			</span>
 			{#if primaryHost && primaryHost !== '—'}
-				<span class="kl-summary-chip">IP <strong class="mono">{primaryHost}</strong></span>
+				<span class="kl-summary-chip">
+					<span>Внешний хост</span>
+					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(primaryHost)}>{primaryHost}</button>
+				</span>
 			{/if}
 		</div>
 		<button type="button" class="kl-btn kl-btn-primary" onclick={openAdd}>
@@ -695,6 +710,7 @@
 			{@const coreReady = isCoreInstalled(s.engine)}
 			{@const srvPres = s.runtime.state === 'up' ? presence[s.id] : undefined}
 			{@const extHost = String(s.config?.externalHost ?? '').trim()}
+			{@const srvSubnet = String(s.config?.subnet ?? '').trim()}
 			{@const portsLabel =
 				s.engine === 'qwdtt'
 					? qMode === 'dual'
@@ -703,58 +719,70 @@
 							? `:${dtlsPort}${directPort > 0 ? ` / :${directPort}` : ''}`
 							: `:${dtlsPort} / :${rawPort}`
 					: `:${dtlsPort}${Number(s.config?.bindPort ?? dtlsPort) !== dtlsPort ? ` / :${s.config?.bindPort}` : ''}`}
-			<article class="kl-srv-card">
-				<div class="kl-srv-top">
-					<div class="kl-srv-head-title">
-						<span
-							class="kl-status-dot"
-							class:up={s.runtime.state === 'up'}
-							class:err={s.runtime.state === 'error'}
-							class:warn={s.runtime.state === 'starting'}
-							title={s.runtime.state}
-						></span>
-						<h2 class="text-[15px] font-semibold m-0 leading-none truncate">{s.name}</h2>
-						<span class="kl-proto-tag">
-							{s.engine === 'qwdtt' ? `qWDTT · ${modeBadgeLabel(qMode)}` : 'MRTT'}
-						</span>
-						{#if s.engine === 'mrtt' && (!s.accountIds || s.accountIds.length === 0)}
-							<button
-								type="button"
-								class="kl-badge kl-badge-warn cursor-pointer"
-								title="Аккаунт VK / MAX не выбран — клиентам потребуется свой аккаунт или вход через VK Teams. Нажмите, чтобы выбрать."
-								onclick={() => openEdit(s)}
-							>
-								Без акк. VK
-							</button>
-						{/if}
-						<span
-							class="kl-badge"
-							class:kl-badge-warn={s.config?.accessMode === 'internet'}
-							title={s.accountIds?.length ? s.accountIds.join(', ') : undefined}
-						>
-							{s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}{s.config?.routingPolicy ? ` · ${policyLabel(String(s.config.routingPolicy))}` : ''}
-						</span>
+			{@const policyText = `${s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}${s.config?.routingPolicy ? ` · Политика «${policyLabel(String(s.config.routingPolicy))}»` : ''}`}
+			{@const exp = Boolean(expandedServers[s.id])}
+
+			<article class="kl-card overflow-hidden">
+				<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
+					<div class="space-y-1 min-w-0">
+						<div class="flex items-start justify-between gap-2">
+							<div class="flex flex-wrap items-center gap-2 min-w-0">
+								<span
+									class="kl-status-dot"
+									class:up={s.runtime.state === 'up'}
+									class:err={s.runtime.state === 'error'}
+									class:warn={s.runtime.state === 'starting'}
+									title={s.runtime.state}
+								></span>
+								<h2 class="text-[15px] font-semibold m-0 leading-none truncate">{s.name}</h2>
+								<span class="kl-badge">{s.engine === 'qwdtt' ? `qWDTT · ${modeBadgeLabel(qMode)}` : 'MRTT'}</span>
+							</div>
+							<input
+								type="checkbox"
+								switch
+								class="kl-hub-only-mobile"
+								checked={s.enabled}
+								disabled={!coreReady && !s.enabled}
+								onchange={() => toggleStartStop(s)}
+								aria-label="Переключить {s.name}"
+							/>
+						</div>
+
+						<div class="pl-4 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]" style="color: var(--text-faint);">
+							{#if extHost && extHost !== primaryHost}
+								<button type="button" class="kl-copy-inline" onclick={() => void copyInline(extHost)}>{extHost}</button>
+								<span aria-hidden="true">·</span>
+							{/if}
+							{#if srvSubnet}
+								<span>Подсеть: <button type="button" class="kl-copy-inline" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(srvSubnet)}>{srvSubnet}</button></span>
+								<span aria-hidden="true">·</span>
+							{/if}
+							<span>Порты: <span class="tabular" style="color: var(--text);">{portsLabel}</span></span>
+							<span aria-hidden="true">·</span>
+							<span style="color: var(--text-muted);">{policyText}</span>
+							{#if s.accountIds?.length}
+								<span aria-hidden="true">·</span>
+								<span>{s.accountIds.map(accLabel).join(', ')}</span>
+							{/if}
+						</div>
 					</div>
 
-					<div class="kl-srv-inline-meta">
-						{#if extHost && extHost !== primaryHost}
-							<span>{extHost}</span>
-							<span class="kl-meta-sep" aria-hidden="true">·</span>
-						{/if}
-						<span title="Порты сервера">{portsLabel}</span>
-						<span class="kl-meta-sep" aria-hidden="true">·</span>
-						<span>{s.ndmsIface || s.kernelIface || '—'}{s.config?.subnet ? ` (${String(s.config.subnet)})` : ''}</span>
-						{#if s.accountIds?.length}
-							<span class="kl-meta-sep" aria-hidden="true">·</span>
-							<span>{s.accountIds.map(accLabel).join(', ')}</span>
-						{/if}
-					</div>
-
-					<div class="kl-srv-actions">
-						<button type="button" class="kl-ghost-btn" title="Живые логи" aria-label="Логи {s.name}" onclick={() => openLogs(s)}>
+					<!-- Desktop header actions -->
+					<div class="kl-hub-only-desktop flex items-center gap-0.5 shrink-0">
+						<button type="button" class="kl-icon-btn" title="Лог" aria-label="Логи {s.name}" onclick={() => openLogs(s)}>
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
 						</button>
-						<button type="button" class="kl-ghost-btn" title="Изменить" aria-label="Изменить {s.name}" onclick={() => openEdit(s)}>
+						<button
+							type="button"
+							class="kl-icon-btn"
+							disabled={!coreReady}
+							title={coreReady ? 'Перезапустить' : `Установите ядро ${s.engine.toUpperCase()}`}
+							aria-label="Перезапустить {s.name}"
+							onclick={() => api.restartInstance(s.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
+						>
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" /></svg>
+						</button>
+						<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {s.name}" onclick={() => openEdit(s)}>
 							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
 						</button>
 						<details class="kl-more-menu">
@@ -762,24 +790,13 @@
 								<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
 							</summary>
 							<div class="kl-more-menu-pop">
-								<button
-									type="button"
-									class="kl-more-menu-item"
-									disabled={!coreReady}
-									title={coreReady ? 'Перезапустить' : `Установите ядро ${s.engine.toUpperCase()}`}
-									onclick={() => api.restartInstance(s.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
-								>
-									Перезапустить
-								</button>
-								<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteInstance(s.id).then(load)}>
-									Удалить сервер
-								</button>
+								<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteInstance(s.id).then(load)}>Удалить сервер</button>
 							</div>
 						</details>
-						<span class="kl-act-divider" aria-hidden="true"></span>
 						<input
 							type="checkbox"
 							switch
+							class="ml-1.5"
 							checked={s.enabled}
 							disabled={!coreReady && !s.enabled}
 							title={!coreReady && !s.enabled ? `Ядро ${s.engine.toUpperCase()} не установлено — установите в «Настройки → Компоненты»` : `Переключить ${s.name}`}
@@ -787,132 +804,178 @@
 							aria-label="Переключить {s.name}"
 						/>
 					</div>
+
+					<!-- Mobile header actions -->
+					<div class="kl-hub-only-mobile kl-mob-actions">
+						<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => openLogs(s)}>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
+							Лог
+						</button>
+						<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => openEdit(s)}>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
+							Изменить
+						</button>
+						<button
+							type="button"
+							class="kl-btn kl-btn-sm kl-btn-icon-only"
+							disabled={!coreReady}
+							title="Перезапустить"
+							onclick={() => api.restartInstance(s.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
+						>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" /></svg>
+						</button>
+						<details class="kl-more-menu">
+							<summary class="kl-btn kl-btn-sm kl-btn-icon-only" title="Удалить сервер">
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+							</summary>
+							<div class="kl-more-menu-pop">
+								<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteInstance(s.id).then(load)}>Удалить сервер</button>
+							</div>
+						</details>
+					</div>
 				</div>
 
 				{#if !coreReady}
-					<div class="px-3.5 py-2 border-t text-[12.5px] flex items-center justify-between gap-2 flex-wrap" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
+					<div class="px-4 py-2 border-t text-[12.5px] flex items-center justify-between gap-2 flex-wrap" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
 						<span>Ядро <strong class="uppercase">{s.engine}</strong> не установлено — запуск сервера недоступен.</span>
 						<a href="/settings?tab=components" class="underline font-semibold" style="color: var(--warn);">Установить в Компонентах →</a>
 					</div>
 				{/if}
 
 				{#if s.runtime.lastError}
-					<div class="px-3.5 py-2 border-t text-[12.5px]" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
+					<div class="px-4 py-2 text-[12.5px] border-t" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
 						Ошибка: {s.runtime.lastError}
 					</div>
 				{/if}
 
-				<!-- Collapsible Flat Users List (collapsed by default) -->
-				<details class="kl-srv-details">
-					<summary>
-						<span class="inline-flex items-center gap-2 font-semibold flex-wrap">
-							<span class="kl-chev" aria-hidden="true">▸</span>
-							<span>Пользователи ({s.users?.length ?? 0})</span>
-							{#if srvPres?.supported && srvPres.onlineUsers > 0}
-								<span class="kl-online-pill">
-									<span class="kl-online-dot"></span>
-									{srvPres.onlineUsers} онлайн
-								</span>
-							{/if}
-						</span>
-						<button
-							type="button"
-							class="kl-btn kl-btn-sm !py-0.5 !px-2.5 text-[12px]"
-							onclick={(e) => {
-								e.stopPropagation();
-								openAddUser(s);
-							}}
-						>
-							+ Добавить
-						</button>
-					</summary>
+				<div
+					class="kl-acc-bar"
+					role="button"
+					tabindex="0"
+					onclick={() => (expandedServers[s.id] = !expandedServers[s.id])}
+					onkeydown={(e) => {
+						if (e.key === 'Enter' || e.key === ' ') {
+							e.preventDefault();
+							expandedServers[s.id] = !expandedServers[s.id];
+						}
+					}}
+				>
+					<span class="inline-flex items-center gap-2 font-medium flex-wrap">
+						<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform: rotate({exp ? '0' : '-90'}deg); transition: transform 150ms">
+							<polyline points="6 9 12 15 18 9" />
+						</svg>
+						<span>Пользователи ({s.users?.length ?? 0})</span>
+						{#if srvPres?.supported && srvPres.onlineUsers > 0}
+							<span style="color: var(--ok);">· {srvPres.onlineUsers} в сети</span>
+						{/if}
+					</span>
+					<button
+						type="button"
+						class="kl-btn kl-btn-sm"
+						onclick={(e) => {
+							e.stopPropagation();
+							openAddUser(s);
+						}}
+					>
+						+ Пользователь
+					</button>
+				</div>
 
+				{#if exp}
 					{#if s.users && s.users.length > 0}
-						<div>
-							{#each s.users as u (u.id)}
-								{@const up = srvPres?.supported ? srvPres.users?.[u.id] : undefined}
-								<div class="kl-user-flat-row">
-									<div class="kl-user-flat-left">
-										<div class="flex items-center gap-2 min-w-0 max-w-full">
-											{#if srvPres?.supported && u.enabled}
-												<span
-													class="kl-status-dot"
-													class:up={up?.online}
-													title={up?.online ? `Онлайн (устройств: ${up.activeDevices})` : 'Оффлайн'}
-												></span>
-											{/if}
-											<strong class="text-[14px] leading-none truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
-										</div>
-										<div class="kl-user-flat-meta">
-											{#if srvPres?.supported && u.enabled}
-												{#if up?.online}
-													<span class="kl-badge kl-badge-ok">
-														{up.activeDevices > 1 ? `Онлайн (${up.activeDevices})` : 'Онлайн'}
-													</span>
-												{:else}
-													<span class="kl-badge">Оффлайн</span>
-												{/if}
-											{:else if !u.enabled}
-												<span class="kl-badge kl-badge-warn">Отключён</span>
-											{/if}
-											<span class="kl-badge">{u.maxWorkers} пот.</span>
-											{#if up && (up.downBytes > 0 || up.upBytes > 0)}
-												<span class="kl-num-inline" title="Суммарный трафик пользователя">
-													↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}
-												</span>
-											{/if}
-										</div>
-									</div>
-									<div class="kl-user-flat-actions">
-										<button
-											type="button"
-											class="kl-ghost-btn is-primary-hint"
-											title="QR-код и ссылка"
-											aria-label="QR-код и ссылка {u.name}"
-											onclick={() => showUserLink(s, u.id, u.name)}
-										>
-											<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM19 19h2v2h-2zM14 20h2" /></svg>
-										</button>
-										<details class="kl-more-menu">
-											<summary title="Ещё действия" aria-label="Ещё действия {u.name}">
-												<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-											</summary>
-											<div class="kl-more-menu-pop">
-												<button type="button" class="kl-more-menu-item" onclick={() => openEditUser(s, u)}>
-													Редактировать
-												</button>
-												<button
-													type="button"
-													class="kl-more-menu-item"
-													disabled={rotatingUserId === u.id}
-													onclick={() => rotateUserKey(s, u)}
-												>
-													Перевыпустить ключ
-												</button>
-												<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteServerUser(s.id, u.id).then(load)}>
-													Удалить
-												</button>
-											</div>
-										</details>
-										<span class="kl-act-divider" aria-hidden="true"></span>
-										<input
-											type="checkbox"
-											switch
-											checked={u.enabled}
-											title={u.enabled ? `Отключить ${u.name}` : `Включить ${u.name}`}
-											onchange={() => toggleUserEnabled(s, u)}
-											aria-label="Переключить {u.name}"
-										/>
+						<div class="kl-col-head-bar kl-cols-vk-users">
+							<div>Пользователь</div>
+							<div class="text-center">Потоки и трафик</div>
+							<div class="text-right">Управление</div>
+						</div>
+
+						{#each s.users as u (u.id)}
+							{@const up = srvPres?.supported ? srvPres.users?.[u.id] : undefined}
+							{@const uOnline = Boolean(srvPres?.supported && u.enabled && up?.online)}
+							{@const hasUserTraffic = Boolean(up && (up.downBytes > 0 || up.upBytes > 0))}
+
+							<!-- Desktop user row -->
+							<div class="kl-entity-row kl-cols-vk-users kl-hub-only-desktop">
+								<div class="space-y-0.5 min-w-0">
+									<div class="flex items-center gap-2">
+										<span
+											class="kl-status-dot"
+											class:up={uOnline}
+											title={uOnline ? `В сети (устройств: ${up?.activeDevices ?? 1})` : !u.enabled ? 'Отключён' : 'Не в сети'}
+										></span>
+										<strong class="text-[14px] font-semibold truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
 									</div>
 								</div>
-							{/each}
-						</div>
+
+								<div class="text-[12px] text-center space-y-0.5">
+									<div class="tabular" style="color: {uOnline ? 'var(--text)' : 'var(--text-faint)'};">{u.maxWorkers} пот.</div>
+									{#if hasUserTraffic && up}
+										<div class="tabular" style="color: var(--text-faint);">↓ {formatTraffic(up.downBytes)} · ↑ {formatTraffic(up.upBytes)}</div>
+									{/if}
+								</div>
+
+								<div class="flex items-center gap-0.5 justify-end">
+									<button type="button" class="kl-icon-btn" title="QR-код и ссылка" aria-label="QR-код и ссылка {u.name}" onclick={() => showUserLink(s, u.id, u.name)}>
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM19 19h2v2h-2zM14 20h2" /></svg>
+									</button>
+									<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {u.name}" onclick={() => openEditUser(s, u)}>
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
+									</button>
+									<details class="kl-more-menu">
+										<summary title="Ещё действия" aria-label="Ещё действия {u.name}">
+											<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+										</summary>
+										<div class="kl-more-menu-pop">
+											<button type="button" class="kl-more-menu-item" disabled={rotatingUserId === u.id} onclick={() => rotateUserKey(s, u)}>Перевыпустить ключ</button>
+											<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteServerUser(s.id, u.id).then(load)}>Удалить</button>
+										</div>
+									</details>
+									<input type="checkbox" switch class="ml-1.5" checked={u.enabled} title={u.enabled ? `Отключить ${u.name}` : `Включить ${u.name}`} onchange={() => toggleUserEnabled(s, u)} aria-label="Переключить {u.name}" />
+								</div>
+							</div>
+
+							<!-- Mobile user row -->
+							<div class="px-4 py-3 space-y-2 border-t kl-hub-only-mobile" style="border-color: var(--border);">
+								<div class="flex items-start justify-between gap-2">
+									<div class="space-y-0.5 min-w-0">
+										<div class="flex items-center gap-2">
+											<span class="kl-status-dot" class:up={uOnline}></span>
+											<strong class="text-[14px] font-semibold truncate" style={!u.enabled ? 'opacity: 0.45; text-decoration: line-through;' : ''}>{u.name}</strong>
+											<span class="text-[12px]" style="color: {uOnline ? 'var(--ok)' : 'var(--text-faint)'};">{uOnline ? 'В сети' : !u.enabled ? 'Отключён' : 'Не в сети'}</span>
+										</div>
+										<div class="pl-4 text-[12px] tabular" style="color: var(--text-muted);">
+											{u.maxWorkers} пот.{hasUserTraffic && up ? ` · ↓ ${formatTraffic(up.downBytes)} · ↑ ${formatTraffic(up.upBytes)}` : ''}
+										</div>
+									</div>
+									<input type="checkbox" switch checked={u.enabled} onchange={() => toggleUserEnabled(s, u)} aria-label="Переключить {u.name}" />
+								</div>
+								<div class="kl-mob-actions">
+									<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => showUserLink(s, u.id, u.name)}>
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /><path d="M14 14h3v3h-3zM19 19h2v2h-2zM14 20h2" /></svg>
+										QR / Ссылка
+									</button>
+									<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => openEditUser(s, u)}>
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
+										Изменить
+									</button>
+									<details class="kl-more-menu">
+										<summary class="kl-btn kl-btn-sm kl-btn-icon-only" title="Ещё действия">
+											<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+										</summary>
+										<div class="kl-more-menu-pop">
+											<button type="button" class="kl-more-menu-item" disabled={rotatingUserId === u.id} onclick={() => rotateUserKey(s, u)}>Перевыпустить ключ</button>
+											<button type="button" class="kl-more-menu-item is-danger" onclick={() => api.deleteServerUser(s.id, u.id).then(load)}>Удалить</button>
+										</div>
+									</details>
+								</div>
+							</div>
+						{/each}
 					{:else}
-						<div class="text-[12.5px] px-3.5 py-2.5" style="color: var(--text-muted);">
-							Пользователей пока нет — нажмите «+ Добавить».
+						<div class="text-[12.5px] px-4 py-3 border-t" style="color: var(--text-muted); border-color: var(--border);">
+							Пользователей пока нет — нажмите «+ Пользователь».
 						</div>
 					{/if}
-				</details>
+				{/if}
 			</article>
 		{/each}
 	{/if}

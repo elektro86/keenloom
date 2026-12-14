@@ -9,11 +9,14 @@
 		type HubWGASC
 	} from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { copyText as copyToClipboard } from '$lib/clipboard';
 	import { hubStore } from '$lib/hub.svelte';
 	import InfoTip from '$lib/components/InfoTip.svelte';
 
 	let busy = $state(false);
 	let detectingHost = $state(false);
+	let nodesExpanded = $state(false);
+	let peersExpanded = $state(false);
 
 	const status = $derived(hubStore.status);
 	const suggest = $derived(hubStore.suggest);
@@ -174,10 +177,16 @@
 	}
 
 	const profileLabels: Record<string, string> = {
-		admin_only: 'Только администрирование',
-		hub_to_spoke: 'Хаб → Узел',
-		bidirectional: 'Объединение подсетей'
+		admin_only: 'Только управление',
+		hub_to_spoke: 'Только к узлу',
+		bidirectional: 'Обмен сетями'
 	};
+
+	async function copyInline(val: string) {
+		if (!val) return;
+		const ok = await copyToClipboard(val);
+		if (ok) app.notifySuccess(`Скопировано: ${val}`);
+	}
 
 	const profileTip =
 		'• Только администрирование — доступ только к веб-панелям и SSH роутера, локальные сети изолированы.\n• Хаб → Узел — доступ к подсети узла со стороны Хаба.\n• Объединение подсетей — двусторонняя маршрутизация между сетями.';
@@ -845,12 +854,24 @@
 			<div class="kl-summary-chips">
 				<span class="kl-summary-chip">
 					<span class="kl-status-dot" class:up={onlineNodes > 0}></span>
-					<span>Узлы</span>
-					<strong class="tabular">{onlineNodes} / {hub.nodes.length}</strong>
+					<span>В сети</span>
+					<strong class="tabular">{onlineNodes} из {hub.nodes.length}</strong>
 				</span>
 				<span class="kl-summary-chip">
-					<span>IP</span>
-					<strong class="mono">{hub.externalHost}</strong>
+					<span>Внешний хост</span>
+					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(hub.externalHost)}>
+						{hub.externalHost}
+					</button>
+				</span>
+				<span class="kl-summary-chip">
+					<span>IP хаба</span>
+					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(stripMask(hub.hubSubnet))}>
+						{stripMask(hub.hubSubnet)}
+					</button>
+				</span>
+				<span class="kl-summary-chip">
+					<span>Протокол</span>
+					<strong class="tabular">{ascActive ? 'AWG' : 'WG'} · :{hub.wgListenPort}</strong>
 				</span>
 			</div>
 			<button type="button" class="kl-btn kl-btn-primary" onclick={openAddNodeModal}>
@@ -858,58 +879,44 @@
 			</button>
 		</div>
 
-		<!-- Карточка Хаба (Вариант B — единый стиль с VK TURN) -->
-		<article class="kl-srv-card">
-			<div class="kl-srv-top">
-				<div class="kl-srv-head-title">
-					<span class="kl-status-dot up" title="Хаб активен"></span>
-					<h2 class="text-[15px] font-semibold m-0 truncate">{hub.name}</h2>
-					<span class="kl-proto-tag">{ascActive ? 'AmneziaWG' : 'WireGuard'}</span>
-					{#each hub.localSubnets ?? [] as hs (hs)}
-						{@const br = localBridgeName(hs)}
-						<span class="kl-badge mono">{br ? `${br} · ${hs}` : hs}</span>
-					{/each}
+		<article class="kl-card overflow-hidden">
+			<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
+				<div class="space-y-1 min-w-0">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="kl-status-dot up" title="Хаб активен"></span>
+						<h2 class="text-[15px] font-semibold m-0 truncate">{hub.name}</h2>
+						<span class="kl-badge kl-badge-ok">Активен</span>
+					</div>
+					<div class="pl-4 flex flex-col md:flex-row md:flex-wrap md:items-center gap-y-0.5 gap-x-2 text-[12px]" style="color: var(--text-faint);">
+						<span>
+							Домашняя сеть:
+							{#if (hub.localSubnets ?? []).length > 0}
+								{#each hub.localSubnets ?? [] as hs, i (hs)}
+									{#if i > 0}, {/if}
+									<button type="button" class="kl-copy-inline font-medium" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(hs)}>{hs}</button>
+								{/each}
+							{:else}
+								<span style="color: var(--text-muted);">не выбрана</span>
+							{/if}
+						</span>
+						<span class="kl-hub-only-desktop" aria-hidden="true">·</span>
+						<span>Общение узлов ({hub.allowSpokeToSpoke ? 'вкл' : 'выкл'})</span>
+					</div>
 				</div>
 
-				<div class="kl-srv-inline-meta">
-					<span title="UDP-порт WireGuard">:{hub.wgListenPort}</span>
-					<span class="kl-meta-sep" aria-hidden="true">·</span>
-					<span>{hub.wgIface || 'WireGuard'} ({hub.hubSubnet})</span>
-					<span class="kl-meta-sep" aria-hidden="true">·</span>
-					<span>{hub.allowSpokeToSpoke ? 'Spoke-to-Spoke (вкл)' : 'Spoke-to-Spoke (выкл)'}</span>
-				</div>
-
-				<div class="kl-srv-actions">
-					<button
-						type="button"
-						class="kl-ghost-btn"
-						title="Логи Хаба"
-						aria-label="Логи Хаба"
-						onclick={() => void openLogsModal()}
-					>
+				<!-- Desktop header actions -->
+				<div class="kl-hub-only-desktop flex items-center gap-0.5 shrink-0">
+					<button type="button" class="kl-icon-btn" title="Логи Хаба" aria-label="Логи Хаба" onclick={() => void openLogsModal()}>
 						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
 						</svg>
 					</button>
-					<button
-						type="button"
-						class="kl-ghost-btn"
-						title="Обновить статус"
-						aria-label="Обновить статус Хаба"
-						disabled={busy}
-						onclick={() => void refreshSilent(false)}
-					>
+					<button type="button" class="kl-icon-btn" title="Обновить статус" aria-label="Обновить статус Хаба" disabled={busy} onclick={() => void refreshSilent(false)}>
 						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
 						</svg>
 					</button>
-					<button
-						type="button"
-						class="kl-ghost-btn"
-						title="Настройки Хаба"
-						aria-label="Настройки Хаба"
-						onclick={openEditHubModal}
-					>
+					<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Настройки Хаба" onclick={openEditHubModal}>
 						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
 						</svg>
@@ -921,9 +928,38 @@
 							</svg>
 						</summary>
 						<div class="kl-more-menu-pop">
-							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDeleteHub}>
-								Удалить хаб
-							</button>
+							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDeleteHub}>Удалить хаб</button>
+						</div>
+					</details>
+				</div>
+
+				<!-- Mobile header actions -->
+				<div class="kl-hub-only-mobile kl-mob-actions">
+					<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => void openLogsModal()}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+						</svg>
+						Лог
+					</button>
+					<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={openEditHubModal}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+						</svg>
+						Изменить
+					</button>
+					<button type="button" class="kl-btn kl-btn-sm kl-btn-icon-only" title="Обновить" disabled={busy} onclick={() => void refreshSilent(false)}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
+						</svg>
+					</button>
+					<details class="kl-more-menu">
+						<summary class="kl-btn kl-btn-sm kl-btn-icon-only" title="Ещё">
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+							</svg>
+						</summary>
+						<div class="kl-more-menu-pop">
+							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDeleteHub}>Удалить хаб</button>
 						</div>
 					</details>
 				</div>
@@ -937,7 +973,7 @@
 						<div class="font-semibold flex items-center gap-2 flex-wrap">
 							<span>Подготовлен переход транспорта:</span>
 							<span class="kl-proto-tag">{pt.ascEnabled ? 'AmneziaWG' : 'WireGuard'}</span>
-							<span class="mono">:{pt.listenPort}</span>
+							<span class="tabular">:{pt.listenPort}</span>
 							<span class="kl-badge {readyNodes === hub.nodes.length ? 'kl-badge-ok' : 'kl-badge-warn'}">
 								Готово узлов: {readyNodes} / {hub.nodes.length}
 							</span>
@@ -947,211 +983,225 @@
 						</div>
 					</div>
 					<div class="flex items-center gap-2 shrink-0">
-						<button type="button" class="kl-btn kl-btn-sm" disabled={busy} onclick={handleCancelPendingTransport}>
-							Отменить
-						</button>
-						<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" disabled={busy} onclick={handleApplyPendingTransport}>
-							Применить переход
-						</button>
+						<button type="button" class="kl-btn kl-btn-sm" disabled={busy} onclick={handleCancelPendingTransport}>Отменить</button>
+						<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" disabled={busy} onclick={handleApplyPendingTransport}>Применить переход</button>
 					</div>
 				</div>
 			{/if}
 
-			<!-- Аккордеон узлов (как «Пользователи» в карточке сервера VK TURN) -->
-			<details class="kl-srv-details" open={hub.nodes.length > 0}>
-				<summary>
-					<span class="inline-flex items-center gap-2 font-semibold flex-wrap">
-						<span class="kl-chev" aria-hidden="true">▸</span>
-						<span>Узлы ({hub.nodes.length})</span>
-						{#if onlineNodes > 0}
-							<span class="kl-online-pill">
-								<span class="kl-online-dot"></span>
-								{onlineNodes} онлайн
-							</span>
-						{/if}
-					</span>
-					<button
-						type="button"
-						class="kl-btn kl-btn-sm !py-0.5 !px-2.5 text-[12px]"
-						onclick={(e) => {
-							e.stopPropagation();
-							e.preventDefault();
-							openAddNodeModal();
-						}}
-					>
-						+ Добавить
-					</button>
-				</summary>
+			<button type="button" class="kl-acc-bar" onclick={() => (nodesExpanded = !nodesExpanded)}>
+				<span class="inline-flex items-center gap-2 font-medium">
+					<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform: rotate({nodesExpanded ? '0' : '-90'}deg); transition: transform 150ms">
+						<polyline points="6 9 12 15 18 9" />
+					</svg>
+					<span>Узлы ({hub.nodes.length})</span>
+					{#if onlineNodes > 0}
+						<span style="color: var(--ok);">· {onlineNodes} в сети</span>
+					{/if}
+				</span>
+				<span style="color: var(--text-faint);">{nodesExpanded ? 'Свернуть' : 'Развернуть'}</span>
+			</button>
 
+			{#if nodesExpanded}
 				{#if hub.nodes.length === 0}
-					<div class="px-4 py-4 text-center kl-hint">
-						Узлов нет. Нажмите <strong>«+ Добавить»</strong>, чтобы создать ссылку подключения.
+					<div class="px-4 py-4 text-center kl-hint border-t" style="border-color: var(--border);">
+						Узлов нет. Нажмите <strong>«+ Добавить узел»</strong>, чтобы создать ссылку подключения.
 					</div>
 				{:else}
-					<div>
-						{#each hub.nodes as node (node.id)}
-							{@const hasSubnets = Boolean(node.virtualSubnet || (node.approvedSubnets && node.approvedSubnets.length > 0))}
-							<div class="kl-hub-node-grid">
-								<div class="kl-hub-node-head">
-									<span class="kl-status-dot" class:up={node.online} title={node.online ? 'Онлайн' : 'Оффлайн'}></span>
-									<strong class="text-[14px] leading-none truncate">{node.name}</strong>
-									<span class="kl-num-inline">{node.tunnelIp}</span>
-									<span class="kl-badge kl-hub-only-desktop">{profileLabels[node.profile] ?? node.profile}</span>
-									{#if node.meta?.model}
-										<span class="kl-num-inline kl-hub-only-desktop" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
-											{node.meta.model}
-										</span>
-									{/if}
-									{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-										<span class="kl-num-inline kl-hub-only-desktop">
-											↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}
-										</span>
-									{/if}
-									{#if !node.enabled}<span class="kl-badge kl-badge-warn">Выключен</span>{/if}
+					<div class="kl-col-head-bar kl-cols-hub-nodes">
+						<div>Устройство</div>
+						<div>Режим доступа</div>
+						<div>Доступные сети</div>
+						<div>Трафик</div>
+						<div class="text-right">Управление</div>
+					</div>
+
+					{#each hub.nodes as node (node.id)}
+						{@const origConflict = (hub.localSubnets ?? [])[0] || node.virtualSourceBridge || 'Лок. сеть'}
+						{@const hasSubnets = Boolean(node.virtualSubnet || (node.approvedSubnets && node.approvedSubnets.length > 0))}
+						{@const hasTraffic = (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
+
+						<!-- Desktop row -->
+						<div class="kl-entity-row kl-cols-hub-nodes kl-hub-only-desktop">
+							<div class="space-y-0.5 min-w-0">
+								<div class="flex items-center gap-2">
+									<span class="kl-status-dot" class:up={node.online} title={node.online ? 'В сети' : 'Не в сети'}></span>
+									<strong class="text-[14px] font-semibold truncate">{node.name}</strong>
 									{#if hub.pendingTransport}
-										{#if node.transportReady}
-											<span class="kl-badge kl-badge-ok">✓ Готов к переходу</span>
-										{:else}
-											<span class="kl-badge kl-badge-warn">Ожидает sync</span>
-										{/if}
+										<span class="kl-badge {node.transportReady ? 'kl-badge-ok' : 'kl-badge-warn'}">
+											{node.transportReady ? '✓ Готов' : 'Sync'}
+										</span>
 									{/if}
 								</div>
+								<div class="pl-4 text-[12px]">
+									<button type="button" class="kl-copy-inline" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(node.tunnelIp)}>
+										{node.tunnelIp}
+									</button>
+								</div>
+							</div>
 
-								<div class="kl-hub-node-ctrl">
-									{#if node.meta?.remoteAdmin !== false}
-										<span class="kl-hub-node-links mr-1">
-											<a
-												class="kl-btn kl-btn-sm"
-												class:opacity-45={!node.online}
-												href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}"
-												target="_blank"
-												rel="noopener noreferrer"
-												title="Открыть keenloom"
-											>
-												keenloom ↗
-											</a>
-											<a
-												class="kl-btn kl-btn-sm"
-												class:opacity-45={!node.online}
-												href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}"
-												target="_blank"
-												rel="noopener noreferrer"
-												title="Открыть веб-интерфейс Keenetic"
-											>
-												Keenetic ↗
-											</a>
-										</span>
+							<div>
+								<span class="kl-badge">{profileLabels[node.profile] ?? node.profile}</span>
+							</div>
+
+							<div>
+								{#if !hasSubnets}
+									<span class="text-[12px]" style="color: var(--text-faint);">—</span>
+								{:else}
+									<div class="kl-subnet-grid">
+										{#if node.virtualSubnet}
+											<button type="button" class="kl-copy-inline is-muted font-medium" onclick={() => void copyInline(origConflict)}>{origConflict}</button>
+											<span class="text-center" style="color: var(--text-faint);">→</span>
+											<span>
+												<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(node.virtualSubnet ?? '')}>{node.virtualSubnet}</button>
+												<span style="color: var(--text-faint);"> вирт.</span>
+											</span>
+										{/if}
+										{#each node.approvedSubnets ?? [] as sub (sub)}
+											<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(sub)}>{sub}</button>
+											<span></span>
+											<span></span>
+										{/each}
+									</div>
+								{/if}
+							</div>
+
+							<div class="text-[12px] tabular">
+								{#if hasTraffic}
+									<span style="color: var(--text-muted);">↓ {formatBytes(node.rxBytes)} · ↑ {formatBytes(node.txBytes)}</span>
+								{:else}
+									<span style="color: var(--text-faint);">—</span>
+								{/if}
+							</div>
+
+							<div class="flex items-center gap-1 justify-end">
+								{#if node.online && node.meta?.remoteAdmin !== false}
+									<a class="kl-btn kl-btn-sm" href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}" target="_blank" rel="noopener noreferrer" title="Открыть keenloom">keenloom ↗</a>
+									<a class="kl-btn kl-btn-sm" href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}" target="_blank" rel="noopener noreferrer" title="Открыть веб-интерфейс Keenetic">Keenetic ↗</a>
+								{/if}
+								<button type="button" class="kl-icon-btn" title="Ссылка-приглашение" aria-label="Ссылка подключения {node.name}" onclick={() => openNodeInvite(node)}>
+									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+										<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+									</svg>
+								</button>
+								<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {node.name}" onclick={() => startEditNode(node)}>
+									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+									</svg>
+								</button>
+								<details class="kl-more-menu">
+									<summary title="Ещё действия" aria-label="Ещё действия для {node.name}">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+											<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+										</svg>
+									</summary>
+									<div class="kl-more-menu-pop">
+										<button type="button" class="kl-more-menu-item is-danger" onclick={() => handleDeleteNode(node)}>Удалить узел</button>
+									</div>
+								</details>
+								<input type="checkbox" switch class="ml-1" checked={node.enabled} disabled={busy} title={node.enabled ? `Выключить ${node.name}` : `Включить ${node.name}`} aria-label="Переключить узел {node.name}" onchange={() => void handleToggleNodeEnabled(node)} />
+							</div>
+						</div>
+
+						<!-- Mobile row (inside Hub card) -->
+						<div class="px-4 py-3 space-y-2 border-t kl-hub-only-mobile" style="border-color: var(--border);">
+							<div class="flex items-start justify-between gap-2">
+								<div class="space-y-0.5 min-w-0">
+									<div class="flex items-center gap-2">
+										<span class="kl-status-dot" class:up={node.online}></span>
+										<strong class="text-[14px] font-semibold truncate">{node.name}</strong>
+										<span class="text-[12px]" style="color: {node.online ? 'var(--ok)' : 'var(--text-faint)'};">{node.online ? 'В сети' : 'Не в сети'}</span>
+									</div>
+									<div class="pl-4 text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+										<button type="button" class="kl-copy-inline" onclick={() => void copyInline(node.tunnelIp)}>{node.tunnelIp}</button>
+										<span style="color: var(--text-faint);">·</span>
+										<span style="color: var(--text-muted);">{profileLabels[node.profile] ?? node.profile}</span>
+									</div>
+								</div>
+								<input type="checkbox" switch checked={node.enabled} disabled={busy} aria-label="Переключить узел {node.name}" onchange={() => void handleToggleNodeEnabled(node)} />
+							</div>
+
+							{#if hasSubnets || hasTraffic}
+								<div class="pt-2 pl-4 space-y-1 text-[12px] border-t" style="border-color: var(--border);">
+									{#if hasSubnets}
+										<div class="kl-subnet-grid">
+											{#if node.virtualSubnet}
+												<button type="button" class="kl-copy-inline is-muted font-medium" onclick={() => void copyInline(origConflict)}>{origConflict}</button>
+												<span class="text-center" style="color: var(--text-faint);">→</span>
+												<span>
+													<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(node.virtualSubnet ?? '')}>{node.virtualSubnet}</button>
+													<span style="color: var(--text-faint);"> вирт.</span>
+												</span>
+											{/if}
+											{#each node.approvedSubnets ?? [] as sub (sub)}
+												<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(sub)}>{sub}</button>
+												<span></span>
+												<span></span>
+											{/each}
+										</div>
 									{/if}
-									<button
-										type="button"
-										class="kl-ghost-btn"
-										title="Ссылка подключения"
-										aria-label="Ссылка подключения {node.name}"
-										onclick={() => openNodeInvite(node)}
-									>
-										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+									{#if hasTraffic}
+										<div class="tabular" style="color: var(--text-muted);">Трафик: ↓ {formatBytes(node.rxBytes)} · ↑ {formatBytes(node.txBytes)}</div>
+									{/if}
+								</div>
+							{/if}
+
+							<div class="kl-mob-actions">
+								{#if node.online && node.meta?.remoteAdmin !== false}
+									<a class="kl-btn kl-btn-sm flex-1" href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}" target="_blank" rel="noopener noreferrer">keenloom ↗</a>
+									<a class="kl-btn kl-btn-sm flex-1" href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}" target="_blank" rel="noopener noreferrer">Keenetic ↗</a>
+									<button type="button" class="kl-btn kl-btn-sm kl-btn-icon-only" title="Ссылка-приглашение" onclick={() => openNodeInvite(node)}>
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
 											<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
 										</svg>
 									</button>
-									<button
-										type="button"
-										class="kl-ghost-btn"
-										title="Настройки узла"
-										aria-label="Настройки {node.name}"
-										onclick={() => startEditNode(node)}
-									>
-										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+									<button type="button" class="kl-btn kl-btn-sm kl-btn-icon-only" title="Изменить" onclick={() => startEditNode(node)}>
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 											<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
 										</svg>
 									</button>
-									<details class="kl-more-menu">
-										<summary title="Ещё действия" aria-label="Ещё действия для {node.name}">
-											<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-												<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-											</svg>
-										</summary>
-										<div class="kl-more-menu-pop">
-											<button type="button" class="kl-more-menu-item is-danger" onclick={() => handleDeleteNode(node)}>
-												Удалить узел
-											</button>
-										</div>
-									</details>
-									<span class="kl-act-divider" aria-hidden="true"></span>
-									<input
-										type="checkbox"
-										switch
-										checked={node.enabled}
-										disabled={busy}
-										title={node.enabled ? `Выключить ${node.name}` : `Включить ${node.name}`}
-										aria-label="Переключить узел {node.name}"
-										onchange={() => void handleToggleNodeEnabled(node)}
-									/>
-								</div>
-
-								<div class="kl-hub-node-meta">
-									<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-										<span class="kl-badge kl-hub-only-mobile">{profileLabels[node.profile] ?? node.profile}</span>
-										{#if node.meta?.model}
-											<span class="kl-num-inline kl-hub-only-mobile" title={node.meta.osVersion ? `OS ${node.meta.osVersion}` : ''}>
-												{node.meta.model}
-											</span>
-										{/if}
-										{#if (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
-											<span class="kl-num-inline kl-hub-only-mobile">
-												↓ {formatBytes(node.rxBytes)} / ↑ {formatBytes(node.txBytes)}
-											</span>
-										{/if}
-										{#if node.virtualSubnet}
-											<span class="kl-badge kl-badge-ok mono" title="Виртуальная подсеть 1:1 (совпадение локальной подсети с Хабом)">
-												{node.virtualSourceBridge ? `${node.virtualSourceBridge} → ` : ''}{node.virtualSubnet} · 1:1
-											</span>
-										{/if}
-										{#each node.approvedSubnets ?? [] as sub (sub)}
-											<span class="kl-badge mono">{formatSubnetBadge(sub, node.subnetNames)}</span>
-										{/each}
-										{#if !hasSubnets}
-											<span class="kl-hint">Только администрирование (подсети не открыты)</span>
-										{/if}
+								{:else}
+									<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => openNodeInvite(node)}>
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+											<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+										</svg>
+										Ссылка
+									</button>
+									<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => startEditNode(node)}>
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+										</svg>
+										Изменить
+									</button>
+								{/if}
+								<details class="kl-more-menu">
+									<summary class="kl-btn kl-btn-sm kl-btn-icon-only" title="Удалить узел">
+										<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+											<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+										</svg>
+									</summary>
+									<div class="kl-more-menu-pop">
+										<button type="button" class="kl-more-menu-item is-danger" onclick={() => handleDeleteNode(node)}>Удалить узел</button>
 									</div>
-									{#if node.meta?.remoteAdmin !== false}
-										<div class="kl-hub-node-links-mobile">
-											<a
-												class="kl-btn kl-btn-sm"
-												class:opacity-45={!node.online}
-												href="http://{node.tunnelIp}:{node.meta?.keenloomPort || 7780}"
-												target="_blank"
-												rel="noopener noreferrer"
-											>
-												keenloom ↗
-											</a>
-											<a
-												class="kl-btn kl-btn-sm"
-												class:opacity-45={!node.online}
-												href="http://{node.tunnelIp}:{node.meta?.ndmsHttpPort || 80}"
-												target="_blank"
-												rel="noopener noreferrer"
-											>
-												Keenetic ↗
-											</a>
-										</div>
-									{/if}
+								</details>
+							</div>
+						</div>
+
+						{#if node.pendingSubnets && node.pendingSubnets.length > 0}
+							<div class="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-sm border-t" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
+								<span>Запрос на добавление подсетей: <span class="tabular">{node.pendingSubnets.join(', ')}</span></span>
+								<div class="flex gap-2">
+									<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" onclick={() => handleApproveSubnets(node, true)}>Одобрить</button>
+									<button type="button" class="kl-btn kl-btn-sm" onclick={() => handleApproveSubnets(node, false)}>Отклонить</button>
 								</div>
 							</div>
-
-							{#if node.pendingSubnets && node.pendingSubnets.length > 0}
-								<div class="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-sm border-t" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
-									<span>Запрос на добавление подсетей: <code class="mono">{node.pendingSubnets.join(', ')}</code></span>
-									<div class="flex gap-2">
-										<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" onclick={() => handleApproveSubnets(node, true)}>Одобрить</button>
-										<button type="button" class="kl-btn kl-btn-sm" onclick={() => handleApproveSubnets(node, false)}>Отклонить</button>
-									</div>
-								</div>
-							{/if}
-						{/each}
-					</div>
+						{/if}
+					{/each}
 				{/if}
-			</details>
+			{/if}
 		</article>
 	{:else if status.role === 'spoke' && status.spoke}
 		{@const sp = status.spoke}
@@ -1161,82 +1211,99 @@
 		{@const onlineAvailCount = (sp.online ? 1 : 0) + remotePeers.filter((p) => sp.online && p.online).length}
 		{@const conflictBr = conflictLocalBridge(sp.hubSubnets ?? [])}
 
+		{@const spokeEndpoint = sp.viaExitIface && sp.endpointOverride ? `${sp.endpointOverride}:${sp.port}` : `${sp.hubHost}:${sp.port}`}
+		{@const spokeTransport = `${sp.viaExitIface ? `Через ${sp.viaExitName || sp.viaExitIface}` : 'Напрямую'} · ${spAscActive ? 'AWG' : 'WG'}`}
+
 		<div class="kl-toolbar-c kl-summary-strip">
 			<div class="kl-summary-chips">
 				<span class="kl-summary-chip">
 					<span class="kl-status-dot" class:up={sp.enabled && sp.online} class:warn={sp.enabled && !sp.online}></span>
-					<span>Статус</span>
-					<strong>{!sp.enabled ? 'Выключен' : sp.online ? 'Онлайн' : 'Ожидание связи'}</strong>
+					<span>Подключение</span>
+					<strong>{!sp.enabled ? 'Выключен' : sp.online ? 'В сети' : 'Ожидание связи'}</strong>
 				</span>
 				<span class="kl-summary-chip">
-					<span>IP узла</span>
-					<strong class="mono">{stripMask(sp.nodeTunIp)}</strong>
+					<span>Мой IP в хабе</span>
+					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(stripMask(sp.nodeTunIp))}>
+						{stripMask(sp.nodeTunIp)}
+					</button>
 				</span>
 				<span class="kl-summary-chip">
-					<span>Доступ</span>
-					<strong>{profileLabels[sp.profile] ?? sp.profile}</strong>
+					<span>Адрес хаба</span>
+					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(spokeEndpoint)}>
+						{spokeEndpoint}
+					</button>
+				</span>
+				<span class="kl-summary-chip">
+					<span>Способ</span>
+					<strong>{spokeTransport}</strong>
 				</span>
 			</div>
 		</div>
 
-		<!-- Карточка Узла (Вариант B — единый стиль с VK TURN) -->
-		<article class="kl-srv-card">
-			<div class="kl-srv-top">
-				<div class="kl-srv-head-title">
-					<span class="kl-status-dot" class:up={sp.enabled && sp.online} class:warn={sp.enabled && !sp.online}></span>
-					<h2 class="text-[15px] font-semibold m-0 truncate">{sp.hubName}</h2>
-					<span class="kl-proto-tag">{spAscActive ? 'AmneziaWG' : 'WireGuard'}</span>
-					<span class="kl-badge">{sp.viaExitIface ? `Через ${sp.viaExitName || sp.viaExitIface}` : 'Напрямую'}</span>
-					{#if !sp.enabled}
-						<span class="kl-badge kl-badge-warn">Выключен</span>
-					{/if}
+		<article class="kl-card">
+			<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
+				<div class="space-y-1 min-w-0">
+					<div class="flex items-center justify-between gap-2">
+						<div class="flex flex-wrap items-center gap-2 min-w-0">
+							<span class="kl-status-dot" class:up={sp.enabled && sp.online} class:warn={sp.enabled && !sp.online}></span>
+							<h2 class="text-[15px] font-semibold m-0 truncate">{sp.hubName}</h2>
+							{#if !sp.enabled}
+								<span class="kl-badge kl-badge-warn">Выключен</span>
+							{:else if sp.online}
+								<span class="kl-badge kl-badge-ok">Подключено</span>
+							{:else}
+								<span class="kl-badge kl-badge-warn">Ожидание</span>
+							{/if}
+						</div>
+						<input
+							type="checkbox"
+							switch
+							class="kl-hub-only-mobile"
+							checked={sp.enabled}
+							disabled={busy}
+							aria-label="Переключить подключение к Хабу"
+							onchange={() => void handleToggleSpoke(!sp.enabled)}
+						/>
+					</div>
+
+					<div class="pl-4 flex flex-col md:flex-row md:flex-wrap md:items-center gap-y-0.5 gap-x-2 text-[12px]" style="color: var(--text-faint);">
+						<span>
+							Отдаём сети:
+							{#if (sp.localSubnets ?? []).length > 0}
+								{#each sp.localSubnets ?? [] as ls, i (ls)}
+									{@const isConf = Boolean(conflictBr && sp.virtualSubnet && localBridgeName(ls) === conflictBr)}
+									{#if i > 0}, {/if}
+									<button
+										type="button"
+										class="kl-copy-inline font-medium"
+										title={isConf ? `В хабе доступна как ${sp.virtualSubnet}` : 'Нажмите, чтобы скопировать'}
+										onclick={() => void copyInline(ls)}
+									>
+										{ls}
+									</button>
+								{/each}
+							{:else}
+								<span style="color: var(--text-muted);">не открыты</span>
+							{/if}
+						</span>
+						<span class="kl-hub-only-desktop" aria-hidden="true">·</span>
+						<span>Удалённое управление ({sp.allowRemoteAdmin ? 'вкл' : 'выкл'})</span>
+					</div>
 				</div>
 
-				<div class="kl-srv-inline-meta">
-					<span>
-						{#if sp.viaExitIface && sp.endpointOverride}
-							{sp.endpointOverride}:{sp.port}
-						{:else}
-							{sp.hubHost}:{sp.port}
-						{/if}
-					</span>
-					<span class="kl-meta-sep" aria-hidden="true">·</span>
-					<span>{sp.ndmsIface || 'WireGuard'} ({sp.nodeTunIp})</span>
-					<span class="kl-meta-sep" aria-hidden="true">·</span>
-					<span>Удалённое админ. ({sp.allowRemoteAdmin ? 'вкл' : 'выкл'})</span>
-				</div>
-
-				<div class="kl-srv-actions">
-					<button
-						type="button"
-						class="kl-ghost-btn"
-						title="Живой лог"
-						aria-label="Живой лог"
-						onclick={() => void openLogsModal()}
-					>
+				<!-- Desktop header actions -->
+				<div class="kl-hub-only-desktop flex items-center gap-0.5 shrink-0">
+					<button type="button" class="kl-icon-btn" title="Живой лог" aria-label="Живой лог" onclick={() => void openLogsModal()}>
 						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
 						</svg>
 					</button>
-					<button
-						type="button"
-						class="kl-ghost-btn"
-						title="Синхронизировать с Хабом"
-						aria-label="Синхронизировать с Хабом"
-						disabled={busy || !sp.enabled}
-						onclick={handleSpokeCheckin}
-					>
+					<button type="button" class="kl-icon-btn" title="Синхронизировать с Хабом" aria-label="Синхронизировать с Хабом" disabled={busy || !sp.enabled} onclick={handleSpokeCheckin}>
 						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
 						</svg>
 					</button>
-					<button
-						type="button"
-						class="kl-ghost-btn"
-						title="Настройки подсетей и подключения"
-						aria-label="Настройки подключения"
-						onclick={() => void openEditSpokeModal()}
-					>
+					<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Настройки подключения" onclick={() => void openEditSpokeModal()}>
 						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
 							<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
 						</svg>
@@ -1248,21 +1315,50 @@
 							</svg>
 						</summary>
 						<div class="kl-more-menu-pop">
-							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDisconnectSpoke}>
-								Удалить подключение
-							</button>
+							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDisconnectSpoke}>Удалить подключение</button>
 						</div>
 					</details>
-					<span class="kl-act-divider" aria-hidden="true"></span>
 					<input
 						type="checkbox"
 						switch
+						class="ml-1.5"
 						checked={sp.enabled}
 						disabled={busy}
 						title={sp.enabled ? 'Приостановить туннель (без удаления настроек)' : 'Включить туннель'}
 						aria-label="Переключить подключение к Хабу"
 						onchange={() => void handleToggleSpoke(!sp.enabled)}
 					/>
+				</div>
+
+				<!-- Mobile header actions -->
+				<div class="kl-hub-only-mobile kl-mob-actions">
+					<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => void openLogsModal()}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
+						</svg>
+						Лог
+					</button>
+					<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => void openEditSpokeModal()}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+						</svg>
+						Изменить
+					</button>
+					<button type="button" class="kl-btn kl-btn-sm kl-btn-icon-only" title="Синхронизировать" disabled={busy || !sp.enabled} onclick={handleSpokeCheckin}>
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" />
+						</svg>
+					</button>
+					<details class="kl-more-menu">
+						<summary class="kl-btn kl-btn-sm kl-btn-icon-only" title="Удалить подключение">
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+								<circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+							</svg>
+						</summary>
+						<div class="kl-more-menu-pop">
+							<button type="button" class="kl-more-menu-item is-danger" disabled={busy} onclick={handleDisconnectSpoke}>Удалить подключение</button>
+						</div>
+					</details>
 				</div>
 			</div>
 
@@ -1271,7 +1367,7 @@
 					<span class="kl-badge kl-badge-ok">✓ Готов к переходу</span>
 					<span>
 						Хаб готовит переход на <strong>{sp.pendingTransport.ascEnabled ? 'AmneziaWG' : 'WireGuard'}</strong>
-						(<code class="mono">:{sp.pendingTransport.listenPort}</code>) — узел переключится автоматически после применения на Хабе.
+						(<span class="tabular">:{sp.pendingTransport.listenPort}</span>) — узел переключится автоматически после применения на Хабе.
 					</span>
 				</div>
 			{/if}
@@ -1282,224 +1378,222 @@
 				</div>
 			{/if}
 
-			<!-- Полоса подсетей, которые этот роутер отдаёт в Хаб -->
-			<div class="px-4 py-2.5 border-t flex flex-wrap items-center gap-1.5 text-[13px]" style="border-color: var(--border); background: var(--bg-subpanel);">
-				<span style="color: var(--text-muted);" class="mr-1">Отдаём в Хаб:</span>
-				{#if sp.virtualSubnet}
-					<span class="kl-badge kl-badge-ok mono" title="Совпадающая локальная подсеть транслируется 1:1">
-						{conflictBr} → {sp.virtualSubnet} · 1:1
+			<div
+				class="kl-acc-bar"
+				role="button"
+				tabindex="0"
+				onclick={() => (peersExpanded = !peersExpanded)}
+				onkeydown={(e) => {
+					if (e.key === 'Enter' || e.key === ' ') {
+						e.preventDefault();
+						peersExpanded = !peersExpanded;
+					}
+				}}
+			>
+				<span class="inline-flex items-center gap-2 font-medium flex-wrap">
+					<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transform: rotate({peersExpanded ? '0' : '-90'}deg); transition: transform 150ms">
+						<polyline points="6 9 12 15 18 9" />
+					</svg>
+					<span>Доступные устройства ({availCount})</span>
+					<span onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
+						<InfoTip text="Список формируется на стороне Хаба. Доступ к другим узлам появляется, если администратор Хаба включил общение узлов." />
 					</span>
-				{/if}
-				{#each sp.localSubnets ?? [] as ls (ls)}
-					{@const br = localBridgeName(ls)}
-					<span class="kl-badge mono">{br ? `${br} · ${ls}` : ls}</span>
-				{/each}
-				{#if !sp.virtualSubnet && (!sp.localSubnets || sp.localSubnets.length === 0)}
-					<span class="kl-hint">Локальные подсети не открыты</span>
-				{/if}
+					{#if onlineAvailCount > 0}
+						<span style="color: var(--ok);">· {onlineAvailCount} в сети</span>
+					{/if}
+				</span>
+				<span style="color: var(--text-faint);">{peersExpanded ? 'Свернуть' : 'Развернуть'}</span>
 			</div>
 
-			<!-- Симметричный аккордеон «Доступные узлы» (Хаб + соседние узлы Spoke-to-Spoke, без редактирования) -->
-			<details class="kl-srv-details" open>
-				<summary>
-					<span class="inline-flex items-center gap-2 font-semibold flex-wrap">
-						<span class="kl-chev" aria-hidden="true">▸</span>
-						<span>Доступные узлы ({availCount})</span>
-						{#if onlineAvailCount > 0}
-							<span class="kl-online-pill">
-								<span class="kl-online-dot"></span>
-								{onlineAvailCount} онлайн
-							</span>
-						{/if}
-					</span>
-					<span class="inline-flex items-center gap-1.5 text-[12px]" style="color: var(--text-muted);" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="presentation">
-						<span>{sp.allowSpokeToSpoke ? 'Хаб и узлы Spoke-to-Spoke' : 'Только Хаб'}</span>
-						<InfoTip
-							text="Spoke-to-Spoke — прямая маршрутизация между подключёнными к Хабу узлами. Видимость других узлов и доступ к ним включаются и регулируются администратором на стороне Хаба."
-						/>
-					</span>
-				</summary>
+			{#if peersExpanded}
+				<div class="kl-col-head-bar kl-cols-node-peers">
+					<div>Устройство</div>
+					<div>Роль</div>
+					<div>Доступные сети</div>
+					<div class="text-right">Управление</div>
+				</div>
 
-				<div>
-					<!-- Строка 1: сам Хаб -->
-					<div class="kl-hub-node-grid">
-						<div class="kl-hub-node-head">
-							<span class="kl-status-dot" class:up={sp.enabled && sp.online}></span>
-							<strong class="text-[14px] leading-none truncate">{sp.hubName}</strong>
-							<span class="kl-num-inline">{sp.hubTunIp}</span>
-							<span class="kl-badge kl-badge-accent">Хаб</span>
-							{#if sp.hubModel}
-								<span class="kl-num-inline kl-hub-only-desktop" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
-									{sp.hubModel}
-								</span>
+				<!-- Строка 1: сам Хаб -->
+				{@const hubOnline = sp.enabled && sp.online}
+				{@const hubHasSubnets = sp.profile === 'bidirectional' && (sp.hubSubnets?.length ?? 0) > 0}
+				<div class="kl-entity-row kl-cols-node-peers kl-hub-only-desktop">
+					<div class="space-y-0.5 min-w-0">
+						<div class="flex items-center gap-2">
+							<span class="kl-status-dot" class:up={hubOnline}></span>
+							<strong class="text-[14px] font-semibold truncate">{sp.hubName}</strong>
+						</div>
+						<div class="pl-4 text-[12px]">
+							<button type="button" class="kl-copy-inline" onclick={() => void copyInline(sp.hubTunIp)}>{sp.hubTunIp}</button>
+						</div>
+					</div>
+					<div><span class="kl-badge">Главный хаб</span></div>
+					<div>
+						{#if !hubHasSubnets}
+							<span class="text-[12px]" style="color: var(--text-faint);">—</span>
+						{:else}
+							<div class="kl-subnet-grid">
+								{#each sp.hubSubnets ?? [] as hs (hs)}
+									{@const isConflict = (status.localSubnets ?? []).some((ls) => ls.cidr === hs)}
+									{#if isConflict && sp.hubVirtualSubnet}
+										<button type="button" class="kl-copy-inline is-muted font-medium" onclick={() => void copyInline(hs)}>{hs}</button>
+										<span class="text-center" style="color: var(--text-faint);">→</span>
+										<span>
+											<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(sp.hubVirtualSubnet ?? '')}>{sp.hubVirtualSubnet}</button>
+											<span style="color: var(--text-faint);"> вирт.</span>
+										</span>
+									{:else if !isConflict}
+										<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(hs)}>{hs}</button>
+										<span></span>
+										<span></span>
+									{/if}
+								{/each}
+							</div>
+						{/if}
+					</div>
+					<div class="flex items-center gap-1.5 justify-end">
+						{#if hubOnline && sp.profile === 'bidirectional'}
+							<a class="kl-btn kl-btn-sm" href="http://{sp.hubTunIp}:{sp.hubKeenloomPort || 7780}" target="_blank" rel="noopener noreferrer" title="Открыть keenloom на Хабе">keenloom ↗</a>
+							<a class="kl-btn kl-btn-sm" href="http://{sp.hubTunIp}:{sp.hubNdmsHttpPort || 80}" target="_blank" rel="noopener noreferrer" title="Открыть веб-интерфейс Keenetic на Хабе">Keenetic ↗</a>
+						{:else}
+							<span class="text-[12px]" style="color: var(--text-faint);">—</span>
+						{/if}
+					</div>
+				</div>
+
+				<!-- Mobile Hub peer row -->
+				<div class="px-4 py-3 space-y-2 border-t kl-hub-only-mobile" style="border-color: var(--border);">
+					<div class="space-y-0.5">
+						<div class="flex items-center gap-2">
+							<span class="kl-status-dot" class:up={hubOnline}></span>
+							<strong class="text-[14px] font-semibold truncate">{sp.hubName}</strong>
+							<span class="text-[12px]" style="color: {hubOnline ? 'var(--ok)' : 'var(--text-faint)'};">{hubOnline ? 'В сети' : 'Не в сети'}</span>
+						</div>
+						<div class="pl-4 text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+							<button type="button" class="kl-copy-inline" onclick={() => void copyInline(sp.hubTunIp)}>{sp.hubTunIp}</button>
+							<span style="color: var(--text-faint);">·</span>
+							<span style="color: var(--text-muted);">Главный хаб</span>
+						</div>
+					</div>
+					{#if hubHasSubnets}
+						<div class="pt-2 pl-4 text-[12px] border-t" style="border-color: var(--border);">
+							<div class="kl-subnet-grid">
+								{#each sp.hubSubnets ?? [] as hs (hs)}
+									{@const isConflict = (status.localSubnets ?? []).some((ls) => ls.cidr === hs)}
+									{#if isConflict && sp.hubVirtualSubnet}
+										<button type="button" class="kl-copy-inline is-muted font-medium" onclick={() => void copyInline(hs)}>{hs}</button>
+										<span class="text-center" style="color: var(--text-faint);">→</span>
+										<span>
+											<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(sp.hubVirtualSubnet ?? '')}>{sp.hubVirtualSubnet}</button>
+											<span style="color: var(--text-faint);"> вирт.</span>
+										</span>
+									{:else if !isConflict}
+										<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(hs)}>{hs}</button>
+										<span></span>
+										<span></span>
+									{/if}
+								{/each}
+							</div>
+						</div>
+					{/if}
+					{#if hubOnline && sp.profile === 'bidirectional'}
+						<div class="kl-mob-actions">
+							<a class="kl-btn kl-btn-sm flex-1" href="http://{sp.hubTunIp}:{sp.hubKeenloomPort || 7780}" target="_blank" rel="noopener noreferrer">keenloom ↗</a>
+							<a class="kl-btn kl-btn-sm flex-1" href="http://{sp.hubTunIp}:{sp.hubNdmsHttpPort || 80}" target="_blank" rel="noopener noreferrer">Keenetic ↗</a>
+						</div>
+					{/if}
+				</div>
+
+				<!-- Строки 2..N: соседние узлы Spoke-to-Spoke -->
+				{#each remotePeers as rp (rp.id)}
+					{@const rpOnline = sp.enabled && sp.online && rp.online}
+					{@const rpOrigConflict = (status.localSubnets ?? [])[0]?.cidr || rp.virtualSourceBridge || 'Лок. сеть'}
+					{@const rpHasSubnets = Boolean(rp.virtualSubnet || (rp.subnets && rp.subnets.length > 0))}
+
+					<!-- Desktop peer row -->
+					<div class="kl-entity-row kl-cols-node-peers kl-hub-only-desktop">
+						<div class="space-y-0.5 min-w-0">
+							<div class="flex items-center gap-2">
+								<span class="kl-status-dot" class:up={rpOnline}></span>
+								<strong class="text-[14px] font-semibold truncate">{rp.name}</strong>
+							</div>
+							<div class="pl-4 text-[12px]">
+								<button type="button" class="kl-copy-inline" onclick={() => void copyInline(rp.tunnelIp)}>{rp.tunnelIp}</button>
+							</div>
+						</div>
+						<div><span class="kl-badge">Узел</span></div>
+						<div>
+							{#if !rpHasSubnets}
+								<span class="text-[12px]" style="color: var(--text-faint);">—</span>
+							{:else}
+								<div class="kl-subnet-grid">
+									{#if rp.virtualSubnet}
+										<button type="button" class="kl-copy-inline is-muted font-medium" onclick={() => void copyInline(rpOrigConflict)}>{rpOrigConflict}</button>
+										<span class="text-center" style="color: var(--text-faint);">→</span>
+										<span>
+											<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(rp.virtualSubnet ?? '')}>{rp.virtualSubnet}</button>
+											<span style="color: var(--text-faint);"> вирт.</span>
+										</span>
+									{/if}
+									{#each rp.subnets ?? [] as rs (rs)}
+										<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(rs)}>{rs}</button>
+										<span></span>
+										<span></span>
+									{/each}
+								</div>
 							{/if}
 						</div>
-
-						{#if sp.profile === 'bidirectional'}
-							<div class="kl-hub-node-ctrl">
-								<span class="kl-hub-node-links">
-									<a
-										class="kl-btn kl-btn-sm"
-										class:opacity-45={!sp.enabled || !sp.online}
-										href="http://{sp.hubTunIp}:{sp.hubKeenloomPort || 7780}"
-										target="_blank"
-										rel="noopener noreferrer"
-										title="Открыть keenloom на Хабе"
-									>
-										keenloom ↗
-									</a>
-									<a
-										class="kl-btn kl-btn-sm"
-										class:opacity-45={!sp.enabled || !sp.online}
-										href="http://{sp.hubTunIp}:{sp.hubNdmsHttpPort || 80}"
-										target="_blank"
-										rel="noopener noreferrer"
-										title="Открыть веб-интерфейс Keenetic на Хабе"
-									>
-										Keenetic ↗
-									</a>
-								</span>
-							</div>
-						{/if}
-
-						<div class="kl-hub-node-meta">
-							<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-								{#if sp.hubModel}
-									<span class="kl-num-inline kl-hub-only-mobile" title={sp.hubOsVersion ? `OS ${sp.hubOsVersion}` : ''}>
-										{sp.hubModel}
-									</span>
-								{/if}
-								{#if sp.profile === 'bidirectional'}
-									{#each sp.hubSubnets ?? [] as hs (hs)}
-										{@const isConflict = (status.localSubnets ?? []).some((ls) => ls.cidr === hs)}
-										{#if isConflict && sp.hubVirtualSubnet}
-											<span class="kl-badge kl-badge-ok mono" title="Подсеть Хаба {hs} совпадает с вашей — доступна 1:1 по адресам {sp.hubVirtualSubnet}">
-												{sp.hubSubnetNames?.[hs] ? `${sp.hubSubnetNames[hs]} → ` : ''}{sp.hubVirtualSubnet} · 1:1
-											</span>
-										{:else if !isConflict}
-											<span class="kl-badge mono">{formatSubnetBadge(hs, sp.hubSubnetNames)}</span>
-										{/if}
-									{/each}
-									{#if !sp.hubSubnets || sp.hubSubnets.length === 0}
-										<span class="kl-hint">Локальные подсети Хаба не открыты</span>
-									{/if}
-								{:else}
-									<span class="kl-hint">Доступ к подсетям Хаба отключён профилем</span>
-								{/if}
-							</div>
-							{#if sp.profile === 'bidirectional'}
-								<div class="kl-hub-node-links-mobile">
-									<a
-										class="kl-btn kl-btn-sm"
-										class:opacity-45={!sp.enabled || !sp.online}
-										href="http://{sp.hubTunIp}:{sp.hubKeenloomPort || 7780}"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										keenloom ↗
-									</a>
-									<a
-										class="kl-btn kl-btn-sm"
-										class:opacity-45={!sp.enabled || !sp.online}
-										href="http://{sp.hubTunIp}:{sp.hubNdmsHttpPort || 80}"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										Keenetic ↗
-									</a>
-								</div>
+						<div class="flex items-center gap-1.5 justify-end">
+							{#if rpOnline && rp.remoteAdmin}
+								<a class="kl-btn kl-btn-sm" href="http://{rp.tunnelIp}:{rp.keenloomPort || 7780}" target="_blank" rel="noopener noreferrer" title="Открыть keenloom на узле {rp.name}">keenloom ↗</a>
+								<a class="kl-btn kl-btn-sm" href="http://{rp.tunnelIp}:{rp.ndmsHttpPort || 80}" target="_blank" rel="noopener noreferrer" title="Открыть Keenetic на узле {rp.name}">Keenetic ↗</a>
+							{:else}
+								<span class="text-[12px]" style="color: var(--text-faint);">—</span>
 							{/if}
 						</div>
 					</div>
 
-					<!-- Строки 2..N: соседние узлы Spoke-to-Spoke -->
-					{#each remotePeers as rp (rp.id)}
-						<div class="kl-hub-node-grid">
-							<div class="kl-hub-node-head">
-								<span class="kl-status-dot" class:up={sp.enabled && sp.online && rp.online}></span>
-								<strong class="text-[14px] leading-none truncate">{rp.name}</strong>
-								<span class="kl-num-inline">{rp.tunnelIp}</span>
-								<span class="kl-badge">Узел</span>
-								{#if rp.model}
-									<span class="kl-num-inline kl-hub-only-desktop" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
-										{rp.model}
-									</span>
-								{/if}
+					<!-- Mobile peer row -->
+					<div class="px-4 py-3 space-y-2 border-t kl-hub-only-mobile" style="border-color: var(--border);">
+						<div class="space-y-0.5">
+							<div class="flex items-center gap-2">
+								<span class="kl-status-dot" class:up={rpOnline}></span>
+								<strong class="text-[14px] font-semibold truncate">{rp.name}</strong>
+								<span class="text-[12px]" style="color: {rpOnline ? 'var(--ok)' : 'var(--text-faint)'};">{rpOnline ? 'В сети' : 'Не в сети'}</span>
 							</div>
-
-							{#if rp.remoteAdmin}
-								<div class="kl-hub-node-ctrl">
-									<span class="kl-hub-node-links">
-										<a
-											class="kl-btn kl-btn-sm"
-											class:opacity-45={!sp.enabled || !sp.online || !rp.online}
-											href="http://{rp.tunnelIp}:{rp.keenloomPort || 7780}"
-											target="_blank"
-											rel="noopener noreferrer"
-											title="Открыть keenloom на узле {rp.name}"
-										>
-											keenloom ↗
-										</a>
-										<a
-											class="kl-btn kl-btn-sm"
-											class:opacity-45={!sp.enabled || !sp.online || !rp.online}
-											href="http://{rp.tunnelIp}:{rp.ndmsHttpPort || 80}"
-											target="_blank"
-											rel="noopener noreferrer"
-											title="Открыть Keenetic на узле {rp.name}"
-										>
-											Keenetic ↗
-										</a>
-									</span>
-								</div>
-							{/if}
-
-							<div class="kl-hub-node-meta">
-								<div class="flex flex-wrap items-center gap-1.5 min-w-0">
-									{#if rp.model}
-										<span class="kl-num-inline kl-hub-only-mobile" title={rp.osVersion ? `OS ${rp.osVersion}` : ''}>
-											{rp.model}
-										</span>
-									{/if}
+							<div class="pl-4 text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+								<button type="button" class="kl-copy-inline" onclick={() => void copyInline(rp.tunnelIp)}>{rp.tunnelIp}</button>
+								<span style="color: var(--text-faint);">·</span>
+								<span style="color: var(--text-muted);">Узел</span>
+							</div>
+						</div>
+						{#if rpHasSubnets}
+							<div class="pt-2 pl-4 text-[12px] border-t" style="border-color: var(--border);">
+								<div class="kl-subnet-grid">
 									{#if rp.virtualSubnet}
-										<span class="kl-badge kl-badge-ok mono">
-											{rp.virtualSourceBridge ? `${rp.virtualSourceBridge} → ` : ''}{rp.virtualSubnet} · 1:1
+										<button type="button" class="kl-copy-inline is-muted font-medium" onclick={() => void copyInline(rpOrigConflict)}>{rpOrigConflict}</button>
+										<span class="text-center" style="color: var(--text-faint);">→</span>
+										<span>
+											<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(rp.virtualSubnet ?? '')}>{rp.virtualSubnet}</button>
+											<span style="color: var(--text-faint);"> вирт.</span>
 										</span>
 									{/if}
 									{#each rp.subnets ?? [] as rs (rs)}
-										<span class="kl-badge mono">{formatSubnetBadge(rs, rp.subnetNames)}</span>
+										<button type="button" class="kl-copy-inline font-medium" onclick={() => void copyInline(rs)}>{rs}</button>
+										<span></span>
+										<span></span>
 									{/each}
-									{#if !rp.virtualSubnet && (!rp.subnets || rp.subnets.length === 0)}
-										<span class="kl-hint">Подсети не открыты</span>
-									{/if}
 								</div>
-								{#if rp.remoteAdmin}
-									<div class="kl-hub-node-links-mobile">
-										<a
-											class="kl-btn kl-btn-sm"
-											class:opacity-45={!sp.enabled || !sp.online || !rp.online}
-											href="http://{rp.tunnelIp}:{rp.keenloomPort || 7780}"
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											keenloom ↗
-										</a>
-										<a
-											class="kl-btn kl-btn-sm"
-											class:opacity-45={!sp.enabled || !sp.online || !rp.online}
-											href="http://{rp.tunnelIp}:{rp.ndmsHttpPort || 80}"
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											Keenetic ↗
-										</a>
-									</div>
-								{/if}
 							</div>
-						</div>
-					{/each}
-				</div>
-			</details>
+						{/if}
+						{#if rpOnline && rp.remoteAdmin}
+							<div class="kl-mob-actions">
+								<a class="kl-btn kl-btn-sm flex-1" href="http://{rp.tunnelIp}:{rp.keenloomPort || 7780}" target="_blank" rel="noopener noreferrer">keenloom ↗</a>
+								<a class="kl-btn kl-btn-sm flex-1" href="http://{rp.tunnelIp}:{rp.ndmsHttpPort || 80}" target="_blank" rel="noopener noreferrer">Keenetic ↗</a>
+							</div>
+						{/if}
+					</div>
+				{/each}
+			{/if}
 		</article>
 	{/if}
 </div>

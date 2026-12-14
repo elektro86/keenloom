@@ -24,6 +24,20 @@
 		return found ? found.installed : true;
 	}
 
+	async function copyInline(val: string) {
+		if (!val || val === '—') return;
+		const ok = await copyText(val);
+		if (ok) app.notifySuccess(`Скопировано: ${val}`);
+	}
+
+	function clientTuning(c: InstanceView): string {
+		const workers = Number(c.config?.workers ?? archDefaultWorkers());
+		const transport = String(c.config?.turnTransport ?? 'udp').toUpperCase();
+		const obfsRaw = String(c.config?.obfs ?? '');
+		const obfsLabel = obfsRaw === 'video' ? 'видео' : obfsRaw === 'unified' ? 'универс.' : 'аудио';
+		return `${workers} пот. · ${transport} · ${obfsLabel}`;
+	}
+
 	function policyLabel(id: string): string {
 		const found = policies.find((p) => p.id === id);
 		return found?.description?.trim() || id;
@@ -516,9 +530,9 @@
 		<div class="kl-summary-chips kl-summary-strip">
 			<span class="kl-summary-chip">
 				<span class="kl-status-dot" class:up={onlineCount > 0}></span>
-				Онлайн <strong>{onlineCount} / {clients.length}</strong>
+				<span>Подключено</span>
+				<strong class="tabular">{onlineCount} из {clients.length}</strong>
 			</span>
-			<span class="kl-summary-chip">Потоки <strong>{totalWorkers}</strong></span>
 		</div>
 		<button type="button" class="kl-btn kl-btn-primary" onclick={openAdd}>
 			+ Подключить по ссылке
@@ -532,24 +546,24 @@
 			Клиентов пока нет. Нажмите «+ Подключить по ссылке», чтобы вставить <span class="mono">mrtt://</span>, <span class="mono">qwdtt://</span> или <span class="mono">wdtt://</span>.
 		</div>
 	{:else}
-		<div class="kl-reg-shell">
-			<div class="kl-reg-head">
-				<span>Туннель</span>
-				<span>Интерфейс / Сервер</span>
-				<span>Авторизация</span>
-				<span>Keenetic</span>
-				<span class="text-right">Управление</span>
+		<div class="kl-card overflow-hidden kl-hub-only-desktop">
+			<div class="kl-col-head-bar kl-cols-vk-clients">
+				<div>Туннель</div>
+				<div>IP в туннеле</div>
+				<div>Параметры</div>
+				<div>Для устройств (Keenetic)</div>
+				<div class="text-right">Управление</div>
 			</div>
 			{#each clients as c (c.id)}
 				{@const coreReady = isCoreInstalled(c.engine)}
-				{@const workers = Number(c.config?.workers ?? archDefaultWorkers())}
+				{@const tuningStr = clientTuning(c)}
 				{@const protoSub =
 					c.engine === 'qwdtt'
 						? c.config?.mode === 'wg'
 							? c.config?.noTls
-								? 'qWDTT WG Direct'
-								: 'qWDTT WG DTLS'
-							: 'qWDTT RAW'
+								? 'qWDTT · WG Direct'
+								: 'qWDTT · WG DTLS'
+							: 'qWDTT · RAW'
 						: 'MRTT'}
 				{@const hostStr = String(c.config?.host ?? '').trim()}
 				{@const portVal =
@@ -559,111 +573,233 @@
 							: Number(c.config?.dtlsPort || c.config?.peerPort || 0)
 						: Number(c.config?.peerPort || 0)}
 				{@const endpoint = hostStr ? (portVal > 0 ? `${hostStr}:${portVal}` : hostStr) : '—'}
-				<div class="kl-reg-item">
-					<div class="kl-reg-row">
-						<div class="kl-reg-title">
+				{@const isUp = c.runtime.state === 'up'}
+				{@const tunStateText = !c.enabled ? 'Выключен' : c.runtime.ip ? c.runtime.ip : 'Подключение…'}
+				{@const authName =
+					c.authMode === 'server_binding'
+						? 'Server-Binding'
+						: c.authMode === 'vk_teams'
+							? 'VK Teams'
+							: c.accountIds?.length
+								? `TURN Broker · ${c.accountIds.join(', ')}`
+								: 'TURN Broker'}
+
+				<div class="kl-entity-row kl-cols-vk-clients">
+					<div class="space-y-0.5 min-w-0">
+						<div class="flex items-center gap-2 min-w-0 flex-wrap">
 							<span
 								class="kl-status-dot"
-								class:up={c.runtime.state === 'up'}
+								class:up={isUp}
 								class:err={c.runtime.state === 'error'}
 								class:warn={c.runtime.state === 'connecting' || c.runtime.state === 'starting'}
 								title={c.runtime.state}
 							></span>
-							<div class="kl-reg-stack gap-1">
-								<div class="flex items-center gap-2 min-w-0 flex-wrap">
-									<span class="kl-reg-primary leading-none">{c.name}</span>
-									<span class="kl-proto-tag">{protoSub}</span>
-								</div>
-								<span class="kl-reg-secondary kl-num-inline">{workers} потоков · {endpoint}</span>
-							</div>
+							<strong class="text-[14px] font-semibold truncate">{c.name}</strong>
+							<span class="kl-badge">{protoSub}</span>
 						</div>
-
-						<div class="kl-reg-iface kl-reg-stack gap-1">
-							<div class="flex items-center gap-1.5 flex-wrap">
-								<span class="kl-badge mono">{c.ndmsIface || c.kernelIface || '—'}</span>
-							</div>
-							<span class="kl-reg-secondary kl-num-inline">{c.runtime.ip || 'ожидание'}</span>
-						</div>
-
-						<div class="kl-reg-auth kl-reg-stack gap-1">
-							{#if c.authMode === 'server_binding'}
-								<span class="kl-badge w-fit">Server-Binding</span>
-								<span class="kl-reg-secondary">Ключ сервера</span>
-							{:else if c.authMode === 'vk_teams'}
-								<span class="kl-badge w-fit">VK Teams</span>
-								<span class="kl-reg-secondary">Без аккаунта</span>
+						<div class="pl-4 text-[12px]">
+							{#if endpoint !== '—'}
+								<button type="button" class="kl-copy-inline" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(endpoint)}>{endpoint}</button>
 							{:else}
-								<span class="kl-badge kl-badge-blue w-fit">TURN Broker</span>
-								<span class="kl-reg-secondary">{c.accountIds?.join(', ') || '—'}</span>
+								<span style="color: var(--text-faint);">—</span>
 							{/if}
 						</div>
+					</div>
 
-						<div class="kl-reg-policy kl-reg-stack gap-1" title={c.policies?.join(', ') || ''}>
+					<div class="text-[12px] space-y-0.5">
+						{#if isUp && c.runtime.ip}
+							<button type="button" class="kl-copy-inline" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(c.runtime.ip ?? '')}>{c.runtime.ip}</button>
+						{:else}
+							<span style="color: var(--text-faint);">{tunStateText}</span>
+						{/if}
+					</div>
+
+					<div class="text-[12px] space-y-0.5">
+						<div style="color: var(--text);">{authName}</div>
+						<div class="tabular" style="color: var(--text-faint);">{tuningStr}</div>
+					</div>
+
+					<div>
+						{#if c.exposeInNdms === false}
+							<span class="kl-badge">Не виден в Keenetic</span>
+						{:else if c.policies?.length}
+							<div class="flex flex-wrap gap-1">
+								{#each c.policies as pol (pol)}
+									<span class="kl-badge">Политика «{policyLabel(pol)}»</span>
+								{/each}
+							</div>
+						{:else}
+							<span class="kl-badge">Виден в Keenetic</span>
+						{/if}
+					</div>
+
+					<div class="flex items-center gap-0.5 justify-end">
+						<button type="button" class="kl-icon-btn" title="Лог" aria-label="Логи {c.name}" onclick={() => openLogs(c)}>
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
+						</button>
+						<button
+							type="button"
+							class="kl-icon-btn"
+							disabled={!coreReady}
+							title={coreReady ? 'Перезапустить' : `Установите ядро ${c.engine.toUpperCase()}`}
+							aria-label="Перезапустить {c.name}"
+							onclick={() => api.restartInstance(c.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
+						>
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" /></svg>
+						</button>
+						<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {c.name}" onclick={() => openEdit(c)}>
+							<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
+						</button>
+						<details class="kl-more-menu">
+							<summary title="Ещё действия" aria-label="Ещё действия {c.name}">
+								<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+							</summary>
+							<div class="kl-more-menu-pop">
+								<button type="button" class="kl-more-menu-item is-danger" onclick={() => removeClient(c.id)}>Удалить клиент</button>
+							</div>
+						</details>
+						<input
+							type="checkbox"
+							switch
+							class="ml-1.5"
+							checked={c.enabled}
+							disabled={!coreReady && !c.enabled}
+							title={!coreReady && !c.enabled ? `Ядро ${c.engine.toUpperCase()} не установлено — установите в «Настройки → Компоненты»` : `Переключить ${c.name}`}
+							onchange={() => toggleEnabled(c)}
+							aria-label="Переключить {c.name}"
+						/>
+					</div>
+				</div>
+
+				{#if !coreReady}
+					<div class="px-4 py-2 border-t text-[12.5px] flex items-center justify-between gap-2 flex-wrap" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
+						<span>Ядро <strong class="uppercase">{c.engine}</strong> не установлено — включение недоступно.</span>
+						<a href="/settings?tab=components" class="underline font-semibold" style="color: var(--warn);">Установить в Компонентах →</a>
+					</div>
+				{/if}
+
+				{#if c.runtime.lastError}
+					<div class="px-4 py-2 text-[12.5px] border-t" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
+						{c.runtime.lastError}
+					</div>
+				{/if}
+			{/each}
+		</div>
+
+		<!-- Mobile Clients Cards -->
+		<div class="flex flex-col gap-3 kl-hub-only-mobile">
+			{#each clients as c (c.id)}
+				{@const coreReady = isCoreInstalled(c.engine)}
+				{@const tuningStr = clientTuning(c)}
+				{@const protoSub =
+					c.engine === 'qwdtt'
+						? c.config?.mode === 'wg'
+							? c.config?.noTls
+								? 'qWDTT · WG Direct'
+								: 'qWDTT · WG DTLS'
+							: 'qWDTT · RAW'
+						: 'MRTT'}
+				{@const hostStr = String(c.config?.host ?? '').trim()}
+				{@const portVal =
+					c.engine === 'qwdtt' && c.config?.mode === 'wg'
+						? c.config?.noTls
+							? Number(c.config?.directPort || c.config?.peerPort || 0)
+							: Number(c.config?.dtlsPort || c.config?.peerPort || 0)
+						: Number(c.config?.peerPort || 0)}
+				{@const endpoint = hostStr ? (portVal > 0 ? `${hostStr}:${portVal}` : hostStr) : '—'}
+				{@const isUp = c.runtime.state === 'up'}
+				{@const tunStateText = !c.enabled ? 'Выключен' : c.runtime.ip ? c.runtime.ip : 'Подключение…'}
+				{@const authName =
+					c.authMode === 'server_binding'
+						? 'Server-Binding'
+						: c.authMode === 'vk_teams'
+							? 'VK Teams'
+							: c.accountIds?.length
+								? `TURN Broker (${c.accountIds.join(', ')})`
+								: 'TURN Broker'}
+
+				<div class="kl-card px-4 py-3 space-y-2.5 overflow-hidden">
+					<div class="flex items-start justify-between gap-2">
+						<div class="space-y-0.5 min-w-0">
+							<div class="flex flex-wrap items-center gap-2">
+								<span class="kl-status-dot" class:up={isUp} class:err={c.runtime.state === 'error'} class:warn={c.runtime.state === 'connecting' || c.runtime.state === 'starting'}></span>
+								<strong class="text-[14px] font-semibold truncate">{c.name}</strong>
+								<span class="kl-badge">{protoSub}</span>
+							</div>
+							<div class="pl-4 text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+								{#if endpoint !== '—'}
+									<button type="button" class="kl-copy-inline" onclick={() => void copyInline(endpoint)}>{endpoint}</button>
+									<span style="color: var(--text-faint);">·</span>
+								{/if}
+								{#if isUp && c.runtime.ip}
+									<button type="button" class="kl-copy-inline" onclick={() => void copyInline(c.runtime.ip ?? '')}>{c.runtime.ip}</button>
+								{:else}
+									<span style="color: var(--text-faint);">{tunStateText}</span>
+								{/if}
+							</div>
+						</div>
+						<input
+							type="checkbox"
+							switch
+							checked={c.enabled}
+							disabled={!coreReady && !c.enabled}
+							onchange={() => toggleEnabled(c)}
+							aria-label="Переключить {c.name}"
+						/>
+					</div>
+
+					<div class="pt-2 pl-4 space-y-1.5 text-[12px] border-t" style="border-color: var(--border);">
+						<div class="tabular" style="color: var(--text-muted);">{authName} · {tuningStr}</div>
+						<div class="flex items-center gap-2 flex-wrap">
+							<span style="color: var(--text-faint);">Keenetic:</span>
 							{#if c.exposeInNdms === false}
-								<span class="kl-badge kl-badge-warn w-fit">Скрыт из NDMS</span>
+								<span class="kl-badge">Не виден в Keenetic</span>
 							{:else if c.policies?.length}
-								<div class="flex flex-wrap gap-1">
-									{#each c.policies as pol (pol)}
-										<span class="kl-badge kl-badge-ok">{policyLabel(pol)}</span>
-									{/each}
-								</div>
+								{#each c.policies as pol (pol)}
+									<span class="kl-badge">Политика «{policyLabel(pol)}»</span>
+								{/each}
 							{:else}
-								<span class="kl-badge w-fit">Виден в меню</span>
-								<span class="kl-reg-secondary">Без политик</span>
+								<span class="kl-badge">Виден в Keenetic</span>
 							{/if}
-						</div>
-
-						<div class="kl-reg-actions">
-							<button type="button" class="kl-ghost-btn" title="Живые логи" aria-label="Логи {c.name}" onclick={() => openLogs(c)}>
-								<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
-							</button>
-							<button type="button" class="kl-ghost-btn" title="Изменить" aria-label="Изменить {c.name}" onclick={() => openEdit(c)}>
-								<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
-							</button>
-							<details class="kl-more-menu">
-								<summary title="Ещё действия" aria-label="Ещё действия {c.name}">
-									<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-								</summary>
-								<div class="kl-more-menu-pop">
-									<button
-										type="button"
-										class="kl-more-menu-item"
-										disabled={!coreReady}
-										title={coreReady ? 'Перезапустить' : `Установите ядро ${c.engine.toUpperCase()}`}
-										onclick={() => api.restartInstance(c.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
-									>
-										Перезапустить
-									</button>
-									<button type="button" class="kl-more-menu-item is-danger" onclick={() => removeClient(c.id)}>
-										Удалить клиент
-									</button>
-								</div>
-							</details>
-							<span class="kl-act-divider" aria-hidden="true"></span>
-							<input
-								type="checkbox"
-								switch
-								checked={c.enabled}
-								disabled={!coreReady && !c.enabled}
-								title={!coreReady && !c.enabled ? `Ядро ${c.engine.toUpperCase()} не установлено — установите в «Настройки → Компоненты»` : `Переключить ${c.name}`}
-								onchange={() => toggleEnabled(c)}
-								aria-label="Переключить {c.name}"
-							/>
 						</div>
 					</div>
 
 					{#if !coreReady}
-						<div class="px-3.5 py-2 border-t text-[12.5px] flex items-center justify-between gap-2 flex-wrap" style="background: var(--warn-soft); color: var(--warn); border-color: var(--border);">
-							<span>Ядро <strong class="uppercase">{c.engine}</strong> не установлено — включение недоступно.</span>
-							<a href="/settings?tab=components" class="underline font-semibold" style="color: var(--warn);">Установить в Компонентах →</a>
+						<div class="text-[12px] pt-1" style="color: var(--warn);">
+							Ядро <strong class="uppercase">{c.engine}</strong> не установлено — <a href="/settings?tab=components" class="underline font-semibold" style="color: var(--warn);">Установить →</a>
 						</div>
+					{/if}
+					{#if c.runtime.lastError}
+						<div class="text-[12px] pt-1" style="color: var(--err);">{c.runtime.lastError}</div>
 					{/if}
 
-					{#if c.runtime.lastError}
-						<div class="px-3.5 py-2 text-[12.5px] border-t" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
-							{c.runtime.lastError}
-						</div>
-					{/if}
+					<div class="kl-mob-actions">
+						<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => openLogs(c)}>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></svg>
+							Лог
+						</button>
+						<button type="button" class="kl-btn kl-btn-sm flex-1" onclick={() => openEdit(c)}>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" /></svg>
+							Изменить
+						</button>
+						<button
+							type="button"
+							class="kl-btn kl-btn-sm kl-btn-icon-only"
+							disabled={!coreReady}
+							title="Перезапустить"
+							onclick={() => api.restartInstance(c.id).then(load).catch((e) => { app.notifyError(e instanceof APIError ? e.message : 'Ошибка перезапуска'); void load(); })}
+						>
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><polyline points="21 3 21 9 15 9" /></svg>
+						</button>
+						<details class="kl-more-menu">
+							<summary class="kl-btn kl-btn-sm kl-btn-icon-only" title="Удалить клиент">
+								<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+							</summary>
+							<div class="kl-more-menu-pop">
+								<button type="button" class="kl-more-menu-item is-danger" onclick={() => removeClient(c.id)}>Удалить клиент</button>
+							</div>
+						</details>
+					</div>
 				</div>
 			{/each}
 		</div>
