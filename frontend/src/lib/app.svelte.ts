@@ -158,11 +158,28 @@ function createAppStore() {
 		}
 	}
 
+	const coreUpdatesCount = $derived.by(() => {
+		let count = 0;
+		for (const c of components) {
+			if (!c.installed || !c.cores) continue;
+			for (const core of c.cores) {
+				if (core.installed && core.updateAvailable) count++;
+			}
+		}
+		return count;
+	});
+
 	async function checkUpdateInBackground() {
 		if (!auth.authenticated) return;
-		try {
-			const branch = settings?.updateBranch || 'main';
-			const info = await api.checkSelfUpdate(branch, true);
+		const branch = settings?.updateBranch || 'main';
+		const hasInstalledCores = components.some((c) => c.installed && (c.cores?.length ?? 0) > 0);
+		const [selfRes, compsRes] = await Promise.allSettled([
+			api.checkSelfUpdate(branch, true),
+			hasInstalledCores ? api.refreshComponents() : Promise.resolve(null)
+		]);
+
+		if (selfRes.status === 'fulfilled') {
+			const info = selfRes.value;
 			updateInfo = info;
 			if (info.updateAvailable && typeof sessionStorage !== 'undefined') {
 				const key = `${info.branch}:${info.latestVersion}:${info.latestCommit ?? ''}`;
@@ -174,8 +191,36 @@ function createAppStore() {
 					);
 				}
 			}
-		} catch {
-			// silent background check
+		}
+
+		if (compsRes.status === 'fulfilled' && compsRes.value) {
+			components = compsRes.value;
+			componentsLoaded = true;
+			const outdated: { id: string; label: string; key: string }[] = [];
+			for (const c of compsRes.value) {
+				if (!c.installed || !c.cores) continue;
+				for (const core of c.cores) {
+					if (core.installed && core.updateAvailable) {
+						const ver = core.latestVersion ? ` (${core.latestVersion})` : '';
+						outdated.push({
+							id: `${c.id}:${core.engine}`,
+							label: `${core.engine.toUpperCase()}${ver}`,
+							key: `${c.id}:${core.engine}:${core.latestVersion ?? ''}`
+						});
+					}
+				}
+			}
+			if (outdated.length > 0 && typeof sessionStorage !== 'undefined') {
+				const key = outdated.map((item) => item.key).join('|');
+				if (sessionStorage.getItem('kl_notified_cores_update') !== key) {
+					sessionStorage.setItem('kl_notified_cores_update', key);
+					const msg =
+						outdated.length === 1
+							? `Доступно обновление ядра ${outdated[0].label} — перейдите в «Настройки → Компоненты»`
+							: `Доступны обновления ядер (${outdated.map((o) => o.label).join(', ')}) — перейдите в «Настройки → Компоненты»`;
+					notify(msg, 'info');
+				}
+			}
 		}
 	}
 
@@ -370,6 +415,9 @@ function createAppStore() {
 		},
 		get updateInfo() {
 			return updateInfo;
+		},
+		get coreUpdatesCount() {
+			return coreUpdatesCount;
 		},
 		set updateInfo(v: UpdateInfo | null) {
 			updateInfo = v;

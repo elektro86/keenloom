@@ -29,6 +29,9 @@
 	let selectedArtifacts = $state<Record<string, boolean>>({});
 	let confirmUninstallId = $state<string | null>(null);
 	let uninstallPurgeData = $state(false);
+	let coresDlg: HTMLDialogElement | undefined;
+	let coresDlgCompId = $state<string | null>(null);
+	const coresDlgComp = $derived(app.components.find((c) => c.id === coresDlgCompId) ?? null);
 
 	let listenPort = $state(app.settings?.listenPort ?? 7780);
 	let selectedBranch = $state(app.settings?.updateBranch || 'main');
@@ -426,6 +429,37 @@
 		}
 	}
 
+	function openCoresModal(compId: string) {
+		coresDlgCompId = compId;
+		void ensureComponentsManifest();
+		coresDlg?.showModal();
+	}
+
+	function closeMoreMenu(e: Event) {
+		(e.currentTarget as HTMLElement | null)?.closest('details')?.removeAttribute('open');
+	}
+
+	function handleWindowClick(e: MouseEvent) {
+		const target = e.target as HTMLElement | null;
+		document.querySelectorAll('details.kl-more-menu[open]').forEach((el) => {
+			if (!target || !el.contains(target)) {
+				el.removeAttribute('open');
+			}
+		});
+	}
+
+	function compCoreUpdatesCount(comp: ComponentInfo): number {
+		if (!comp.installed || !comp.cores) return 0;
+		return comp.cores.filter((c) => c.installed && c.updateAvailable).length;
+	}
+
+	function formatCoresSummary(comp: ComponentInfo): string {
+		if (!comp.cores || comp.cores.length === 0) return '';
+		const installed = comp.cores.filter((c) => c.installed);
+		if (installed.length === 0) return 'Ядра не установлены';
+		return installed.map((c) => `${c.engine.toUpperCase()} ${c.version || ''}`.trim()).join(' · ');
+	}
+
 	function openInstallWizard(comp: ComponentInfo) {
 		if (!comp.cores || comp.cores.length === 0) {
 			void installComp(comp, []);
@@ -723,6 +757,8 @@
 	}
 </script>
 
+<svelte:window onclick={handleWindowClick} />
+
 <div>
 	<!-- Accessible Horizontal Underline Tabs -->
 	<div
@@ -752,6 +788,13 @@
 				{#if t.id === 'components' && app.activeComponents.length > 0}
 					<span class="kl-tab-count tabular">{app.activeComponents.length}</span>
 				{/if}
+				{#if t.id === 'components' && app.coreUpdatesCount > 0}
+					<span
+						class="inline-block w-2 h-2 rounded-full"
+						style="background: var(--warn);"
+						title="Доступны обновления ядер ({app.coreUpdatesCount})"
+					></span>
+				{/if}
 				{#if t.id === 'updates' && (updInfo?.updateAvailable || app.updateInfo?.updateAvailable)}
 					<span class="kl-tab-count">1</span>
 				{/if}
@@ -780,14 +823,14 @@
 										<line x1="12" y1="2" x2="12" y2="12" />
 									</svg>
 								</span>
-								<div>
+<div>
 									<h2 class="text-[16px] font-semibold m-0">Действия</h2>
 									<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Управление фоновой службой keenloom на роутере.</p>
 								</div>
 							</div>
 
 							<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
-								<div>
+<div>
 									<div class="text-[14px] font-medium">Перезапуск keenloom</div>
 									<div class="text-[13px]" style="color: var(--text-muted);">Перезапускает фоновую службу на роутере</div>
 								</div>
@@ -805,7 +848,7 @@
 										<path d="M12 6v6l4 2" />
 									</svg>
 								</span>
-								<div>
+<div>
 									<h2 class="text-[16px] font-semibold m-0">Текущая сборка</h2>
 									<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
 										Активная версия и ветка обновлений на этом роутере.
@@ -814,17 +857,17 @@
 							</div>
 
 							<div class="grid grid-cols-2 gap-3 text-[14px] pt-3 border-t" style="border-color: var(--border);">
-								<div>
+<div>
 									<div class="text-[12px]" style="color: var(--text-faint);">Версия</div>
 									<div class="mono font-semibold mt-0.5">{app.systemInfo?.version ?? '—'}</div>
 								</div>
-								<div>
+<div>
 									<div class="text-[12px]" style="color: var(--text-faint);">Ветка обновлений</div>
 									<div class="mono font-semibold mt-0.5">{savedBranch}</div>
 								</div>
 							</div>
 
-							<div>
+<div>
 								<button type="button" class="kl-btn kl-btn-sm" onclick={() => selectTab('updates')}>
 									Перейти к выбору ветки и обновлениям →
 								</button>
@@ -844,7 +887,7 @@
 									<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
 								</svg>
 							</span>
-							<div>
+<div>
 								<h2 class="text-[16px] font-semibold m-0">Внешний вид</h2>
 								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Применяется сразу и сохраняется локально в этом браузере.</p>
 							</div>
@@ -866,7 +909,7 @@
 						</div>
 
 						<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
-							<div>
+<div>
 								<div class="text-[14px] font-medium">Показывать сводку</div>
 								<div class="text-[13px]" style="color: var(--text-muted);">Краткая статистика вверху вкладок «Клиенты» и «Серверы»</div>
 							</div>
@@ -894,7 +937,7 @@
 			<div class="kl-tabpanel-body">
 				<div class="flex flex-col gap-4">
 					<div class="kl-card p-4 flex items-center justify-between flex-wrap gap-3">
-						<div>
+<div>
 							<div class="flex items-center gap-2 flex-wrap">
 								<div class="font-semibold text-[16px]">Компоненты keenloom</div>
 								{#if app.systemInfo?.coresManifestBranchTag}
@@ -921,38 +964,83 @@
 						</button>
 					</div>
 
-					<div class="grid grid-cols-1 gap-4">
+					<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
 						{#each app.components as comp (comp.id)}
 							{@const busy = busyCompId === comp.id}
-							<article class="kl-card overflow-hidden flex flex-col justify-between">
-								<div class="p-4 flex flex-col gap-3">
-									<div class="flex items-start justify-between gap-2 flex-wrap">
-										<div class="flex items-center gap-2 flex-wrap">
-											<h3 class="text-[16px] font-semibold m-0">{comp.name}</h3>
-											{#if comp.badge}
-												<span class="kl-badge kl-badge-blue">{comp.badge}</span>
-											{/if}
-											<span class="kl-badge">{categoryLabel(comp.category)}</span>
-											{#if comp.requiresOsMajor}
-												<span class="kl-badge mono">KeeneticOS {comp.requiresOsMajor}.x+</span>
+							{@const coreUpdates = compCoreUpdatesCount(comp)}
+							{@const metaParts = [categoryLabel(comp.category), comp.badge, comp.requiresOsMajor ? `KeeneticOS ${comp.requiresOsMajor}.x+` : ''].filter(Boolean)}
+							<article class="kl-card p-4 flex flex-col justify-between gap-3.5">
+								<div class="flex flex-col gap-2.5">
+									<div class="flex items-start justify-between gap-2.5">
+										<div class="min-w-0">
+											<div class="flex items-center gap-2 min-w-0">
+												<span
+													class="inline-block w-2 h-2 rounded-full flex-none"
+													style="background: {comp.state === 'active' ? 'var(--ok)' : comp.state === 'disabled' ? 'var(--warn)' : comp.state === 'error' ? 'var(--err)' : 'var(--text-faint)'};"
+													title={comp.state === 'active' ? 'Активен' : comp.state === 'disabled' ? 'Отключён' : comp.state === 'error' ? 'Ошибка' : 'Не установлен'}
+												></span>
+												<h3 class="text-[15px] font-semibold m-0 truncate">{comp.name}</h3>
+											</div>
+											{#if metaParts.length > 0}
+												<div class="text-[12px] mt-0.5 truncate" style="color: var(--text-faint);">
+													{metaParts.join(' · ')}
+												</div>
 											{/if}
 										</div>
-										<span
-											class="kl-badge"
-											class:kl-badge-ok={comp.state === 'active'}
-											class:kl-badge-warn={comp.state === 'disabled'}
-											class:kl-badge-err={comp.state === 'error'}
-										>
-											{#if comp.state === 'active'}
-												Установлен
-											{:else if comp.state === 'disabled'}
-												Отключён
-											{:else if comp.state === 'error'}
-												Ошибка
-											{:else}
-												Не установлен
-											{/if}
-										</span>
+
+										{#if comp.installed}
+											<div class="flex items-center gap-2 flex-none">
+												<details class="kl-more-menu">
+													<summary aria-label="Действия с компонентом {comp.name}" title="Действия">
+														<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+															<circle cx="5" cy="12" r="1.8" />
+															<circle cx="12" cy="12" r="1.8" />
+															<circle cx="19" cy="12" r="1.8" />
+														</svg>
+													</summary>
+													<div class="kl-more-menu-pop">
+														{#if comp.enabled && comp.nav}
+															<a href={comp.nav.href} class="kl-more-menu-item no-underline" onclick={closeMoreMenu}>
+																Открыть раздел
+															</a>
+														{/if}
+														{#if comp.cores && comp.cores.length > 0}
+															<button
+																type="button"
+																class="kl-more-menu-item"
+																onclick={(e) => {
+																	closeMoreMenu(e);
+																	openCoresModal(comp.id);
+																}}
+															>
+																Управление ядрами
+															</button>
+														{/if}
+														<button
+															type="button"
+															class="kl-more-menu-item is-danger"
+															disabled={busy}
+															onclick={(e) => {
+																closeMoreMenu(e);
+																confirmUninstallId = comp.id;
+																uninstallPurgeData = false;
+															}}
+														>
+															Удалить компонент
+														</button>
+													</div>
+												</details>
+												<input
+													type="checkbox"
+													switch
+													checked={comp.enabled}
+													disabled={busy}
+													aria-label={comp.enabled ? `Отключить ${comp.name}` : `Включить ${comp.name}`}
+													title={comp.enabled ? 'Отключить' : 'Включить'}
+													onchange={() => toggleComp(comp)}
+												/>
+											</div>
+										{/if}
 									</div>
 
 									<p class="text-[13px] m-0" style="color: var(--text-muted);">{comp.description}</p>
@@ -963,15 +1051,34 @@
 										</div>
 									{/if}
 
-									{#if !comp.installed && installWizardId === comp.id && comp.cores && comp.cores.length > 0}
-										<div class="p-3.5 rounded-md border flex flex-col gap-2.5" style="background: var(--surface-2); border-color: var(--border);">
-											<div class="text-[13px] font-semibold">Выберите ядра для установки вместе с «{comp.name}»</div>
-											<div class="text-[12px]" style="color: var(--text-muted);">
-												Можно установить только нужное ядро сейчас, а остальные добавить позже.
+									{#if (restartHintByComp[comp.id]?.length ?? 0) > 0}
+										{@const updatedEngines = restartHintByComp[comp.id]}
+										<div
+											class="p-2.5 rounded-md border flex items-center justify-between gap-2 flex-wrap text-[12px]"
+											style="background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 38%, transparent); color: var(--warn);"
+										>
+											<span>
+												<strong>Перезапустите туннели:</strong>
+												{updatedEngines.map((e) => e.toUpperCase()).join(', ')}
+												{updatedEngines.length === 1 ? ' обновлено' : ' обновлены'} на диске.
+											</span>
+											<div class="flex items-center gap-1.5">
+												{#if comp.enabled && comp.nav}
+													<a href={comp.nav.href} class="kl-btn kl-btn-sm no-underline">Открыть →</a>
+												{/if}
+												<button type="button" class="kl-btn kl-btn-sm" onclick={() => clearCoreRestartHint(comp.id)}>
+													Понятно
+												</button>
 											</div>
-											<div class="flex flex-col gap-2 mt-0.5">
+										</div>
+									{/if}
+
+									{#if !comp.installed && installWizardId === comp.id && comp.cores && comp.cores.length > 0}
+										<div class="p-3 rounded-md border flex flex-col gap-2" style="background: var(--surface-2); border-color: var(--border);">
+											<div class="text-[13px] font-semibold">Выберите ядра для установки</div>
+											<div class="flex flex-col gap-1.5">
 												{#each comp.cores as core (core.engine)}
-													<label class="flex items-center justify-between gap-3 p-2 rounded border text-[13px] cursor-pointer" style="border-color: var(--border); background: var(--surface-1);">
+													<label class="flex items-center justify-between gap-3 p-2 rounded border text-[13px] cursor-pointer" style="border-color: var(--border); background: var(--surface);">
 														<span class="flex items-center gap-2">
 															<input
 																type="checkbox"
@@ -1026,133 +1133,15 @@
 										</div>
 									{/if}
 
-									{#if comp.installed && comp.cores && comp.cores.length > 0}
-										<div class="pt-3 border-t flex flex-col gap-2" style="border-color: var(--border);">
-											<div class="text-[12px] font-semibold uppercase tracking-wider" style="color: var(--text-faint);">
-												Ядра компонента
-											</div>
-											<div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-												{#each comp.cores as core (core.engine)}
-													{@const artKey = `${comp.id}:${core.engine}`}
-													{@const artBusy = busyArtifactKey === artKey}
-													{@const pct = app.coreProgress[core.engine]}
-													<div class="p-3 rounded-md border flex flex-col gap-2" style="background: var(--surface-2); border-color: var(--border);">
-														<div class="flex items-center justify-between gap-2 flex-wrap">
-															<div class="flex items-center gap-2">
-																<strong class="uppercase text-[14px]">{core.engine}</strong>
-																<span
-																	class="kl-badge"
-																	class:kl-badge-warn={core.updateAvailable || core.requiresKeenloomUpdate}
-																	class:kl-badge-ok={!core.updateAvailable && !core.requiresKeenloomUpdate && core.installed}
-																>
-																	{#if core.requiresKeenloomUpdate}
-																		Нужен Keenloom ≥ {core.minKeenloomVersion}
-																	{:else if core.updateAvailable}
-																		Обновление {core.latestVersion}
-																	{:else if core.installed}
-																		{core.version || 'Установлено'}
-																	{:else}
-																		Не установлено
-																	{/if}
-																</span>
-															</div>
-															<span class="mono text-[11px]" style="color: var(--text-faint);">
-																{core.sizeBytes ? formatSize(core.sizeBytes) : core.arch}
-															</span>
-														</div>
-
-														{#if pct !== undefined}
-															<div class="flex flex-col gap-1">
-																<div class="w-full h-1.5 rounded-full overflow-hidden" style="background: var(--bg-input);">
-																	<div class="h-full transition-all duration-200" style="width: {pct}%; background: var(--accent);"></div>
-																</div>
-																<div class="text-[11px] mono" style="color: var(--text-muted);">Загрузка: {pct}%</div>
-															</div>
-														{/if}
-
-														<div class="flex items-center gap-1.5 flex-wrap mt-0.5">
-															<button
-																type="button"
-																class="kl-btn kl-btn-sm {!core.installed || core.updateAvailable ? 'kl-btn-primary' : ''}"
-																disabled={artBusy || core.requiresKeenloomUpdate}
-																onclick={() => installArtifact(comp, core.engine)}
-															>
-																{#if artBusy}
-																	Установка…
-																{:else if !core.installed}
-																	Установить
-																{:else if core.updateAvailable}
-																	Обновить
-																{:else}
-																	Переустановить
-																{/if}
-															</button>
-															<label class="kl-btn kl-btn-sm">
-																.tar.gz
-																<input type="file" accept=".tar.gz,.tgz" class="hidden" disabled={artBusy} onchange={(e) => uploadArtifact(comp, core.engine, e)} />
-															</label>
-															{#if core.installed}
-																<button
-																	type="button"
-																	class="kl-btn kl-btn-sm kl-btn-danger"
-																	disabled={artBusy}
-																	onclick={() => deleteArtifact(comp, core.engine)}
-																>
-																	Удалить
-																</button>
-															{/if}
-														</div>
-													</div>
-												{/each}
-											</div>
-											{#if (restartHintByComp[comp.id]?.length ?? 0) > 0}
-												{@const updatedEngines = restartHintByComp[comp.id]}
-												<div
-													class="p-3 rounded-md border flex items-center justify-between gap-3 flex-wrap text-[13px]"
-													style="background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 38%, transparent); color: var(--warn);"
-												>
-													<div class="flex items-start gap-2 min-w-0 flex-1">
-														<svg class="flex-none mt-0.5" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-															<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-															<line x1="12" y1="9" x2="12" y2="13" />
-															<line x1="12" y1="17" x2="12.01" y2="17" />
-														</svg>
-														<span>
-															<strong>Перезапустите запущенные туннели и серверы:</strong>
-															{updatedEngines.length === 1
-																? `ядро ${updatedEngines[0].toUpperCase()} обновлено на диске`
-																: `ядра ${updatedEngines.map((e) => e.toUpperCase()).join(', ')} обновлены на диске`},
-															но уже работающие процессы продолжат использовать прежнюю версию до перезапуска.
-														</span>
-													</div>
-													<div class="flex items-center gap-2 flex-none">
-														{#if comp.enabled && comp.nav}
-															<a href={comp.nav.href} class="kl-btn kl-btn-sm no-underline">
-																Перейти в {comp.name} →
-															</a>
-														{/if}
-														<button
-															type="button"
-															class="kl-btn kl-btn-sm"
-															onclick={() => clearCoreRestartHint(comp.id)}
-														>
-															Понятно
-														</button>
-													</div>
-												</div>
-											{/if}
-										</div>
-									{/if}
-
 									{#if confirmUninstallId === comp.id}
-										<div class="p-3 rounded-md border flex flex-col gap-2.5" style="background: var(--surface-2); border-color: var(--border);">
+										<div class="p-3 rounded-md border flex flex-col gap-2" style="background: var(--surface-2); border-color: var(--border);">
 											<div class="text-[13px] font-medium">Удалить компонент «{comp.name}»?</div>
 											<div class="text-[12px]" style="color: var(--text-muted);">
-												Процессы компонента будут остановлены, скачанные бинарники ядер удалены, а раздел скрыт из меню.
+												Процессы будут остановлены, бинарники ядер удалены, а раздел скрыт из меню.
 											</div>
 											<label class="flex items-center gap-2 text-[12px] cursor-pointer">
 												<input type="checkbox" bind:checked={uninstallPurgeData} />
-												<span>Также удалить все настройки и данные компонента</span>
+												<span>Также удалить все настройки и данные</span>
 											</label>
 											<div class="flex items-center gap-2">
 												<button
@@ -1161,7 +1150,7 @@
 													disabled={busy}
 													onclick={() => confirmUninstall(comp)}
 												>
-													{busy ? 'Удаление…' : 'Подтвердить удаление'}
+													{busy ? 'Удаление…' : 'Подтвердить'}
 												</button>
 												<button
 													type="button"
@@ -1179,8 +1168,9 @@
 									{/if}
 								</div>
 
-								<div class="px-4 py-3 border-t flex items-center justify-between flex-wrap gap-2" style="background: color-mix(in srgb, var(--surface-2) 55%, transparent); border-color: var(--border);">
+								<div class="pt-2.5 border-t flex items-center justify-between gap-2 flex-wrap text-[12px]" style="border-color: var(--border);">
 									{#if !comp.installed}
+										<span style="color: var(--text-faint);">Не установлен</span>
 										{#if installWizardId !== comp.id}
 											<button
 												type="button"
@@ -1191,33 +1181,27 @@
 												{busy ? 'Установка…' : 'Установить'}
 											</button>
 										{/if}
-									{:else}
-										<div class="flex items-center gap-2 flex-wrap">
-											{#if comp.enabled && comp.nav}
-												<a href={comp.nav.href} class="kl-btn kl-btn-sm kl-btn-primary no-underline">Открыть</a>
-											{/if}
-											<button
-												type="button"
-												class="kl-btn kl-btn-sm"
-												disabled={busy}
-												onclick={() => toggleComp(comp)}
-											>
-												{busy ? '…' : comp.enabled ? 'Отключить' : 'Включить'}
-											</button>
-											{#if confirmUninstallId !== comp.id}
-												<button
-													type="button"
-													class="kl-btn kl-btn-sm kl-btn-danger"
-													disabled={busy}
-													onclick={() => {
-														confirmUninstallId = comp.id;
-														uninstallPurgeData = false;
-													}}
-												>
-													Удалить
-												</button>
+									{:else if comp.cores && comp.cores.length > 0}
+										<div class="flex items-center gap-2 min-w-0 flex-wrap">
+											<span class="mono truncate" style="color: var(--text-muted);">{formatCoresSummary(comp)}</span>
+											{#if coreUpdates > 0}
+												<span class="kl-badge kl-badge-warn">Обновление</span>
 											{/if}
 										</div>
+										<button
+											type="button"
+											class="kl-btn kl-btn-sm {coreUpdates > 0 ? 'kl-btn-primary' : ''}"
+											onclick={() => openCoresModal(comp.id)}
+										>
+											{coreUpdates > 0 ? 'Обновить ядра' : 'Ядра…'}
+										</button>
+									{:else}
+										<span style="color: var(--text-faint);">
+											{comp.enabled ? 'Активен' : 'Отключён'}
+										</span>
+										{#if comp.enabled && comp.nav}
+											<a href={comp.nav.href} class="kl-btn kl-btn-sm no-underline">Открыть →</a>
+										{/if}
 									{/if}
 								</div>
 							</article>
@@ -1247,7 +1231,7 @@
 									<path d="M18 9a9 9 0 0 1-9 9" />
 								</svg>
 							</span>
-							<div>
+<div>
 								<h2 class="text-[16px] font-semibold m-0">Обновление keenloom</h2>
 								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
 									Выберите <span class="mono">main</span> для стабильного релиза или ветку (<span class="mono">dev</span> и др.) для тестирования.
@@ -1394,7 +1378,7 @@
 									<path d="M7 11V7a5 5 0 0 1 10 0v4" />
 								</svg>
 							</span>
-							<div>
+<div>
 								<h2 class="text-[16px] font-semibold m-0">Веб-интерфейс</h2>
 								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Порт веб-панели на роутере.</p>
 							</div>
@@ -1426,7 +1410,7 @@
 									<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
 								</svg>
 							</span>
-							<div>
+<div>
 								<h2 class="text-[16px] font-semibold m-0">Авторизация KeeneticOS</h2>
 								<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
 									Вход выполняется по логину и паролю администратора роутера Keenetic.
@@ -1442,7 +1426,7 @@
 						</div>
 
 						{#if !app.auth.devMode}
-							<div>
+<div>
 								<button type="button" class="kl-btn kl-btn-danger" onclick={() => app.logout()}>
 									Выйти из сессии
 								</button>
@@ -1464,7 +1448,7 @@
 			<div class="kl-tabpanel-body flex flex-col gap-4">
 				<div class="kl-card overflow-hidden">
 					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
-						<div>
+<div>
 							<h2 class="text-[16px] font-semibold m-0">Диагностика окружения KeeneticOS / Entware</h2>
 							<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">Параметры роутера, архитектуры, памяти и сборки keenloom для баг-репортов.</p>
 						</div>
@@ -1552,7 +1536,7 @@
 				<!-- Потребление CPU и RAM всего стека keenloom -->
 				<div class="kl-card overflow-hidden">
 					<div class="px-4 py-3.5 border-b flex items-center justify-between flex-wrap gap-2" style="border-color: var(--border);">
-						<div>
+<div>
 							<h2 class="text-[16px] font-semibold m-0">Потребление ресурсов keenloom</h2>
 							<p class="text-[13px] m-0 mt-0.5" style="color: var(--text-muted);">
 								Суммарная нагрузка CPU и RAM (VmRSS) панели управления и всех запущенных модулей, серверов и клиентов.
@@ -1803,7 +1787,7 @@
 		{/if}
 	</div>
 	<div class="px-5 py-3 border-t flex items-center justify-between gap-2 flex-wrap" style="background: var(--surface-2); border-color: var(--border);">
-		<div>
+<div>
 			{#if updInfo?.updateAvailable && updInfo.branch === effectiveBranch}
 				<button
 					type="button"
@@ -1820,4 +1804,151 @@
 		</div>
 		<button type="button" class="kl-btn kl-btn-sm" onclick={() => changelogDlg?.close()}>Закрыть</button>
 	</div>
+</dialog>
+
+<!-- Component Cores Modal -->
+<dialog
+	bind:this={coresDlg}
+	closedby="any"
+	aria-labelledby="coresDlgTitle"
+	class="kl-dialog kl-dialog-top"
+	style="width: min(560px, calc(100vw - 24px));"
+	onclick={(e) => { if (e.target === coresDlg) coresDlg?.close(); }}
+>
+	{#if coresDlgComp}
+		<div class="px-5 py-3.5 border-b flex items-center justify-between gap-2" style="border-color: var(--border);">
+			<div class="min-w-0">
+				<h2 id="coresDlgTitle" class="text-[16px] font-bold m-0 truncate">Ядра «{coresDlgComp.name}»</h2>
+				<div class="text-[12px]" style="color: var(--text-muted);">
+					Установка, обновление и ручная загрузка архивов .tar.gz
+				</div>
+			</div>
+			<button type="button" class="kl-icon-btn" onclick={() => coresDlg?.close()} aria-label="Закрыть">✕</button>
+		</div>
+
+		<div class="p-5 flex flex-col divide-y" style="border-color: var(--border);">
+			{#each coresDlgComp.cores ?? [] as core, idx (core.engine)}
+				{@const artKey = `${coresDlgComp.id}:${core.engine}`}
+				{@const artBusy = busyArtifactKey === artKey}
+				{@const pct = app.coreProgress[core.engine]}
+				<div class="flex flex-col gap-2 {idx > 0 ? 'pt-3.5 mt-3.5 border-t' : ''}" style="border-color: var(--border);">
+					<div class="flex items-center justify-between gap-2 flex-wrap">
+						<div class="flex items-center gap-2 min-w-0 flex-wrap">
+							<span
+								class="inline-block w-2 h-2 rounded-full flex-none"
+								style="background: {core.requiresKeenloomUpdate || core.updateAvailable ? 'var(--warn)' : core.installed ? 'var(--ok)' : 'var(--text-faint)'};"
+							></span>
+							<strong class="uppercase text-[14px]">{core.engine}</strong>
+							{#if core.requiresKeenloomUpdate}
+								<span class="kl-badge kl-badge-warn">Нужен Keenloom ≥ {core.minKeenloomVersion}</span>
+							{:else if core.installed}
+								<span class="mono text-[12px]" style="color: var(--text-muted);">{core.version || 'Установлено'}</span>
+								{#if core.updateAvailable && core.latestVersion}
+									<span class="kl-badge kl-badge-warn mono">→ {core.latestVersion}</span>
+								{/if}
+							{:else}
+								<span class="text-[12px]" style="color: var(--text-faint);">Не установлено</span>
+							{/if}
+						</div>
+
+						<div class="flex items-center gap-2 flex-none">
+							<span class="mono text-[12px]" style="color: var(--text-faint);">
+								{core.sizeBytes ? formatSize(core.sizeBytes) : core.arch}
+							</span>
+							{#if !core.installed || core.updateAvailable}
+								<button
+									type="button"
+									class="kl-btn kl-btn-sm kl-btn-primary"
+									disabled={artBusy || core.requiresKeenloomUpdate}
+									onclick={() => installArtifact(coresDlgComp, core.engine)}
+								>
+									{artBusy ? 'Установка…' : core.updateAvailable ? 'Обновить' : 'Установить'}
+								</button>
+							{/if}
+							<details class="kl-more-menu">
+								<summary aria-label="Действия с ядром {core.engine}" title="Действия">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+										<circle cx="5" cy="12" r="1.8" />
+										<circle cx="12" cy="12" r="1.8" />
+										<circle cx="19" cy="12" r="1.8" />
+									</svg>
+								</summary>
+								<div class="kl-more-menu-pop">
+									{#if core.installed}
+										<button
+											type="button"
+											class="kl-more-menu-item"
+											disabled={artBusy || core.requiresKeenloomUpdate}
+											onclick={(e) => {
+												closeMoreMenu(e);
+												void installArtifact(coresDlgComp, core.engine);
+											}}
+										>
+											Переустановить
+										</button>
+									{/if}
+									<label class="kl-more-menu-item">
+										Загрузить .tar.gz…
+										<input
+											type="file"
+											accept=".tar.gz,.tgz"
+											class="hidden"
+											disabled={artBusy}
+											onchange={(e) => {
+												closeMoreMenu(e);
+												void uploadArtifact(coresDlgComp, core.engine, e);
+											}}
+										/>
+									</label>
+									{#if core.installed}
+										<button
+											type="button"
+											class="kl-more-menu-item is-danger"
+											disabled={artBusy}
+											onclick={(e) => {
+												closeMoreMenu(e);
+												void deleteArtifact(coresDlgComp, core.engine);
+											}}
+										>
+											Удалить ядро
+										</button>
+									{/if}
+								</div>
+							</details>
+						</div>
+					</div>
+
+					{#if pct !== undefined}
+						<div class="flex flex-col gap-1">
+							<div class="w-full h-1.5 rounded-full overflow-hidden" style="background: var(--bg-input);">
+								<div class="h-full transition-all duration-200" style="width: {pct}%; background: var(--accent);"></div>
+							</div>
+							<div class="text-[11px] mono" style="color: var(--text-muted);">Загрузка: {pct}%</div>
+						</div>
+					{/if}
+				</div>
+			{/each}
+
+			{#if (restartHintByComp[coresDlgComp.id]?.length ?? 0) > 0}
+				{@const updatedEngines = restartHintByComp[coresDlgComp.id]}
+				<div
+					class="mt-4 p-3 rounded-md border flex items-center justify-between gap-2 flex-wrap text-[12px]"
+					style="background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 38%, transparent); color: var(--warn);"
+				>
+					<span>
+						<strong>Перезапустите запущенные туннели и серверы:</strong>
+						{updatedEngines.map((e) => e.toUpperCase()).join(', ')}
+						{updatedEngines.length === 1 ? ' обновлено' : ' обновлены'} на диске.
+					</span>
+					<button type="button" class="kl-btn kl-btn-sm" onclick={() => clearCoreRestartHint(coresDlgComp.id)}>
+						Понятно
+					</button>
+				</div>
+			{/if}
+		</div>
+
+		<div class="px-5 py-3 border-t flex items-center justify-end gap-2" style="background: var(--surface-2); border-color: var(--border);">
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => coresDlg?.close()}>Закрыть</button>
+		</div>
+	{/if}
 </dialog>
