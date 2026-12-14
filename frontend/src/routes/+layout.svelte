@@ -2,43 +2,36 @@
 	import '../app.css';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { APIError, type ComponentInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
-	import { hubStore } from '$lib/hub.svelte';
-	import { vkTurn } from '$lib/vkturn.svelte';
 	import { theme } from '$lib/theme.svelte';
 	import { ui } from '$lib/ui.svelte';
+	import LoginScreen from '$lib/components/layout/LoginScreen.svelte';
+	import PageHeader from '$lib/components/layout/PageHeader.svelte';
+	import Sidebar from '$lib/components/layout/Sidebar.svelte';
+	import ToastHost from '$lib/components/layout/ToastHost.svelte';
+	import Topbar from '$lib/components/layout/Topbar.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
 	let { children } = $props();
 
 	let mobileOpen = $state(false);
-	let toastHost = $state<HTMLDivElement | undefined>(undefined);
-	let loginUser = $state('admin');
-	let loginPass = $state('');
-	let loginBusy = $state(false);
-	let loginErr = $state('');
-	let retryCountdown = $state(0);
 
 	const pageMeta = $derived.by(() => {
-		const path = page.url.pathname;
-		switch (path) {
+		switch (page.url.pathname) {
 			case '/':
 				return {
 					title: 'Обзор системы',
-					sub: 'Состояние роутера, активные выходы и подключённые компоненты keenloom.',
-					badge: ''
+					sub: 'Состояние роутера, активные выходы и подключённые компоненты keenloom.'
 				};
 			case '/settings':
 				return {
 					title: 'Настройки',
-					sub: 'Управление компонентами, обновления GitHub, доступ и системная диагностика.',
-					badge: ''
+					sub: 'Управление компонентами, обновления GitHub, доступ и системная диагностика.'
 				};
 			case '/hub':
 				return {
 					title: 'Хаб',
-					sub: 'Объединение подсетей роутеров Keenetic и удалённое администрирование.',
-					badge: ''
+					sub: 'Объединение подсетей роутеров Keenetic и удалённое администрирование.'
 				};
 			default:
 				return null;
@@ -84,14 +77,6 @@
 		};
 	});
 
-	function isNavActive(comp: ComponentInfo, pathname: string): boolean {
-		const prefixes = comp.nav?.matchPrefixes ?? [];
-		if (prefixes.length > 0) {
-			return prefixes.some((p) => pathname === p || pathname.startsWith(p + '/'));
-		}
-		return pathname === comp.nav?.href;
-	}
-
 	onMount(() => {
 		const stopTheme = theme.init();
 		ui.init();
@@ -101,57 +86,6 @@
 			app.disconnectSSE();
 		};
 	});
-
-	$effect(() => {
-		const count = app.toasts.length;
-		const lastId = count > 0 ? app.toasts[count - 1].id : 0;
-		const el = toastHost;
-		if (!el || typeof el.showPopover !== 'function') return;
-		if (count > 0 && lastId >= 0) {
-			try {
-				if (el.matches(':popover-open')) {
-					el.hidePopover();
-				}
-				el.showPopover();
-			} catch {
-				// ignore if detached or unsupported
-			}
-		} else {
-			try {
-				if (el.matches(':popover-open')) {
-					el.hidePopover();
-				}
-			} catch {
-				// ignore
-			}
-		}
-	});
-
-	async function handleLogin(e: SubmitEvent) {
-		e.preventDefault();
-		if (loginBusy || retryCountdown > 0) return;
-		loginBusy = true;
-		loginErr = '';
-		try {
-			await app.login(loginUser.trim(), loginPass);
-			loginPass = '';
-		} catch (err) {
-			if (err instanceof APIError) {
-				loginErr = err.message;
-				if (err.retryAfter && err.retryAfter > 0) {
-					retryCountdown = err.retryAfter;
-					const iv = setInterval(() => {
-						retryCountdown = Math.max(0, retryCountdown - 1);
-						if (retryCountdown === 0) clearInterval(iv);
-					}, 1000);
-				}
-			} else {
-				loginErr = 'Ошибка подключения к keenloom';
-			}
-		} finally {
-			loginBusy = false;
-		}
-	}
 </script>
 
 <svelte:head>
@@ -160,360 +94,24 @@
 
 {#if !app.authReady}
 	<div class="min-h-[100dvh] grid place-items-center p-6">
-		<div class="text-sm" style="color: var(--text-muted);">Загрузка keenloom…</div>
+		<div class="text-sm text-muted">Загрузка keenloom…</div>
 	</div>
 {:else if !app.auth.authenticated}
-	<main class="min-h-[100dvh] grid place-items-center p-4">
-		<div class="kl-card w-full max-w-[390px] p-6">
-			<div class="flex items-center gap-3 mb-5">
-				<svg class="w-9 h-9 shrink-0 rounded-lg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-					<defs>
-						<linearGradient id="klLoginBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-							<stop offset="0%" stop-color="#29b3ff" />
-							<stop offset="100%" stop-color="#0077cc" />
-						</linearGradient>
-					</defs>
-					<rect width="64" height="64" rx="15" fill="url(#klLoginBg)" />
-					<g stroke="#ffffff" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M16 17V47" />
-						<path d="M31 27L16.5 37.5" />
-						<path d="M21.5 34.5L32 47" />
-						<path d="M40.5 17V41.5Q40.5 47 46 47H48.5" />
-					</g>
-				</svg>
-				<div class="min-w-0">
-					<h1 class="text-[18px] font-bold leading-tight m-0 tracking-tight" style="color: var(--accent-nav);">keenloom</h1>
-					<p class="text-[13px] m-0 mt-0.5 truncate" style="color: var(--text-muted);">
-						{routerMeta.loginLabel || 'Учётная запись администратора Keenetic'}
-					</p>
-				</div>
-			</div>
-
-			<form onsubmit={handleLogin} class="flex flex-col gap-3.5">
-				<div class="flex flex-col gap-1">
-					<label for="loginUser" class="text-xs font-semibold">Логин роутера</label>
-					<input
-						id="loginUser"
-						class="kl-input"
-						type="text"
-						autocomplete="username"
-						bind:value={loginUser}
-						required
-					/>
-				</div>
-
-				<div class="flex flex-col gap-1">
-					<label for="loginPass" class="text-xs font-semibold">Пароль роутера</label>
-					<input
-						id="loginPass"
-						class="kl-input"
-						type="password"
-						autocomplete="current-password"
-						placeholder="Введите пароль"
-						bind:value={loginPass}
-						required
-					/>
-				</div>
-
-				{#if loginErr}
-					<div class="text-xs px-3 py-2 rounded-md" style="background: var(--err-soft); color: var(--err);">
-						{loginErr}{#if retryCountdown > 0} ({retryCountdown} с){/if}
-					</div>
-				{/if}
-
-				<button type="submit" class="kl-btn kl-btn-primary w-full mt-1" disabled={loginBusy || retryCountdown > 0}>
-					{#if loginBusy}Проверка…{:else if retryCountdown > 0}Подождите {retryCountdown} с{:else}Войти{/if}
-				</button>
-			</form>
-		</div>
-	</main>
+	<LoginScreen routerLabel={routerMeta.loginLabel} />
 {:else}
-	<div class="kl-shell" class:is-collapsed={ui.sidebarCollapsed} class:is-drawer-open={mobileOpen}>
-		<!-- Full-width Top Bar -->
-		<header class="kl-topbar">
-			<div class="kl-topbar-left">
-				<button
-					type="button"
-					class="kl-mobile-menu-btn"
-					aria-label="Открыть меню навигации"
-					onclick={() => (mobileOpen = !mobileOpen)}
-				>
-					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-						<path d="M4 6h16M4 12h16M4 18h16" />
-					</svg>
-				</button>
+	<div class="kl-shell" class:is-collapsed={ui.sidebarCollapsed}>
+		<Topbar
+			bind:mobileOpen
+			headerFull={routerMeta.headerFull}
+			headerShort={routerMeta.headerShort}
+			loginLabel={routerMeta.loginLabel}
+		/>
+		<Sidebar bind:mobileOpen />
 
-				<a href="/" class="kl-brand">
-					<span class="kl-brand-word">keenloom</span>
-					{#if routerMeta.headerFull}
-						<span class="kl-brand-model hidden sm:inline" title={routerMeta.loginLabel}>{routerMeta.headerFull}</span>
-						<span class="kl-brand-model sm:hidden">{routerMeta.headerShort}</span>
-					{/if}
-					{#if app.systemInfo?.version}
-						<span class="kl-badge kl-badge-blue kl-brand-ver mono">{app.systemInfo.version}</span>
-					{/if}
-				</a>
-			</div>
-
-			<div class="kl-topbar-right">
-				{#if app.updateInfo?.updateAvailable}
-					<a
-						href="/settings?tab=updates"
-						class="kl-badge kl-badge-warn no-underline whitespace-nowrap"
-						title="Доступно обновление keenloom {app.updateInfo.latestVersion} (ветка {app.updateInfo.branch}) — нажмите для перехода"
-					>
-						<span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-						<span class="hidden sm:inline">Обновление {app.updateInfo.latestVersion}</span>
-						<span class="sm:hidden">Обн.</span>
-					</a>
-				{/if}
-
-				<span
-					class="kl-badge kl-sse-badge"
-					class:kl-badge-ok={app.sseConnected}
-					class:kl-badge-warn={!app.sseConnected}
-					title={app.sseConnected ? 'Живое обновление статуса: онлайн' : 'Живое обновление статуса: переподключение…'}
-				>
-					<span class="w-1.5 h-1.5 rounded-full bg-current"></span>
-					<span class="kl-sse-label-full hidden sm:inline">{app.sseConnected ? 'Онлайн' : 'Переподключение…'}</span>
-					<span class="kl-sse-label-short sm:hidden">Сеть</span>
-				</span>
-
-				<button
-					type="button"
-					class="kl-icon-btn"
-					title="Переключить тему ({theme.effective === 'dark' ? 'Тёмная' : 'Светлая'})"
-					aria-label="Переключить тему"
-					onclick={() => theme.toggleQuick()}
-				>
-					{#if theme.effective === 'dark'}
-						<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-						</svg>
-					{:else}
-						<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<circle cx="12" cy="12" r="5" />
-							<path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-						</svg>
-					{/if}
-				</button>
-
-				<a
-					href="/settings"
-					class="kl-icon-btn"
-					class:is-active={page.url.pathname === '/settings'}
-					title="Настройки"
-					aria-label="Перейти в настройки"
-				>
-					<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<circle cx="12" cy="12" r="3" />
-						<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-					</svg>
-				</a>
-
-				{#if !app.auth.devMode}
-					<button
-						type="button"
-						class="kl-icon-btn is-danger"
-						title="Выйти из сессии ({app.auth.login ?? 'admin'})"
-						aria-label="Выйти из сессии"
-						onclick={() => { vkTurn.reset(); hubStore.reset(); void app.logout(); }}
-					>
-						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-							<polyline points="16 17 21 12 16 7" />
-							<line x1="21" y1="12" x2="9" y2="12" />
-						</svg>
-					</button>
-				{/if}
-			</div>
-		</header>
-
-		{#if mobileOpen}
-			<button
-				type="button"
-				class="kl-drawer-backdrop"
-				aria-label="Закрыть меню"
-				onclick={() => (mobileOpen = false)}
-			></button>
-		{/if}
-
-		<!-- Collapsible Grouped Left Sidebar (Server-Driven) -->
-		<aside class="kl-sidebar" aria-label="Основная навигация">
-			<nav class="kl-sidebar-nav">
-				<div class="kl-nav-group">
-					<div class="kl-nav-group-label">
-						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<rect x="3" y="3" width="7" height="7" rx="1" />
-							<rect x="14" y="3" width="7" height="7" rx="1" />
-							<rect x="3" y="14" width="7" height="7" rx="1" />
-							<rect x="14" y="14" width="7" height="7" rx="1" />
-						</svg>
-						<span>Статус</span>
-					</div>
-					<a
-						href="/"
-						class="kl-nav-item"
-						aria-current={page.url.pathname === '/' ? 'page' : undefined}
-						title="Обзор системы"
-						onclick={() => (mobileOpen = false)}
-					>
-						<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z" />
-						</svg>
-						<span class="kl-nav-label">Обзор системы</span>
-					</a>
-				</div>
-
-				{#each app.navGroups as group (group.id)}
-					<div class="kl-nav-group">
-						<div class="kl-nav-group-label">
-							{#if group.id === 'tunnels'}
-								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<circle cx="12" cy="12" r="9" />
-									<path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-								</svg>
-							{:else if group.id === 'routing'}
-								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<path d="M6 3v12" />
-									<circle cx="18" cy="6" r="3" />
-									<circle cx="6" cy="18" r="3" />
-									<path d="M18 9a9 9 0 0 1-9 9" />
-								</svg>
-							{:else}
-								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-									<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-								</svg>
-							{/if}
-							<span>{group.label}</span>
-						</div>
-
-						{#each group.items as comp (comp.id)}
-							{#if comp.nav}
-								<a
-									href={comp.nav.href}
-									class="kl-nav-item"
-									aria-current={isNavActive(comp, page.url.pathname) ? 'page' : undefined}
-									title={comp.nav.label}
-									onclick={() => (mobileOpen = false)}
-								>
-									{#if comp.nav.icon === 'layers'}
-										<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-											<path d="M12 2L2 7l10 5 10-5-10-5z" />
-											<path d="M2 17l10 5 10-5" />
-											<path d="M2 12l10 5 10-5" />
-										</svg>
-									{:else if comp.nav.icon === 'box'}
-										<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-											<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-										</svg>
-									{:else if comp.nav.icon === 'shield'}
-										<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-											<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-										</svg>
-									{:else if comp.nav.icon === 'network'}
-										<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-											<circle cx="12" cy="5" r="3" />
-											<circle cx="5" cy="19" r="3" />
-											<circle cx="19" cy="19" r="3" />
-											<path d="M12 8v4m0 0l-5.5 4.5M12 12l5.5 4.5" />
-										</svg>
-									{:else}
-										<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-											<circle cx="12" cy="12" r="9" />
-										</svg>
-									{/if}
-									<span class="kl-nav-label">{comp.nav.label}</span>
-									{#if comp.summary?.badgeText}
-										<span class="kl-nav-pill tabular">{comp.summary.badgeText}</span>
-									{/if}
-								</a>
-							{/if}
-						{/each}
-					</div>
-				{/each}
-
-				<div class="kl-nav-group">
-					<div class="kl-nav-group-label">
-						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<circle cx="12" cy="12" r="3" />
-							<path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83" />
-						</svg>
-						<span>Система</span>
-					</div>
-					<a
-						href="/settings"
-						class="kl-nav-item"
-						aria-current={page.url.pathname === '/settings' ? 'page' : undefined}
-						title="Настройки"
-						onclick={() => (mobileOpen = false)}
-					>
-						<svg class="kl-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<circle cx="12" cy="12" r="3" />
-							<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-						</svg>
-						<span class="kl-nav-label">Настройки</span>
-						{#if app.updateInfo?.updateAvailable}
-							<span
-								class="kl-nav-pill tabular"
-								style="background: var(--warn-soft); color: var(--warn);"
-								title="Доступно обновление {app.updateInfo.latestVersion}"
-							>1</span>
-						{/if}
-					</a>
-				</div>
-			</nav>
-
-			<div class="kl-sidebar-gh">
-				<a
-					href="https://github.com/nikpsov/keenloom"
-					target="_blank"
-					rel="noopener noreferrer"
-					class="kl-footer-link"
-					title="Репозиторий keenloom на GitHub"
-				>
-					<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-						<path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-					</svg>
-					<span>GitHub</span>
-				</a>
-			</div>
-
-			<div class="kl-sidebar-footer">
-				<button
-					type="button"
-					class="kl-collapse-btn"
-					aria-expanded={!ui.sidebarCollapsed}
-					onclick={() => ui.setSidebarCollapsed(!ui.sidebarCollapsed)}
-				>
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M19 12H5M12 19l-7-7 7-7" />
-					</svg>
-					<span>Свернуть меню</span>
-				</button>
-				{#if app.systemInfo?.version}
-					<div class="kl-mobile-meta">
-						<span class="kl-badge kl-badge-blue mono">{app.systemInfo.version}</span>
-					</div>
-				{/if}
-			</div>
-		</aside>
-
-		<!-- Main Content Canvas -->
 		<main class="kl-main">
 			<div class="kl-container">
 				{#if pageMeta}
-					<div class="mb-4">
-						<div class="flex items-center gap-2.5 flex-wrap">
-							<h1 class="text-[22px] font-bold tracking-tight m-0 leading-tight">{pageMeta.title}</h1>
-							{#if pageMeta.badge}
-								<span class="kl-badge kl-badge-blue">{pageMeta.badge}</span>
-							{/if}
-						</div>
-						{#if pageMeta.sub}
-							<p class="text-[13px] m-0 mt-1" style="color: var(--text-muted);">{pageMeta.sub}</p>
-						{/if}
-					</div>
+					<PageHeader title={pageMeta.title} subtitle={pageMeta.sub} />
 				{/if}
 
 				{@render children()}
@@ -521,47 +119,8 @@
 		</main>
 	</div>
 
-	<div bind:this={toastHost} popover="manual" class="kl-toast-host" aria-live="polite">
-		{#each app.toasts as t (t.id)}
-			{@const isErr = t.kind === 'error'}
-			{@const isOk = t.kind === 'success'}
-			{@const isWarn = t.kind === 'warn'}
-			<div
-				class="pointer-events-auto flex items-start gap-3 px-4 py-3.5 rounded-lg text-[14px] font-medium leading-snug min-w-[280px] max-w-[440px]"
-				style="background: {isErr ? 'color-mix(in srgb, var(--err) 14%, var(--surface-2))' : isOk ? 'color-mix(in srgb, var(--ok) 12%, var(--surface-2))' : isWarn ? 'color-mix(in srgb, var(--warn) 12%, var(--surface-2))' : 'var(--surface-2)'}; color: var(--text); border: 1px solid {isErr ? 'color-mix(in srgb, var(--err) 45%, transparent)' : isOk ? 'color-mix(in srgb, var(--ok) 45%, transparent)' : isWarn ? 'color-mix(in srgb, var(--warn) 45%, transparent)' : 'var(--accent-border)'}; border-left: 4px solid {isErr ? 'var(--err)' : isOk ? 'var(--ok)' : isWarn ? 'var(--warn)' : 'var(--accent)'}; box-shadow: var(--shadow-md);"
-			>
-				<span class="mt-0.5 flex-none" style="color: {isErr ? 'var(--err)' : isOk ? 'var(--ok)' : isWarn ? 'var(--warn)' : 'var(--accent)'};">
-					{#if isErr}
-						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<circle cx="12" cy="12" r="10" />
-							<line x1="12" y1="8" x2="12" y2="12" />
-							<line x1="12" y1="16" x2="12.01" y2="16" />
-						</svg>
-					{:else if isOk}
-						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-							<polyline points="22 4 12 14.01 9 11.01" />
-						</svg>
-					{:else}
-						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-							<circle cx="12" cy="12" r="10" />
-							<line x1="12" y1="16" x2="12" y2="12" />
-							<line x1="12" y1="8" x2="12.01" y2="8" />
-						</svg>
-					{/if}
-				</span>
-				<span class="flex-1 break-words">{t.text}</span>
-				<button
-					type="button"
-					class="ml-1 opacity-60 hover:opacity-100 cursor-pointer border-0 bg-transparent p-0 text-inherit leading-none text-[16px]"
-					aria-label="Закрыть уведомление"
-					onclick={() => app.dismissToast(t.id)}
-				>
-					×
-				</button>
-			</div>
-		{/each}
-	</div>
+	<ToastHost />
+	<ConfirmDialog />
 {/if}
 
 <style>
@@ -581,276 +140,6 @@
 		--sidebar-w: 64px;
 	}
 
-	.kl-topbar {
-		grid-area: topbar;
-		position: sticky;
-		top: 0;
-		z-index: 40;
-		height: var(--topbar-h);
-		background: var(--bg-topbar);
-		border-bottom: 1px solid var(--border);
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 0 18px;
-		gap: 12px;
-	}
-
-	.kl-topbar-left,
-	.kl-topbar-right {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-width: 0;
-	}
-
-	.kl-mobile-menu-btn {
-		display: none;
-		align-items: center;
-		justify-content: center;
-		width: 34px;
-		height: 34px;
-		border-radius: 6px;
-		border: 1px solid var(--border);
-		background: transparent;
-		color: var(--text);
-		cursor: pointer;
-	}
-	.kl-mobile-menu-btn:hover {
-		background: var(--bg-hover);
-	}
-
-	.kl-brand {
-		display: inline-flex;
-		align-items: center;
-		gap: 10px;
-		text-decoration: none;
-		white-space: nowrap;
-		min-width: 0;
-	}
-
-	.kl-brand-word {
-		font-size: 18px;
-		font-weight: 700;
-		letter-spacing: -0.02em;
-		line-height: 1;
-		color: var(--accent-nav);
-	}
-
-	.kl-brand-model {
-		font-size: 13px;
-		font-weight: 500;
-		line-height: 1;
-		color: var(--text-muted);
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.kl-sidebar {
-		grid-area: sidebar;
-		position: sticky;
-		top: var(--topbar-h);
-		height: calc(100dvh - var(--topbar-h));
-		background: var(--bg-sidebar);
-		border-right: 1px solid var(--border);
-		display: flex;
-		flex-direction: column;
-		overflow-y: auto;
-		overflow-x: hidden;
-		z-index: 30;
-	}
-
-	.kl-sidebar-nav {
-		padding: 14px 0 12px;
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-
-	.kl-nav-group {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.kl-nav-group-label {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 4px 18px 6px;
-		font-size: var(--fs-badge);
-		font-weight: 700;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: var(--accent-nav);
-		white-space: nowrap;
-	}
-
-	.kl-nav-group-label svg {
-		width: 14px;
-		height: 14px;
-		flex: none;
-		opacity: 0.92;
-	}
-
-	.kl-nav-item {
-		position: relative;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 9px 18px 9px 38px;
-		color: var(--text-muted);
-		text-decoration: none;
-		font-size: var(--fs-body);
-		font-weight: 450;
-		white-space: nowrap;
-		transition: background-color 140ms, color 140ms;
-	}
-
-	.kl-nav-item:hover {
-		background: var(--bg-hover);
-		color: var(--text);
-	}
-
-	.kl-nav-item[aria-current="page"] {
-		background: var(--accent-soft);
-		color: var(--text);
-		font-weight: 600;
-	}
-
-	.kl-nav-item[aria-current="page"]::before {
-		content: "";
-		position: absolute;
-		inset-inline-start: 0;
-		inset-block: 4px;
-		width: 3px;
-		border-radius: 0 3px 3px 0;
-		background: var(--accent);
-	}
-
-	.kl-nav-icon {
-		display: none;
-		width: 17px;
-		height: 17px;
-		flex: none;
-	}
-
-	.kl-nav-label {
-		flex: 1;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.kl-nav-pill {
-		font-size: var(--fs-badge);
-		font-weight: 600;
-		padding: 1px 7px;
-		border-radius: 999px;
-		background: var(--surface-2);
-		color: var(--text-muted);
-		border: 1px solid var(--border);
-	}
-
-	.kl-nav-item[aria-current="page"] .kl-nav-pill {
-		background: color-mix(in srgb, var(--accent) 20%, transparent);
-		color: var(--accent);
-		border-color: var(--accent-border);
-	}
-
-	.kl-sidebar-gh {
-		padding: 6px 12px 8px;
-	}
-
-	.kl-sidebar-footer {
-		border-top: 1px solid var(--border);
-		padding: 10px 12px;
-	}
-
-	.kl-footer-link {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		width: 100%;
-		padding: 8px 10px;
-		border-radius: 6px;
-		color: var(--text-muted);
-		font-size: var(--fs-body);
-		font-weight: 500;
-		text-decoration: none;
-		transition: background-color 140ms, color 140ms;
-	}
-	.kl-footer-link:hover {
-		background: var(--bg-hover);
-		color: var(--text);
-	}
-	.kl-footer-link svg {
-		width: 17px;
-		height: 17px;
-		flex: none;
-	}
-
-	.kl-collapse-btn {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		width: 100%;
-		padding: 9px 10px;
-		border-radius: 6px;
-		border: 0;
-		background: transparent;
-		color: var(--accent-nav);
-		font-size: var(--fs-body);
-		font-weight: 500;
-		text-align: left;
-		cursor: pointer;
-	}
-	.kl-collapse-btn:hover {
-		background: var(--bg-hover);
-	}
-	.kl-collapse-btn svg {
-		width: 17px;
-		height: 17px;
-		flex: none;
-		transition: transform 200ms;
-	}
-
-	.kl-mobile-meta {
-		display: none;
-		align-items: center;
-		gap: 6px;
-		flex-wrap: wrap;
-	}
-
-	/* Collapsed sidebar (desktop only — never collapse mobile drawer!) */
-	@media (min-width: 961px) {
-		.kl-shell.is-collapsed .kl-nav-group-label span,
-		.kl-shell.is-collapsed .kl-nav-label,
-		.kl-shell.is-collapsed .kl-nav-pill,
-		.kl-shell.is-collapsed .kl-footer-link span,
-		.kl-shell.is-collapsed .kl-collapse-btn span {
-			display: none;
-		}
-		.kl-shell.is-collapsed .kl-nav-group-label {
-			justify-content: center;
-			padding: 6px 0;
-		}
-		.kl-shell.is-collapsed .kl-nav-item {
-			justify-content: center;
-			padding: 10px 0;
-		}
-		.kl-shell.is-collapsed .kl-nav-icon {
-			display: block;
-		}
-		.kl-shell.is-collapsed .kl-footer-link,
-		.kl-shell.is-collapsed .kl-collapse-btn {
-			justify-content: center;
-		}
-		.kl-shell.is-collapsed .kl-collapse-btn svg {
-			transform: rotate(180deg);
-		}
-	}
-
 	.kl-main {
 		grid-area: main;
 		min-width: 0;
@@ -862,16 +151,6 @@
 		margin: 0 auto;
 	}
 
-	.kl-drawer-backdrop {
-		display: none;
-		position: fixed;
-		inset: var(--topbar-h) 0 0 0;
-		width: 100%;
-		background: rgba(8, 13, 21, 0.55);
-		border: 0;
-		z-index: 25;
-	}
-
 	@media (max-width: 960px) {
 		.kl-shell {
 			grid-template-columns: minmax(0, 1fr);
@@ -880,80 +159,8 @@
 				"main";
 		}
 
-		.kl-mobile-menu-btn {
-			display: inline-flex;
-			flex: none;
-		}
-
-		.kl-sidebar {
-			position: fixed;
-			top: var(--topbar-h);
-			left: 0;
-			width: min(272px, calc(100vw - 48px));
-			height: calc(100dvh - var(--topbar-h));
-			transform: translateX(-100%);
-			transition: transform 200ms ease;
-			box-shadow: var(--shadow-md);
-		}
-
-		.kl-shell.is-drawer-open .kl-sidebar {
-			transform: translateX(0);
-		}
-		.kl-shell.is-drawer-open .kl-drawer-backdrop {
-			display: block;
-		}
-
-		.kl-collapse-btn {
-			display: none;
-		}
-
-		.kl-mobile-meta {
-			display: flex;
-		}
-
 		.kl-main {
 			padding: 16px 14px 40px;
-		}
-	}
-
-	@media (max-width: 640px) {
-		.kl-topbar {
-			padding: 0 12px;
-			gap: 8px;
-		}
-
-		.kl-topbar-left {
-			gap: 8px;
-		}
-
-		.kl-topbar-right {
-			gap: 4px;
-			flex: none;
-		}
-
-		.kl-brand {
-			gap: 6px;
-			overflow: hidden;
-		}
-
-		.kl-brand-word {
-			font-size: 15px;
-			letter-spacing: 0.1em;
-		}
-
-		.kl-brand-model,
-		.kl-brand-ver {
-			display: none;
-		}
-	}
-
-	@media (max-width: 440px) {
-		.kl-sse-label-short {
-			display: none;
-		}
-
-		.kl-sse-badge {
-			padding: 6px 8px;
 		}
 	}
 </style>
