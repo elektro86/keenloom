@@ -1503,7 +1503,7 @@
 <dialog
 	bind:this={joinHubDlg}
 	aria-labelledby="joinHubTitle"
-	class="kl-dialog kl-dialog-top"
+	class="kl-dialog"
 	style="width: min(600px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, joinHubDlg)}
 >
@@ -1780,7 +1780,7 @@
 <dialog
 	bind:this={addNodeDlg}
 	aria-labelledby="addNodeTitle"
-	class="kl-dialog kl-dialog-top"
+	class="kl-dialog"
 	style="width: min(540px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, addNodeDlg)}
 >
@@ -1828,7 +1828,7 @@
 <dialog
 	bind:this={editNodeDlg}
 	aria-labelledby="editNodeTitle"
-	class="kl-dialog kl-dialog-top"
+	class="kl-dialog"
 	style="width: min(540px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, editNodeDlg)}
 >
@@ -2003,7 +2003,7 @@
 <dialog
 	bind:this={inviteDlg}
 	aria-labelledby="inviteDlgTitle"
-	class="kl-dialog kl-dialog-top"
+	class="kl-dialog"
 	style="width: min(520px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, inviteDlg)}
 >

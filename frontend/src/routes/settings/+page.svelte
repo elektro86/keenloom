@@ -1689,7 +1689,7 @@
 	bind:this={changelogDlg}
 	closedby="any"
 	aria-labelledby="changelogTitle"
-	class="kl-dialog kl-dialog-top"
+	class="kl-dialog"
 	style="width: min(720px, calc(100vw - 24px));"
 	onclick={(e) => { if (e.target === changelogDlg) changelogDlg?.close(); }}
 >
@@ -1787,8 +1787,8 @@
 	bind:this={coresDlg}
 	closedby="any"
 	aria-labelledby="coresDlgTitle"
-	class="kl-dialog kl-dialog-top"
-	style="width: min(560px, calc(100vw - 24px));"
+	class="kl-dialog"
+	style="width: min(560px, calc(100vw - 24px)); overflow: visible;"
 	onclick={(e) => { if (e.target === coresDlg) coresDlg?.close(); }}
 >
 	{#if coresDlgComp}
@@ -1808,30 +1808,27 @@
 				{@const artBusy = busyArtifactKey === artKey}
 				{@const pct = app.coreProgress[core.engine]}
 				<div class="flex flex-col gap-2 {idx > 0 ? 'pt-3.5 mt-3.5 border-t' : ''}" style="border-color: var(--border);">
-					<div class="flex items-center justify-between gap-2 flex-wrap">
-						<div class="flex items-center gap-2.5 min-w-0 flex-wrap">
-							<span
-								class="kl-status-dot"
-								class:up={core.installed && !core.updateAvailable && !core.requiresKeenloomUpdate}
-								class:warn={core.updateAvailable || core.requiresKeenloomUpdate}
-							></span>
-							<strong class="uppercase text-[14px]">{core.engine}</strong>
-							{#if core.requiresKeenloomUpdate}
-								<span class="kl-badge kl-badge-warn">Нужен Keenloom ≥ {core.minKeenloomVersion}</span>
-							{:else if core.installed}
-								<span class="mono text-[12px]" style="color: var(--text-muted);">{core.version || 'Установлено'}</span>
-								{#if core.updateAvailable && core.latestVersion}
+					<div class="flex items-center justify-between gap-3">
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-2 min-w-0 flex-wrap">
+								<span
+									class="kl-status-dot"
+									class:up={core.installed && !core.updateAvailable && !core.requiresKeenloomUpdate}
+									class:warn={core.updateAvailable || core.requiresKeenloomUpdate}
+								></span>
+								<strong class="uppercase text-[14px]">{core.engine}</strong>
+								{#if core.requiresKeenloomUpdate}
+									<span class="kl-badge kl-badge-warn">Нужен Keenloom ≥ {core.minKeenloomVersion}</span>
+								{:else if core.installed && core.updateAvailable && core.latestVersion}
 									<span class="kl-badge kl-badge-warn mono">→ {core.latestVersion}</span>
 								{/if}
-							{:else}
-								<span class="text-[12px]" style="color: var(--text-faint);">Не установлено</span>
-							{/if}
+							</div>
+							<div class="text-[12px] mono mt-0.5 pl-[17px] truncate" style="color: var(--text-muted);">
+								{core.installed ? (core.version || 'Установлено') : 'Не установлено'} · {core.sizeBytes ? formatSize(core.sizeBytes) : core.arch}
+							</div>
 						</div>
 
 						<div class="flex items-center gap-1.5 flex-none">
-							<span class="mono text-[12px] mr-1" style="color: var(--text-faint);">
-								{core.sizeBytes ? formatSize(core.sizeBytes) : core.arch}
-							</span>
 							<button
 								type="button"
 								class="kl-btn kl-btn-sm {!core.installed || core.updateAvailable ? 'kl-btn-primary' : ''}"
@@ -1848,35 +1845,56 @@
 									Переустановить
 								{/if}
 							</button>
-							<label class="kl-btn kl-btn-sm" title="Загрузить архив .tar.gz вручную">
-								.tar.gz
-								<input
-									type="file"
-									accept=".tar.gz,.tgz"
-									class="hidden"
-									disabled={artBusy}
-									onchange={(e) => uploadArtifact(coresDlgComp, core.engine, e)}
-								/>
-							</label>
-							{#if core.installed}
-								<button
-									type="button"
-									class="kl-icon-btn"
-									style="color: var(--err);"
-									title="Удалить ядро"
-									aria-label="Удалить ядро {core.engine}"
-									disabled={artBusy}
-									onclick={() => deleteArtifact(coresDlgComp, core.engine)}
-								>
-									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-										<polyline points="3 6 5 6 21 6" />
-										<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-										<path d="M10 11v6" />
-										<path d="M14 11v6" />
-										<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+							<details class="kl-more-menu">
+								<summary aria-label="Действия с ядром {core.engine}" title="Действия">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+										<circle cx="5" cy="12" r="1.8" />
+										<circle cx="12" cy="12" r="1.8" />
+										<circle cx="19" cy="12" r="1.8" />
 									</svg>
-								</button>
-							{/if}
+								</summary>
+								<div class="kl-more-menu-pop">
+									{#if core.installed && core.updateAvailable}
+										<button
+											type="button"
+											class="kl-more-menu-item"
+											disabled={artBusy || core.requiresKeenloomUpdate}
+											onclick={(e) => {
+												closeMoreMenu(e);
+												void installArtifact(coresDlgComp, core.engine);
+											}}
+										>
+											Переустановить
+										</button>
+									{/if}
+									<label class="kl-more-menu-item">
+										Загрузить .tar.gz…
+										<input
+											type="file"
+											accept=".tar.gz,.tgz"
+											class="hidden"
+											disabled={artBusy}
+											onchange={(e) => {
+												closeMoreMenu(e);
+												void uploadArtifact(coresDlgComp, core.engine, e);
+											}}
+										/>
+									</label>
+									{#if core.installed}
+										<button
+											type="button"
+											class="kl-more-menu-item is-danger"
+											disabled={artBusy}
+											onclick={(e) => {
+												closeMoreMenu(e);
+												void deleteArtifact(coresDlgComp, core.engine);
+											}}
+										>
+											Удалить ядро
+										</button>
+									{/if}
+								</div>
+							</details>
 						</div>
 					</div>
 
