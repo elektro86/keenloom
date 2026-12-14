@@ -893,7 +893,7 @@
 						</div>
 
 						<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
-							<label for="selTheme" class="min-w-0">
+							<label for="selTheme" class="min-w-0 flex-1">
 								<div class="text-[14px] font-medium">Цветовая схема</div>
 								<div class="text-[13px]" style="color: var(--text-muted);">
 									Сейчас: {theme.mode === 'system' ? (theme.systemDark ? 'тёмная' : 'светлая') : theme.mode === 'dark' ? 'тёмная' : 'светлая'}
@@ -902,7 +902,8 @@
 							<select
 								id="selTheme"
 								name="theme"
-								class="kl-select w-auto min-w-[150px] flex-none"
+								class="kl-select flex-none"
+								style="width: auto; min-width: 150px;"
 								value={theme.mode}
 								onchange={(e) => theme.set((e.currentTarget as HTMLSelectElement).value as ThemeMode)}
 							>
