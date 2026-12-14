@@ -5,15 +5,14 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -115,6 +114,13 @@ func (c *MAXClient) FetchCallToken(ctx context.Context, secret accounts.AccountS
 			return "", fmt.Errorf("MAX tls: %w", err)
 		}
 		defer rawConn.Close()
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			deadline = time.Now().Add(15 * time.Second)
+		}
+		_ = rawConn.SetDeadline(deadline)
+		stopCancel := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
+		defer stopCancel()
 		conn = rawConn
 	default:
 		return "", fmt.Errorf("MAX: неизвестный транспорт %q", secret.Transport)
@@ -165,70 +171,19 @@ func (c *MAXClient) FetchTURN(
 		return TURNLease{}, err
 	}
 
-	sessData, _ := json.Marshal(map[string]any{
-		"auth_token":     callToken,
-		"client_type":    "SDK_JS",
-		"client_version": "1.1",
-		"device_id":      secret.DeviceID,
-		"version":        3,
+	// Ошибка 1114 от MAX ожидаема — getConversationParams всё равно выдаёт TURN на сгенерированный UUID.
+	return fetchConversationTURN(ctx, c.HTTPClient, okCallsTURNParams{
+		Label:            "MAX Calls",
+		Endpoint:         c.CallsURL,
+		Origin:           maxWebOrigin,
+		AppKey:           maxCallsAppKey,
+		AuthToken:        callToken,
+		DeviceID:         secret.DeviceID,
+		ConversationID:   secret.ConversationID,
+		StartPayload:     fmt.Sprintf(`{"chat_id":%s,"is_video":false}`, secret.GroupID),
+		IgnoreStartError: true,
+		SaveConv:         saveConv,
 	})
-	loginResp, err := postCallsMethod(ctx, c.HTTPClient, c.CallsURL, maxWebOrigin, maxCallsAppKey, "auth.anonymLogin", url.Values{
-		"session_data": {string(sessData)},
-		"device_id":    {secret.DeviceID},
-	})
-	if err != nil {
-		return TURNLease{}, err
-	}
-	var sessionKey string
-	if json.Unmarshal(loginResp["session_key"], &sessionKey) != nil || sessionKey == "" {
-		return TURNLease{}, errors.New("MAX Calls: отсутствует session_key")
-	}
-
-	convID := secret.ConversationID
-	startConv := func() string {
-		id := accounts.NewUUIDv4()
-		payload := fmt.Sprintf(`{"chat_id":%s,"is_video":false}`, secret.GroupID)
-		// Ошибка 1114 от MAX ожидаема — getConversationParams всё равно выдаёт TURN на сгенерированный UUID.
-		_, _ = postCallsMethod(ctx, c.HTTPClient, c.CallsURL, maxWebOrigin, maxCallsAppKey, "vchat.startConversation", url.Values{
-			"session_key":     {sessionKey},
-			"conversationId":  {id},
-			"protocolVersion": {"5"},
-			"payload":         {payload},
-		})
-		if saveConv != nil {
-			_ = saveConv(id)
-		}
-		return id
-	}
-
-	if convID == "" {
-		convID = startConv()
-	}
-
-	paramsResp, err := postCallsMethod(ctx, c.HTTPClient, c.CallsURL, maxWebOrigin, maxCallsAppKey, "vchat.getConversationParams", url.Values{
-		"session_key":    {sessionKey},
-		"conversationId": {convID},
-	})
-	if err != nil {
-		var callsErr *callsAPIError
-		if errors.As(err, &callsErr) && (callsErr.Code == 300 || callsErr.Code == 951) {
-			convID = startConv()
-			paramsResp, err = postCallsMethod(ctx, c.HTTPClient, c.CallsURL, maxWebOrigin, maxCallsAppKey, "vchat.getConversationParams", url.Values{
-				"session_key":    {sessionKey},
-				"conversationId": {convID},
-			})
-		}
-		if err != nil {
-			return TURNLease{}, err
-		}
-	}
-
-	lease, err := parseTURNFromCallsResponse(paramsResp)
-	if err != nil {
-		return TURNLease{}, err
-	}
-	lease.ExpiresAt = time.Now().Add(2 * time.Minute)
-	return lease, nil
 }
 
 type maxSession struct {
@@ -254,6 +209,9 @@ func (s *maxSession) exchange(op uint16, request map[string]any) (map[string]any
 	}
 
 	for i := 0; i < 32; i++ {
+		// 10-байтовый заголовок MAX:
+		// [0]=версия(10), [1]=cmd(1=ok,3=refusal), [2:4]=seq, [4:6]=op,
+		// [6]=флаг сжатия (0=raw, 0xff=zstd, иначе LZ4) и старший байт hdr[6:10], [7:10]=len24.
 		var hdr [10]byte
 		if _, err := io.ReadFull(s.conn, hdr[:]); err != nil {
 			return nil, err
@@ -262,12 +220,16 @@ func (s *maxSession) exchange(op uint16, request map[string]any) (map[string]any
 		if hdr[0] != 10 || length > maxFrameLimit {
 			return nil, errors.New("MAX: некорректный бинарный фрейм")
 		}
+		// Пропускаем чужие фреймы (push-уведомления и т.д.) без аллокации payload в RAM.
+		if binary.BigEndian.Uint16(hdr[4:6]) != op || binary.BigEndian.Uint16(hdr[2:4]) != s.seq {
+			if _, err := io.CopyN(io.Discard, s.conn, int64(length)); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		payload := make([]byte, length)
 		if _, err := io.ReadFull(s.conn, payload); err != nil {
 			return nil, err
-		}
-		if binary.BigEndian.Uint16(hdr[4:6]) != op || binary.BigEndian.Uint16(hdr[2:4]) != s.seq {
-			continue
 		}
 		switch hdr[1] {
 		case 1:
@@ -324,8 +286,28 @@ func DecodeMAXAppBody(flag byte, data []byte) (map[string]any, error) {
 	return m, nil
 }
 
+var lz4InitBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, maxLZ4InitBuf)
+		return &b
+	},
+}
+
 func uncompressLZ4Adaptive(src []byte) ([]byte, error) {
-	for size := maxLZ4InitBuf; size <= maxLZ4MaxBuf; size *= 2 {
+	// Для первого (самого частого) шага 256 КБ берём буфер из пула, чтобы не нагружать GC на MIPS.
+	pooled := lz4InitBufPool.Get().(*[]byte)
+	n, err := lz4.UncompressBlock(src, *pooled)
+	if err == nil && n > 0 {
+		out := make([]byte, n)
+		copy(out, (*pooled)[:n])
+		lz4InitBufPool.Put(pooled)
+		return out, nil
+	}
+	lz4InitBufPool.Put(pooled)
+	if !errors.Is(err, lz4.ErrInvalidSourceShortBuffer) {
+		return nil, fmt.Errorf("MAX LZ4 decode: %w", err)
+	}
+	for size := maxLZ4InitBuf * 2; size <= maxLZ4MaxBuf; size *= 2 {
 		buf := make([]byte, size)
 		n, err := lz4.UncompressBlock(src, buf)
 		if err == nil && n > 0 {

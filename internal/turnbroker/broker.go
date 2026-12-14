@@ -17,8 +17,9 @@ type Broker struct {
 	max   *MAXClient
 	teams *VKTeamsClient
 
-	mu    sync.Mutex
-	cache map[string]TURNLease
+	mu     sync.Mutex
+	cache  map[string]TURNLease
+	acctMu map[string]*sync.Mutex // сериализует запросы и ротацию токена для одного accountID
 }
 
 func NewBroker(vault *accounts.Vault, vk *VKClient, max *MAXClient) *Broker {
@@ -29,20 +30,46 @@ func NewBroker(vault *accounts.Vault, vk *VKClient, max *MAXClient) *Broker {
 		max = NewMAXClient(nil)
 	}
 	return &Broker{
-		vault: vault,
-		vk:    vk,
-		max:   max,
-		teams: NewVKTeamsClient(nil),
-		cache: make(map[string]TURNLease),
+		vault:  vault,
+		vk:     vk,
+		max:    max,
+		teams:  NewVKTeamsClient(nil),
+		cache:  make(map[string]TURNLease),
+		acctMu: make(map[string]*sync.Mutex),
 	}
+}
+
+func (b *Broker) accountLock(accountID string) *sync.Mutex {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.acctMu == nil {
+		b.acctMu = make(map[string]*sync.Mutex)
+	}
+	l := b.acctMu[accountID]
+	if l == nil {
+		l = &sync.Mutex{}
+		b.acctMu[accountID] = l
+	}
+	return l
+}
+
+// Invalidate удаляет кэшированный TURN-лиз аккаунта (например, при удалении или обновлении токена).
+func (b *Broker) Invalidate(accountID string) {
+	b.mu.Lock()
+	delete(b.cache, accountID)
+	delete(b.acctMu, accountID)
+	b.mu.Unlock()
 }
 
 // AcquireVKTeams получает TURN-лиз анонимно через гостевой звонок VK Teams (без аккаунта VK).
 func (b *Broker) AcquireVKTeams(ctx context.Context, bypassCache bool) (TURNLease, error) {
+	b.mu.Lock()
 	if b.teams == nil {
 		b.teams = NewVKTeamsClient(nil)
 	}
-	return b.teams.FetchTURN(ctx, bypassCache)
+	teams := b.teams
+	b.mu.Unlock()
+	return teams.FetchTURN(ctx, bypassCache)
 }
 
 func (b *Broker) ExchangeVKRemixSID(ctx context.Context, remixsid string) (string, error) {
@@ -72,7 +99,21 @@ func (b *Broker) CreateVKCallHash(ctx context.Context, accountID string) (string
 }
 
 // AcquireForAccount получает свежий TURN-лиз для конкретного аккаунта (с кэшем 90с).
+// Сериализует параллельные cache-miss для одного accountID, защищая одноразовую ротацию токена MAX.
 func (b *Broker) AcquireForAccount(ctx context.Context, accountID string, bypassCache bool) (TURNLease, error) {
+	if !bypassCache {
+		b.mu.Lock()
+		if cached, ok := b.cache[accountID]; ok && time.Now().Add(20*time.Second).Before(cached.ExpiresAt) {
+			b.mu.Unlock()
+			return cached, nil
+		}
+		b.mu.Unlock()
+	}
+
+	al := b.accountLock(accountID)
+	al.Lock()
+	defer al.Unlock()
+
 	if !bypassCache {
 		b.mu.Lock()
 		if cached, ok := b.cache[accountID]; ok && time.Now().Add(20*time.Second).Before(cached.ExpiresAt) {

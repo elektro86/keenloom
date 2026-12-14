@@ -2,7 +2,6 @@ package hub
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"sync"
 
@@ -18,13 +17,7 @@ type Store struct {
 
 func NewStore(path string) (*Store, error) {
 	s := &Store{path: path}
-	if raw, err := os.ReadFile(path); err == nil {
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &s.cfg); err != nil {
-				return nil, err
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if _, err := config.ReadJSONFile(path, &s.cfg); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -39,14 +32,30 @@ func (s *Store) Get() Config {
 func (s *Store) Save(cfg Config) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := config.WriteFileAtomic(s.path, append(raw, '\n'), 0o600); err != nil {
+	if err := config.WriteJSONAtomic(s.path, cfg, 0o600); err != nil {
 		return err
 	}
 	s.cfg = cloneConfig(cfg)
+	return nil
+}
+
+// Update атомарно выполняет read-modify-write над Config под эксклюзивной блокировкой Store.
+// Запись на flash выполняется только если fn вернула dirty == true и err == nil.
+func (s *Store) Update(fn func(cfg *Config) (dirty bool, err error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	draft := cloneConfig(s.cfg)
+	dirty, err := fn(&draft)
+	if err != nil {
+		return err
+	}
+	if !dirty {
+		return nil
+	}
+	if err := config.WriteJSONAtomic(s.path, draft, 0o600); err != nil {
+		return err
+	}
+	s.cfg = draft
 	return nil
 }
 

@@ -37,11 +37,25 @@ func NewLoginThrottle() *LoginThrottle {
 	}
 }
 
+const maxThrottleEntries = 256
+
+func (t *LoginThrottle) pruneLocked(now time.Time) {
+	if len(t.entries) < maxThrottleEntries {
+		return
+	}
+	for k, e := range t.entries {
+		if e.inFlight == 0 && (e.blockedTo.IsZero() || !now.Before(e.blockedTo)) {
+			delete(t.entries, k)
+		}
+	}
+}
+
 func (t *LoginThrottle) Begin(ip string) (retryAfter time.Duration, blocked bool) {
 	now := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	t.pruneLocked(now)
 	e, ok := t.entries[ip]
 	if !ok {
 		e = &ipEntry{}
@@ -74,6 +88,7 @@ func (t *LoginThrottle) Fail(ip string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	t.pruneLocked(now)
 	e, ok := t.entries[ip]
 	if !ok {
 		e = &ipEntry{}

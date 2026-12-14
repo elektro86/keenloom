@@ -1,0 +1,440 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/nikpsov/keenloom/internal/engines"
+	"github.com/nikpsov/keenloom/internal/engines/qwdtt"
+	"github.com/nikpsov/keenloom/internal/exitreg"
+	"github.com/nikpsov/keenloom/internal/ndms"
+	"github.com/nikpsov/keenloom/internal/netctrl"
+	"github.com/nikpsov/keenloom/internal/runtime"
+)
+
+func (m *Manager) Start(ctx context.Context, id string) error {
+	return m.startWithBackoff(ctx, id, nil)
+}
+
+func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBackoff *runtime.Backoff) error {
+	opMu := m.opLock(id)
+	opMu.Lock()
+	defer opMu.Unlock()
+
+	inst, ok := m.store.Get(id)
+	if !ok {
+		return ErrNotFound
+	}
+	adapter, ok := m.registry.Get(inst.Engine)
+	if !ok {
+		return fmt.Errorf("движок %q не зарегистрирован", inst.Engine)
+	}
+
+	// Проверяем наличие требуемых бинарников ядра.
+	for _, bin := range adapter.RequiredBinaries(inst.Role, inst.Config) {
+		if !m.cores.HasBinary(inst.Engine, bin) {
+			err := fmt.Errorf("не установлено ядро %s (отсутствует %s) — установите в «Настройки → Компоненты»", inst.Engine, bin)
+			m.setStatus(id, engines.RuntimeStatus{ID: id, State: "error", LastError: err.Error()})
+			return err
+		}
+	}
+
+	// Серверные ядра (mrtt-server / qwdtt-server) не могут работать без активных пользователей —
+	// останавливаемся сразу вместо входа в бесконечный цикл перезапусков с backoff.
+	if inst.Role == engines.RoleServer && !hasActiveUsers(inst) {
+		m.stopUnlocked(ctx, id)
+		err := errors.New("невозможно запустить сервер: нет активных пользователей")
+		m.setStatus(id, engines.RuntimeStatus{ID: id, State: "stopped", LastError: err.Error()})
+		return err
+	}
+
+	m.stopUnlocked(ctx, id)
+
+	ringLog := m.getRingLog(id)
+	fetchTurn := func(tctx context.Context, accountID string, bypass bool) (string, string, []string, error) {
+		if accountID == engines.VKTeamsAccountSentinel {
+			lease, err := m.broker.AcquireVKTeams(tctx, bypass)
+			return lease.Username, lease.Password, lease.URLs, err
+		}
+		lease, err := m.broker.AcquireForAccount(tctx, accountID, bypass)
+		return lease.Username, lease.Password, lease.URLs, err
+	}
+
+	var (
+		spec             *runtime.ProcessSpec
+		fdSrv            *netctrl.FDPassServer
+		fwRule           *netctrl.ServerFirewallRule
+		internalUDPPorts []int
+		buildErr         error
+	)
+
+	if inst.Role == engines.RoleClient {
+		// Сначала создаём OpkgTunN в NDMS (чтобы ядро создало opkgtunN от имени NDM),
+		// иначе OpenTUN создаст интерфейс первым и NDMS вернёт system failed [0xcffd009f].
+		if inst.NDMSIface != "" && m.opkgTun != nil {
+			if err := m.opkgTun.EnsureCreated(ctx, inst.NDMSIface); err != nil {
+				msg := fmt.Sprintf("[keenloom] OpkgTun EnsureCreated(%s): %v", inst.NDMSIface, err)
+				log.Print(msg)
+				ringLog.Append(msg)
+			}
+		}
+		sockPath := filepath.Join(m.paths.SocketsDir(), "tun-"+inst.ID+".sock")
+		if inst.KernelIface != "" {
+			tunFile, err := netctrl.OpenTUN(inst.KernelIface)
+			if err != nil {
+				msg := fmt.Sprintf("[keenloom] OpenTUN(%s): %v", inst.KernelIface, err)
+				log.Print(msg)
+				ringLog.Append(msg)
+			} else if srv, ferr := netctrl.StartFDPassServer(sockPath, tunFile); ferr != nil {
+				_ = tunFile.Close()
+				msg := fmt.Sprintf("[keenloom] StartFDPassServer(%s): %v", sockPath, ferr)
+				log.Print(msg)
+				ringLog.Append(msg)
+			} else {
+				fdSrv = srv
+			}
+		}
+		spec, buildErr = adapter.BuildClientSpec(ctx, &inst, sockPath, m.paths.RunDir, m.cores.BinaryPath, fetchTurn)
+	} else {
+		stateDir := filepath.Join(m.stateDir, inst.ID)
+		var accs []engines.AccountWithSecret
+		for _, aid := range inst.AccountIDs {
+			meta, ok := m.vault.GetMeta(aid)
+			if !ok {
+				continue
+			}
+			sec, err := m.vault.GetSecret(aid)
+			if err != nil {
+				continue
+			}
+			accs = append(accs, engines.AccountWithSecret{Meta: meta, Secret: sec})
+		}
+		var fw engines.ServerFirewallPorts
+		spec, fw, buildErr = adapter.BuildServerSpec(ctx, &inst, stateDir, m.cores.BinaryPath, accs)
+		if buildErr == nil {
+			if inst.Engine == "qwdtt" && qwdtt.SupportsUnixAdmin(spec.Binary) {
+				if aerr := qwdtt.AttachUnixAdmin(spec, m.paths.RunDir, inst.ID); aerr != nil {
+					log.Printf("[keenloom] qwdtt unix admin (%s): %v", inst.ID, aerr)
+				}
+			}
+			internalUDPPorts = append([]int(nil), fw.InternalUDPPorts...)
+			dnsTarget := fw.DNSTarget
+			if fw.DNSMode == engines.DNSModeAuto && dnsTarget == "" && m.opkgTun != nil {
+				if bridgeIP := m.opkgTun.GetHomeBridgeIP(ctx); bridgeIP != "" {
+					dnsTarget = bridgeIP + ":53"
+				}
+			}
+			fwRule = &netctrl.ServerFirewallRule{
+				ID:            inst.ID,
+				KernelIface:   inst.KernelIface,
+				Subnet:        fw.Subnet,
+				NATOutIface:   fw.NATOutIface,
+				UDPPort:       fw.UDPPort,
+				ExtraUDPPorts: fw.ExtraUDPPorts,
+				TCPPort:       fw.TCPPort,
+				AccessMode:    fw.AccessMode,
+				DNSIntercept:  fw.DNSIntercept,
+				DNSTarget:     dnsTarget,
+			}
+			if inst.NDMSIface != "" && m.opkgTun != nil {
+				ip, mask, cidrErr := ndms.CIDRToIPMask(fw.Subnet)
+				if cidrErr == nil {
+					srvMTU := fw.MTU
+					if srvMTU <= 0 {
+						srvMTU = 1300
+					}
+					_ = m.opkgTun.EnsureUp(ctx, ndms.OpkgTunSpec{
+						Name:          inst.NDMSIface,
+						Description:   "kl // " + inst.Name,
+						IP:            ip,
+						Mask:          mask,
+						MTU:           srvMTU,
+						Public:        false,
+						PermitAll:     true,
+						EnableNAT:     true,
+						HotspotPolicy: parseServerRoutingPolicy(inst.Config),
+					})
+				}
+			}
+		}
+	}
+
+	if buildErr != nil {
+		if fdSrv != nil {
+			fdSrv.Close()
+		}
+		m.setStatus(id, engines.RuntimeStatus{ID: id, State: "error", LastError: buildErr.Error()})
+		return buildErr
+	}
+
+	spec.OnLine = func(line string, stdin io.Writer) {
+		lineCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := adapter.HandleControlLine(lineCtx, &inst, line, stdin, fetchTurn, func(ip, _ string, mtu int) {
+			if inst.NDMSIface != "" && m.opkgTun != nil {
+				expose := inst.IsExposedInNDMS()
+				var policies []string
+				if expose {
+					policies = inst.Policies
+				}
+				if err := m.opkgTun.EnsureUp(lineCtx, ndms.OpkgTunSpec{
+					Name:        inst.NDMSIface,
+					Description: "kl // " + inst.Name,
+					IP:          ip,
+					Mask:        "255.255.255.255",
+					MTU:         mtu,
+					Public:      expose,
+					IPGlobal:    expose,
+					PermitAll:   true,
+					Policies:    policies,
+				}); err != nil {
+					msg := fmt.Sprintf("[keenloom] OpkgTun EnsureUp(%s): %v", inst.NDMSIface, err)
+					log.Print(msg)
+					ringLog.Append(msg)
+				}
+			}
+			m.setStatus(id, engines.RuntimeStatus{ID: id, State: "up", IP: ip + "/32", MTU: mtu})
+			if m.exits != nil {
+				m.exits.Upsert(exitreg.ExitDescriptor{
+					InstanceID:  inst.ID,
+					Name:        inst.Name,
+					Engine:      inst.Engine,
+					Kind:        "tun",
+					KernelIface: inst.KernelIface,
+					NDMSIface:   inst.NDMSIface,
+					LocalAddr:   ip + "/32",
+					MTU:         mtu,
+					State:       "up",
+				})
+			}
+		}); err != nil {
+			msg := fmt.Sprintf("[keenloom] control line (%s): %v", id, err)
+			log.Print(msg)
+			ringLog.Append(msg)
+		}
+	}
+
+	var proc *runtime.ManagedProcess
+	ready := make(chan struct{})
+	spec.OnExit = func(exitErr error) {
+		<-ready
+
+		errMsg := "процесс завершился"
+		if exitErr != nil {
+			errMsg = fmt.Sprintf("процесс завершился (%v)", exitErr)
+		}
+		if tail := ringLog.Tail(3); len(tail) > 0 {
+			for i := len(tail) - 1; i >= 0; i-- {
+				if line := strings.TrimSpace(tail[i]); line != "" {
+					errMsg = line
+					break
+				}
+			}
+		}
+		stored, exists := m.store.Get(id)
+		willRestart := exists && stored.Enabled && (stored.Role != engines.RoleServer || hasActiveUsers(stored))
+
+		m.mu.Lock()
+		cur, ok := m.running[id]
+		if !ok || cur.proc != proc {
+			m.mu.Unlock()
+			return
+		}
+		var (
+			delay  time.Duration
+			stopCh chan struct{}
+			bo     *runtime.Backoff
+		)
+		if willRestart {
+			bo = cur.backoff
+			delay = bo.Next()
+			stopCh = cur.stopCh
+			cur.status = engines.RuntimeStatus{
+				ID:        id,
+				State:     "degraded",
+				PID:       0,
+				LastError: fmt.Sprintf("%s (перезапуск через %s)", errMsg, delay),
+			}
+		} else {
+			cur.status = engines.RuntimeStatus{
+				ID:        id,
+				State:     "error",
+				PID:       0,
+				LastError: errMsg,
+			}
+		}
+		stCopy := cur.status
+		m.mu.Unlock()
+
+		if m.exits != nil {
+			m.exits.Remove(id)
+		}
+		// При обрыве/падении клиентского туннеля переводим OpkgTun в down,
+		// чтобы интерфейс с ip global не удерживал статус «в сети» и не мешал модему/WAN восстановиться.
+		if inst.Role == engines.RoleClient && inst.NDMSIface != "" && m.opkgTun != nil {
+			downCtx, cancelDown := context.WithTimeout(context.Background(), 10*time.Second)
+			if derr := m.opkgTun.SetDown(downCtx, inst.NDMSIface); derr != nil {
+				log.Printf("[keenloom] OpkgTun SetDown(%s) on exit: %v", inst.NDMSIface, derr)
+			}
+			cancelDown()
+		}
+		m.emitState(stCopy)
+
+		if willRestart {
+			msg := fmt.Sprintf("[watchdog] %s: %s — перезапуск через %s", id, errMsg, delay)
+			log.Print(msg)
+			ringLog.Append(msg)
+			go func() {
+				timer := time.NewTimer(delay)
+				defer timer.Stop()
+				select {
+				case <-stopCh:
+					return
+				case <-timer.C:
+				}
+				m.mu.Lock()
+				stillCurrent := m.running[id] == cur
+				m.mu.Unlock()
+				if !stillCurrent {
+					return
+				}
+				if s, ok := m.store.Get(id); !ok || !s.Enabled {
+					return
+				}
+				if rerr := m.startWithBackoff(context.Background(), id, bo); rerr != nil {
+					log.Printf("[watchdog] restart %s failed: %v", id, rerr)
+				}
+			}()
+		}
+	}
+
+	proc = runtime.NewManagedProcess(*spec, ringLog)
+	if err := proc.Start(); err != nil {
+		close(ready)
+		if fdSrv != nil {
+			fdSrv.Close()
+		}
+		m.setStatus(id, engines.RuntimeStatus{ID: id, State: "error", LastError: err.Error()})
+		return err
+	}
+
+	bo := existingBackoff
+	if bo == nil {
+		bo = runtime.NewBackoff()
+	}
+	bo.MarkStarted()
+
+	initState := "connecting"
+	if inst.Role == engines.RoleServer {
+		initState = "up"
+	}
+	entry := &runningEntry{
+		proc:             proc,
+		fdServer:         fdSrv,
+		ringLog:          ringLog,
+		backoff:          bo,
+		startedAt:        time.Now(),
+		status:           engines.RuntimeStatus{ID: id, State: initState, PID: proc.PID()},
+		fwRule:           fwRule,
+		internalUDPPorts: internalUDPPorts,
+		stopCh:           make(chan struct{}),
+	}
+	m.mu.Lock()
+	m.running[id] = entry
+	m.mu.Unlock()
+	close(ready)
+
+	if fwRule != nil {
+		m.syncFirewall()
+	}
+	m.emitState(entry.status)
+	return nil
+}
+
+func (m *Manager) Stop(ctx context.Context, id string) {
+	opMu := m.opLock(id)
+	opMu.Lock()
+	defer opMu.Unlock()
+	m.stopUnlocked(ctx, id)
+}
+
+func (m *Manager) stopUnlocked(ctx context.Context, id string) {
+	m.mu.Lock()
+	entry, ok := m.running[id]
+	if ok {
+		delete(m.running, id)
+		close(entry.stopCh)
+	}
+	m.mu.Unlock()
+
+	if ok {
+		entry.proc.Stop(ctx)
+		if entry.fdServer != nil {
+			entry.fdServer.Close()
+		}
+		if entry.ringLog != nil {
+			entry.ringLog.Close()
+		}
+		if entry.fwRule != nil {
+			m.syncFirewall()
+		}
+	}
+	if m.exits != nil {
+		m.exits.Remove(id)
+	}
+	// Переводим OpkgTun остановленного туннеля в down, чтобы не удерживал статус «в сети»
+	// и не оставлял активный серверный интерфейс при остановленном процессе.
+	if inst, exists := m.store.Get(id); exists && inst.NDMSIface != "" && m.opkgTun != nil {
+		if derr := m.opkgTun.SetDown(ctx, inst.NDMSIface); derr != nil {
+			log.Printf("[keenloom] OpkgTun SetDown(%s) on stop: %v", inst.NDMSIface, derr)
+		}
+	}
+	sockPath, tokPath := qwdtt.AdminSocketPaths(m.paths.RunDir, id)
+	_ = os.Remove(sockPath)
+	_ = os.Remove(tokPath)
+	m.invalidatePresenceCache()
+	m.emitState(engines.RuntimeStatus{ID: id, State: "stopped"})
+}
+
+// SetDownIdleClientInterfaces переводит в down клиентские OpkgTun для выключенных инстансов при старте демона.
+func (m *Manager) SetDownIdleClientInterfaces(ctx context.Context) {
+	if m.opkgTun == nil {
+		return
+	}
+	for _, inst := range m.store.List() {
+		if inst.Role == engines.RoleClient && !inst.Enabled && inst.NDMSIface != "" {
+			if err := m.opkgTun.SetDown(ctx, inst.NDMSIface); err != nil {
+				log.Printf("[keenloom] SetDown idle %s: %v", inst.NDMSIface, err)
+			}
+		}
+	}
+}
+
+func (m *Manager) Shutdown(ctx context.Context) {
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.running))
+	for id := range m.running {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.Stop(ctx, id)
+	}
+}
+
+// PurgeAll останавливает все инстансы и освобождает их OpkgTun-интерфейсы при удалении компонента с данными.
+func (m *Manager) PurgeAll(ctx context.Context) {
+	m.Shutdown(ctx)
+	for _, inst := range m.store.List() {
+		if inst.NDMSIface != "" && m.opkgTun != nil {
+			_ = m.opkgTun.SafeDelete(ctx, inst.NDMSIface)
+		}
+	}
+}

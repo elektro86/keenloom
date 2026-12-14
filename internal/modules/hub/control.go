@@ -118,6 +118,7 @@ func newPinnedControlClient(expectedPin string, timeout time.Duration) *http.Cli
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
+			DisableKeepAlives: true, // одноразовый запрос: не оставляем idle-горутины и сокеты
 			TLSClientConfig: &tls.Config{
 				InsecureSkipVerify: true, // проверяем вручную через VerifyPeerCertificate (SPKI pin)
 				MinVersion:         tls.VersionTLS12,

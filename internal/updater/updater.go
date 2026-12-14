@@ -422,7 +422,11 @@ func (u *Updater) DownloadAndApply(ctx context.Context, info UpdateInfo) error {
 	// Запускаем detached скрипт с --force-downgrade, чтобы можно было свободно откатываться между ветками (dev <-> main).
 	script := `sleep 1; /opt/bin/opkg install --force-reinstall --force-downgrade /tmp/keenloom-update.ipk >/tmp/keenloom-upgrade.log 2>&1; rm -f /tmp/keenloom-update.ipk`
 	cmd := exec.Command("/bin/sh", "-c", script+" </dev/null >/dev/null 2>&1 &")
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 type opkgStanza struct {

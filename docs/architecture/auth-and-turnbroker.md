@@ -26,7 +26,7 @@ flowchart LR
 | `internal/auth/session.go`, `middleware.go` | In-memory cookie-сессии (`DefaultSessionTTL`) и middleware `RequireSession` (с флагом `-dev-no-auth` для локальной разработки) |
 | `internal/auth/throttle.go` | `RouterLimiter` (`/var/run/keenloom/router-login.json`) — защита от блокировки учётной записи на самом роутере при неверных паролях |
 | `internal/accounts/vault.go`, `types.go` | Хранилище аккаунтов: метаданные в `index.json`, секреты в `<id>.enc` (AES-256-GCM с AAD `keenloom-account-v1:<id>`), ключ в `vault.key` (`0600`) |
-| `internal/turnbroker/broker.go`, `types.go` | Координатор TURN-лизов с кэшем (`90s`, порог обновления за `20s` до истечения), авто-ротация токена и сохранение `ConversationID` |
+| `internal/turnbroker/broker.go`, `okcalls.go`, `types.go` | Координатор TURN-лизов с кэшем (`90s`, порог обновления за `20s`, сериализация по `accountID`), единый клиент `calls.okcdn.ru` (`anonymLogin` / `vchat.*`), авто-ротация токена и сохранение `ConversationID` |
 | `internal/turnbroker/vk.go`, `vk_qr.go` | Клиент VK (`remixsid` → `web_token` → `messages.getCallToken` → `calls.okcdn.ru`), создание VK Call Hash и QR-авторизация |
 | `internal/turnbroker/max_ws.go` | Клиент MAX (`wss://api.oneme.ru/websocket`, бинарный протокол + адаптивный LZ4 буфер → `calls.okcdn.ru`) |
 | `internal/turnbroker/vkteams.go` | Анонимный гостевой клиент VK Teams (получение TURN без учётной записи VK/MAX) |

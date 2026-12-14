@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/nikpsov/keenloom/internal/components"
+	"github.com/nikpsov/keenloom/internal/httpx"
 )
 
 type ComponentHandlers struct {
@@ -80,6 +81,8 @@ func (h *ComponentHandlers) InstallArtifact(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, meta)
 }
 
+const maxArtifactUploadBytes = 64 << 20
+
 func (h *ComponentHandlers) UploadArtifact(w http.ResponseWriter, r *http.Request) {
 	if h.mgr == nil {
 		writeError(w, http.StatusServiceUnavailable, "менеджер компонентов не инициализирован", "UNAVAILABLE")
@@ -87,18 +90,18 @@ func (h *ComponentHandlers) UploadArtifact(w http.ResponseWriter, r *http.Reques
 	}
 	id := r.PathValue("id")
 	engine := r.PathValue("engine")
-	if err := r.ParseMultipartForm(64 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "ожидается multipart файл .tar.gz", "BAD_UPLOAD")
-		return
-	}
-	f, _, err := r.FormFile("file")
+	filePart, err := httpx.ReadMultipartFilePart(w, r, "file", maxArtifactUploadBytes)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "поле file обязательно", "BAD_UPLOAD")
+		msg := "ожидается multipart файл .tar.gz"
+		if errors.Is(err, httpx.ErrMissingFilePart) {
+			msg = "поле file обязательно"
+		}
+		writeError(w, http.StatusBadRequest, msg, "BAD_UPLOAD")
 		return
 	}
-	defer f.Close()
+	defer filePart.Close()
 
-	meta, err := h.mgr.UploadArtifact(r.Context(), id, engine, f)
+	meta, err := h.mgr.UploadArtifact(r.Context(), id, engine, filePart)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, components.ErrNotFound) {

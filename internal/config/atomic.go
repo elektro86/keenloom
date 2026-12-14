@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,4 +47,32 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 	cleanup = false
 	return nil
+}
+
+// ReadJSONFile читает и декодирует JSON-файл в dst.
+// Возвращает (false, nil), если файл отсутствует (os.ErrNotExist) или пуст.
+func ReadJSONFile(path string, dst any) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if len(raw) == 0 {
+		return false, nil
+	}
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// WriteJSONAtomic сериализует v в отформатированный JSON (с завершающим '\n') и атомарно записывает на диск.
+func WriteJSONAtomic(path string, v any, perm os.FileMode) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, append(raw, '\n'), perm)
 }

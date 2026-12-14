@@ -19,7 +19,8 @@ flowchart LR
 |---|---|
 | `internal/api/server.go`, `embed.go` | Сборка `http.ServeMux`, подключение `RequireSession`, монтирование модулей и отдача встроенного `.gz` SPA из `internal/api/web/` |
 | `internal/api/handlers_auth.go` | `GET /api/auth/status`, `POST /api/auth/login`, `POST /api/auth/logout` |
-| `internal/api/handlers_system.go` | Информация о роутере, ресурсы `sysmon`, логи сервиса, внешний IP, DNS-инфо, политики NDMS, настройки, обновления/ветки/changelog, рестарт |
+| `internal/httpx/json.go` | Общие HTTP-хелперы (`WriteJSON`, `WriteError`, `DecodeJSON`, потоковый `ReadMultipartFilePart` без буферизации в RAM) |
+| `internal/api/handlers_system.go`, `handlers_network.go`, `handlers_settings.go`, `handlers_update.go` | Информация о роутере, ресурсы `sysmon`, рестарт, политики/внешний IP/DNS, настройки, обновления/ветки/changelog |
 | `internal/api/handlers_components.go` | Список/обновление/установка/удаление/включение/выключение компонентов и артефактов (ядер) |
 | `internal/api/diagnostics.go` | Формирование сводки для Issue и санитизированного архива логов (вырезает пароли, токены, куки) |
 | `internal/api/sse.go` | `SSEHub`: трансляция событий в реальном времени (`/api/events`) |

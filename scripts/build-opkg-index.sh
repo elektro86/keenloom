@@ -55,17 +55,19 @@ for ARCH in aarch64-3.10 mipsel-3.4 mips-3.4; do
         sha="$(sha256sum "$ipk" | awk '{print $1}')"
 
         tmp="$(mktemp -d)"
-        tar -xzf "$ipk" -C "$tmp" ./control.tar.gz
-        tar -xzf "$tmp/control.tar.gz" -C "$tmp" control
+        (
+            trap 'rm -rf "$tmp"' EXIT
+            tar -xzf "$ipk" -C "$tmp" ./control.tar.gz
+            tar -xzf "$tmp/control.tar.gz" -C "$tmp" control
 
-        {
-            cat "$tmp/control"
-            echo "Filename: $fname"
-            echo "Size: $size"
-            echo "SHA256sum: $sha"
-            echo ""
-        } >> "$ARCH_DIR/Packages"
-        rm -rf "$tmp"
+            {
+                cat "$tmp/control"
+                echo "Filename: $fname"
+                echo "Size: $size"
+                echo "SHA256sum: $sha"
+                echo ""
+            } >> "$ARCH_DIR/Packages"
+        )
     done
     shopt -u nullglob
 

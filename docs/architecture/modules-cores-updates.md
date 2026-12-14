@@ -20,7 +20,7 @@ flowchart TD
 |---|---|
 | `internal/components/{manager,store,types}.go` | Реестр модулей (`Module`), жизненный цикл (`Init`/`Start`/`Stop`/`PurgeData`), хранение состояния в `components.json`, проксирование `MountAPIs` с `requireComponentActive` |
 | `internal/modules/vkturn/module.go` | Изолированный модуль `vk-turn`: собирает `Vault`, `Broker`, `EngineRegistry`, `instances.Manager`, монтирует API и отдаёт `RunningProcesses()` для `sysmon` |
-| `internal/modules/hub/` | Подключаемый модуль `hub` (Site-to-Site и удалённое администрирование): роли Хаб/Узел, ссылки `klhub://`, HTTPS Control API (`/hub/checkin` с SPKI pin), нативный `WireGuard` KeeneticOS (напрямую или поверх активного туннеля из `exitreg.Registry`), Reverse Proxy и 1:1 Prefix NAT |
+| `internal/modules/hub/` | Подключаемый модуль `hub` (Site-to-Site и удалённое администрирование): разбит на `manager.go`, `hub_ops.go`, `nodes.go`, `spoke_ops.go`, `runtime.go`, `checkin.go`, `status.go`, `ndms_cache.go`, `netutil.go`, `control.go`, `proxy.go`, `store.go`; роли Хаб/Узел, ссылки `klhub://`, HTTPS Control API (`/hub/checkin` с SPKI pin, метки `LastCheckin` в RAM без износа flash), нативный `WireGuard` KeeneticOS, Reverse Proxy и 1:1 Prefix NAT |
 | `internal/cores/{manager,manifest}.go` | Загрузка `cores-manifest.json`, проверка подписи **Ed25519** и **SHA-256**, проверка `minKeenloomVersion`, атомарная распаковка `.tar.gz` с откатом |
 | `internal/updater/updater.go` | Проверка обновлений через `Packages.gz` (канал `main`) или `branch-manifest.json` (тестовые ветки), загрузка `.ipk`, проверка SHA-256, detached-установка через `opkg` |
 | `cmd/sign-manifest/main.go` | Утилита генерации ключей (`-keygen`) и подписи `cores-manifest.json` ключом Ed25519 |
@@ -38,7 +38,7 @@ flowchart TD
 ### 2. Менеджер ядер (`internal/cores/`)
 - Ядра хранятся в `/opt/lib/keenloom/cores/<engine>/` вместе с метаданными (`InstalledMeta`).
 - Перед установкой ядра проверяются:
-  1. Подпись манифеста **Ed25519** (публичный ключ вшит в `internal/config/settings.go`).
+  1. Подпись манифеста **Ed25519** (опционально включается через `config.DefaultCoresPublicKey` или `-ldflags` после публикации подписанного `cores-*`).
   2. Совместимость `minKeenloomVersion` с текущей версией пакета — если пакет старее, UI блокирует установку ядра (`RequiresKeenloomUpdate=true`).
   3. Контрольная сумма **SHA-256** архива `.tar.gz`.
 - Распаковка выполняется во временную директорию с атомарным переключением и откатом при ошибке.

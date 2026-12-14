@@ -22,12 +22,12 @@ flowchart TD
 
 | Файл | Ответственность |
 |---|---|
-| `internal/instances/manager.go` | Оркестратор жизненного цикла (`Start`/`Stop`/`Restart`/`Apply`), сборка `ProcessSpec`, связка `OpkgTun` + `FDPass` + `Firewall` + `ExitReg`, SSE-события |
+| `internal/instances/manager.go`, `crud.go`, `users.go`, `lifecycle.go` | Оркестратор жизненного цикла (`Start`/`Stop`/`Restart` с per-instance сериализацией), CRUD инстансов и пользователей, связка `OpkgTun` + `FDPass` + `Firewall` + `ExitReg`, SSE-события |
 | `internal/instances/store.go` | Атомарное хранение инстансов в `modules/vk-turn/instances.json` |
-| `internal/instances/suggest.go` | Автоподбор свободных портов (канонические `56000..56003` и далее), подсетей без конфликтов с роутером |
+| `internal/instances/suggest.go`, `validate.go` | Автоподбор свободных портов (канонические `56000..56003` и далее), подсетей без конфликтов и валидация конфига |
 | `internal/instances/presence.go` | On-demand опрос локального Admin API запущенных серверов (онлайн/оффлайн, число устройств, `downBytes`/`upBytes`, кэш 2 с) |
 | `internal/runtime/supervisor.go`, `backoff.go`, `ringlog.go` | Запуск дочернего процесса, stdin/stdout/stderr пайпы, watchdog по фатальным сигнатурам, backoff-рестарт, кольцевой лог в `tmpfs` |
-| `internal/engines/types.go` | Единый контракт `EngineAdapter`, структуры `Instance`, `ServerUser`, `RuntimeStatus`, `ServerFirewallPorts` |
+| `internal/engines/types.go`, `common.go` | Единый контракт `EngineAdapter`, структуры `Instance`, `ServerUser`, `RuntimeStatus`, `ServerFirewallPorts` и общие хелперы адаптеров (`SyncPasswordsDB`, `HandleCommonControlLine`, пути кредов) |
 | `internal/engines/rawconf.go`, `workers.go` | Парсинг `RAWCONF` (выданные IP/DNS/MTU клиента) и подсчёт/валидация воркеров |
 | `internal/engines/mrtt/{adapter,cert,link}.go` | Адаптер `MRTT 1.5`: флаги, самоподписанные TLS-сертификаты, кодек `mrtt://` |
 | `internal/engines/qwdtt/{adapter,link}.go` | Адаптер `qWDTT / WDTT`: режимы `raw` / `wg` / `dual`, Direct (`-notls`), кодеки `qwdtt://` и `wdtt://` |

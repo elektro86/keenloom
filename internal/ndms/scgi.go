@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const DefaultSCGISocket = "/var/run/ndm.scgi.socket"
@@ -26,6 +27,8 @@ func doSCGI(ctx context.Context, socketPath, method, rciPath, contentType string
 
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(rciTimeout))
 	}
 
 	reqURI := "/rci" + rciPath
@@ -50,6 +53,7 @@ func doSCGI(ctx context.Context, socketPath, method, rciPath, contentType string
 		{"AUTH_ALLOWED", "1"},
 	}
 
+	// Заголовки NORMALIZED_URI, SCGI_AGENT=http/rci и AUTH_ALLOWED=1 — специфика NDMS.
 	var hdrBuf bytes.Buffer
 	for _, kv := range headers {
 		hdrBuf.WriteString(kv[0])
@@ -57,14 +61,14 @@ func doSCGI(ctx context.Context, socketPath, method, rciPath, contentType string
 		hdrBuf.WriteString(kv[1])
 		hdrBuf.WriteByte(0)
 	}
-	var frame bytes.Buffer
-	frame.WriteString(strconv.Itoa(hdrBuf.Len()))
-	frame.WriteByte(':')
-	frame.Write(hdrBuf.Bytes())
-	frame.WriteByte(',')
-	frame.Write(body)
+	var prefix bytes.Buffer
+	prefix.WriteString(strconv.Itoa(hdrBuf.Len()))
+	prefix.WriteByte(':')
+	prefix.Write(hdrBuf.Bytes())
+	prefix.WriteByte(',')
 
-	if _, err := conn.Write(frame.Bytes()); err != nil {
+	bufs := net.Buffers{prefix.Bytes(), body}
+	if _, err := bufs.WriteTo(conn); err != nil {
 		return 0, nil, fmt.Errorf("write scgi: %w", err)
 	}
 
@@ -95,7 +99,7 @@ func parseCGIResponse(r io.Reader) (int, []byte, error) {
 			break
 		}
 	}
-	respBody, err := io.ReadAll(io.LimitReader(br, 16<<20))
+	respBody, err := io.ReadAll(io.LimitReader(br, maxRCIResponseBytes))
 	if err != nil {
 		return status, nil, fmt.Errorf("read scgi body: %w", err)
 	}

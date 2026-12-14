@@ -1,10 +1,12 @@
 package vkturn
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/cores"
+	"github.com/nikpsov/keenloom/internal/httpx"
 	"github.com/nikpsov/keenloom/internal/version"
 )
 
@@ -66,24 +68,26 @@ func (h *coreHandlers) Install(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, meta)
 }
 
+const maxCoreUploadBytes = 64 << 20
+
 func (h *coreHandlers) Upload(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("engine")
 	if !isAllowedEngine(eng) {
 		writeError(w, http.StatusBadRequest, "неизвестное ядро VK TURN: "+eng, "BAD_ENGINE")
 		return
 	}
-	if err := r.ParseMultipartForm(64 << 20); err != nil {
-		writeError(w, http.StatusBadRequest, "ожидается multipart файл .tar.gz", "BAD_UPLOAD")
-		return
-	}
-	f, _, err := r.FormFile("file")
+	filePart, err := httpx.ReadMultipartFilePart(w, r, "file", maxCoreUploadBytes)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "поле file обязательно", "BAD_UPLOAD")
+		msg := "ожидается multipart файл .tar.gz"
+		if errors.Is(err, httpx.ErrMissingFilePart) {
+			msg = "поле file обязательно"
+		}
+		writeError(w, http.StatusBadRequest, msg, "BAD_UPLOAD")
 		return
 	}
-	defer f.Close()
+	defer filePart.Close()
 
-	meta, err := h.mgr.InstallFromTarGz(eng, "manual-upload", "", "", f)
+	meta, err := h.mgr.InstallFromTarGz(eng, "manual-upload", "", "", filePart)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error(), "UPLOAD_ERROR")
 		return

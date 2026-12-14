@@ -135,6 +135,12 @@ func (m *OpkgTunManager) ResolveKernelName(ctx context.Context, ndmsName string)
 	}
 	canonical := canonicalKernelName(ndmsName)
 
+	// На Linux в типичном случае каноническое имя (nwgN/opkgtunN) уже есть в /sys/class/net/ —
+	// проверяем его до обращения к RCI /show/interface/, чтобы сэкономить лишний HTTP-запрос.
+	if runtime.GOOS == "linux" && linuxNetdevExists(canonical) {
+		return canonical
+	}
+
 	var rciCandidates []string
 	if ifaces, err := m.ListInterfaces(ctx); err == nil {
 		if item, ok := ifaces[ndmsName]; ok {

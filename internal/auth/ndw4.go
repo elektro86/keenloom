@@ -23,6 +23,10 @@ const (
 	ndw4ClientKeyLabel = "NDW4 Interactive Client Key"
 	ndw4ServerKeyLabel = "NDW4 Interactive Server Key"
 	ndw4DataHeader     = "X-NDM-Data"
+
+	// Верхние лимиты параметров Argon2id защищают роутер от OOM при некорректном X-NDM-Data.
+	ndw4MaxIter       = 16
+	ndw4MaxMemcostKiB = 131072 // 128 MiB
 )
 
 var errNDW4NoData = errors.New("401 without " + ndw4DataHeader)
@@ -57,7 +61,7 @@ func (c *KeeneticClient) authenticateNDW4(ctx context.Context, authURL, login, p
 		return fmt.Errorf("ndw4 phase 1: %w", err)
 	}
 	salt, err := base64.StdEncoding.DecodeString(p.Salt)
-	if err != nil || len(salt) == 0 || p.Nonce == "" || p.Iter == 0 || p.Memcost == 0 {
+	if err != nil || len(salt) == 0 || p.Nonce == "" || p.Iter == 0 || p.Iter > ndw4MaxIter || p.Memcost == 0 || p.Memcost > ndw4MaxMemcostKiB {
 		return errors.New("ndw4 phase 1: malformed params")
 	}
 

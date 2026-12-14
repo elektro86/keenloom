@@ -3,7 +3,6 @@ package qwdtt
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -290,11 +289,7 @@ func (a *Adapter) BuildClientSpec(
 	cfg.Workers = engines.NormalizeWorkers(cfg.Workers, goRuntime.GOARCH)
 
 	if cfg.DeviceID == "" {
-		hostname, _ := os.Hostname()
-		if hostname == "" {
-			hostname = "keenloom"
-		}
-		cfg.DeviceID = "kl-" + hostname + "-" + inst.ID
+		cfg.DeviceID = engines.DefaultDeviceID(inst.ID)
 	}
 
 	bin := bins("qwdtt", "qwdtt-client")
@@ -326,7 +321,7 @@ func (a *Adapter) BuildClientSpec(
 	if inst.AuthMode == engines.AuthVKTeams {
 		// Нативный режим VK Teams из qwdtt-client 1.5.0: создаёт отдельного гостя на каждые 9 воркеров,
 		// кеширует креды на диске до 2ч и не требует аккаунта VK или ссылок на звонки.
-		cachePath := filepath.Join(runDir, "teams-creds-"+inst.ID+".json")
+		cachePath := engines.TeamsCachePath(runDir, inst.ID)
 		args = append(args, "-vk-auth", "teams", "-teams-cache", cachePath)
 	} else {
 		if len(inst.AccountIDs) == 0 {
@@ -340,14 +335,8 @@ func (a *Adapter) BuildClientSpec(
 		if len(cfg.VKHashes) > 0 {
 			hashKey = cfg.VKHashes[0]
 		}
-		credsPath := filepath.Join(runDir, "creds-"+inst.ID+".json")
-		credsObj := map[string]any{
-			"hashes": map[string]any{
-				hashKey: map[string]any{"u": u, "p": p, "urls": urls},
-			},
-		}
-		rawCreds, _ := json.Marshal(credsObj)
-		if err := config.WriteFileAtomic(credsPath, rawCreds, 0o600); err != nil {
+		credsPath, err := engines.WriteTurnCredsFile(runDir, inst.ID, hashKey, u, p, urls)
+		if err != nil {
 			return nil, err
 		}
 		args = append(args, "-vk-auth", "account", "-vk", hashKey, "-vk-creds-file", credsPath)
@@ -480,40 +469,10 @@ func (a *Adapter) BuildServerSpec(
 }
 
 func syncQWDTTPasswordsDB(passwordsPath string, users []engines.ServerUser) error {
-	var db struct {
-		Passwords map[string]map[string]any `json:"passwords"`
-		Devices   map[string]any            `json:"devices"`
-	}
-	if existing, err := os.ReadFile(passwordsPath); err == nil {
-		_ = json.Unmarshal(existing, &db)
-	}
-	if db.Devices == nil {
-		db.Devices = map[string]any{}
-	}
-	prev := db.Passwords
-	next := make(map[string]map[string]any, len(users))
-	for _, u := range users {
-		entry := map[string]any{
-			"label":          u.Name,
-			"max_devices":    10,
-			"vk_hash":        u.VKHash,
-			"is_deactivated": !u.Enabled,
-		}
-		if old, ok := prev[u.Password]; ok {
-			for _, k := range []string{"device_id", "device_ids", "down_bytes", "up_bytes"} {
-				if v, exists := old[k]; exists {
-					entry[k] = v
-				}
-			}
-		}
-		next[u.Password] = entry
-	}
-	db.Passwords = next
-	raw, err := json.MarshalIndent(db, "", "  ")
-	if err != nil {
-		return err
-	}
-	return config.WriteFileAtomic(passwordsPath, append(raw, '\n'), 0o600)
+	return engines.SyncPasswordsDB(passwordsPath, users, engines.PasswordsDBOptions{
+		MaxDevices:    10,
+		IncludeVKHash: true,
+	})
 }
 
 func (a *Adapter) HandleControlLine(
@@ -524,33 +483,13 @@ func (a *Adapter) HandleControlLine(
 	fetchTurn engines.TurnFetcher,
 	onRawConf func(ip, dns string, mtu int),
 ) error {
-	if ip, dns, mtu, ok := a.rawConf.Feed(inst.ID, line, 1280); ok {
-		if onRawConf != nil {
-			onRawConf(ip, dns, mtu)
-		}
-		return nil
-	}
-	if strings.HasPrefix(line, "VK_AUTH_REQUIRED|") && inst.AuthMode != engines.AuthVKTeams && len(inst.AccountIDs) > 0 {
-		hash := strings.TrimPrefix(line, "VK_AUTH_REQUIRED|")
-		u, p, urls, err := fetchTurn(ctx, inst.AccountIDs[0], true)
-		if err != nil {
-			return err
-		}
-		payload, _ := json.Marshal(map[string]any{"u": u, "p": p, "urls": urls})
-		_, err = fmt.Fprintf(stdin, "TURN_CREDS|%s|%s\n", hash, base64.StdEncoding.EncodeToString(payload))
-		return err
-	}
-	return nil
+	return engines.HandleCommonControlLine(ctx, &a.rawConf, 1280, inst, line, stdin, fetchTurn, onRawConf, func(i *engines.Instance) bool {
+		return i.AuthMode != engines.AuthVKTeams
+	})
 }
 
 func (a *Adapter) FatalLogSignatures() []string {
-	return []string{
-		"error 401: Unauthorized",
-		"TURN Allocate: Allocate error",
-		"failed to allocate TURN",
-		"all streams down",
-		"сессия разорвана",
-	}
+	return engines.CommonFatalLogSignatures("сессия разорвана")
 }
 
 // AdminSocketPaths возвращает пути Unix-сокета и файла токена локального Admin API qwdtt-server в tmpfs.

@@ -4,16 +4,33 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
+	"time"
+
+	"github.com/nikpsov/keenloom/internal/httpx"
 )
 
 type apiHandlers struct {
-	mgr *Manager
+	mgr            *Manager
+	proxyTransport *http.Transport
 }
 
 func newAPIHandlers(mgr *Manager) *apiHandlers {
-	return &apiHandlers{mgr: mgr}
+	return &apiHandlers{
+		mgr: mgr,
+		proxyTransport: &http.Transport{
+			DialContext: (&net.Dialer{
+				Timeout:   8 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			ResponseHeaderTimeout: 15 * time.Second,
+			MaxIdleConns:          16,
+			MaxIdleConnsPerHost:   4,
+			IdleConnTimeout:       60 * time.Second,
+		},
+	}
 }
 
 func (h *apiHandlers) Status(w http.ResponseWriter, r *http.Request) {
@@ -279,14 +296,9 @@ func decodeJSON(r *http.Request, dst any) error {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httpx.WriteJSON(w, status, v)
 }
 
 func writeError(w http.ResponseWriter, status int, msg, code string) {
-	writeJSON(w, status, map[string]any{
-		"error": msg,
-		"code":  code,
-	})
+	httpx.WriteError(w, status, msg, code)
 }

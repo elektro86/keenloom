@@ -4,6 +4,7 @@ set -euo pipefail
 VERSION="${1:-0.1.0-dev}"
 TARGET_ARCH="${2:-arm64}"
 COMMIT="${GITHUB_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo none)}"
+COMMIT="${COMMIT:0:7}"
 BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 BUILD_BRANCH="${BUILD_BRANCH:-}"
 

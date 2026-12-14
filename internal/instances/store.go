@@ -96,8 +96,14 @@ func (s *Store) Save(inst engines.Instance) (engines.Instance, error) {
 		inst.IfaceMode = "rawtun"
 	}
 	cp := cloneInstance(inst)
+	prev, existed := s.items[cp.ID]
 	s.items[cp.ID] = &cp
 	if err := s.saveLocked(); err != nil {
+		if existed {
+			s.items[cp.ID] = prev
+		} else {
+			delete(s.items, cp.ID)
+		}
 		return engines.Instance{}, err
 	}
 	return cloneInstance(cp), nil
@@ -106,11 +112,16 @@ func (s *Store) Save(inst engines.Instance) (engines.Instance, error) {
 func (s *Store) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.items[id]; !ok {
+	prev, ok := s.items[id]
+	if !ok {
 		return ErrNotFound
 	}
 	delete(s.items, id)
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.items[id] = prev
+		return err
+	}
+	return nil
 }
 
 func (s *Store) ReservedIfaces() map[string]bool {

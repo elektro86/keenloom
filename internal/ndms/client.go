@@ -316,7 +316,7 @@ func (c *Client) doHTTP(ctx context.Context, method, rciPath, contentType string
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxRCIResponseBytes))
 	if err != nil {
 		return resp.StatusCode, resp.Header.Get("X-Detail"), nil, err
 	}
@@ -330,10 +330,16 @@ type RCIError struct {
 
 func (e *RCIError) Error() string { return "ndms rci error: " + e.Message }
 
+const maxRCIResponseBytes = 4 << 20
+
 // checkRCIError рекурсивно обходит JSON-ответ NDMS в поиске "status": "error".
+// Быстрый byte-scan исключает двойной json.Unmarshal на 99% успешных ответов.
 func checkRCIError(raw []byte) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || (trimmed[0] != '{' && trimmed[0] != '[') {
+		return nil
+	}
+	if !containsFoldASCII(trimmed, `"error"`) {
 		return nil
 	}
 	var v any
@@ -344,6 +350,31 @@ func checkRCIError(raw []byte) error {
 		return &RCIError{Message: msg}
 	}
 	return nil
+}
+
+// containsFoldASCII проверяет наличие ASCII-подстроки needle (в нижнем регистре) без аллокаций.
+func containsFoldASCII(haystack []byte, needle string) bool {
+	n := len(needle)
+	if n == 0 || len(haystack) < n {
+		return false
+	}
+	for i := 0; i <= len(haystack)-n; i++ {
+		match := true
+		for j := 0; j < n; j++ {
+			b := haystack[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != needle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
 }
 
 func findNestedError(v any) string {

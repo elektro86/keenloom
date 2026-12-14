@@ -1,15 +1,10 @@
 package api
 
 import (
-	"context"
-	"encoding/json"
-	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,7 +12,6 @@ import (
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
-	"github.com/nikpsov/keenloom/internal/netctrl"
 	"github.com/nikpsov/keenloom/internal/sysmon"
 	"github.com/nikpsov/keenloom/internal/updater"
 	"github.com/nikpsov/keenloom/internal/version"
@@ -75,9 +69,6 @@ func (h *SystemHandlers) SetDiagnostics(compMgr *components.Manager, logsDir, en
 }
 
 func (h *SystemHandlers) Resources(w http.ResponseWriter, r *http.Request) {
-	if h.sampler == nil {
-		h.sampler = sysmon.NewSampler(nil)
-	}
 	snap := h.sampler.Sample(r.Context())
 	writeJSON(w, http.StatusOK, snap)
 }
@@ -102,6 +93,7 @@ func NewSystemHandlers(
 		hooksInstalled: hooksInstalled,
 		startedAt:      time.Now(),
 		memInfoFn:      memInfoFn,
+		sampler:        sysmon.NewSampler(nil),
 	}
 }
 
@@ -165,380 +157,6 @@ func (h *SystemHandlers) Info(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *SystemHandlers) Policies(w http.ResponseWriter, r *http.Request) {
-	if h.opkgTun == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"policies": []ndms.PolicyInfo{},
-			"wans":     []ndms.WANInfo{},
-		})
-		return
-	}
-	policies, err := h.opkgTun.ListPolicies(r.Context())
-	if err != nil {
-		policies = []ndms.PolicyInfo{}
-	}
-	wans, err := h.opkgTun.ListWANs(r.Context())
-	if err != nil {
-		wans = []ndms.WANInfo{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"policies": policies,
-		"wans":     wans,
-	})
-}
-
-type externalHostCandidate struct {
-	Value  string `json:"value"`
-	Label  string `json:"label"`
-	Source string `json:"source"` // "wan" | "keendns" | "public"
-}
-
-func isTunnelIfaceID(id string) bool {
-	low := strings.ToLower(id)
-	for _, prefix := range []string{"opkgtun", "wireguard", "openvpn", "sstp", "ipsec", "l2tp", "pptp"} {
-		if strings.HasPrefix(low, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func fetchPublicIP(ctx context.Context) string {
-	client := &http.Client{Timeout: 3 * time.Second}
-	for _, u := range []string{"https://api.ipify.org", "https://ifconfig.me/ip", "https://icanhazip.com"} {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			continue
-		}
-		req.Header.Set("User-Agent", "keenloom/"+version.Version)
-		resp, err := client.Do(req)
-		if err != nil {
-			continue
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 128))
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			continue
-		}
-		ip := strings.TrimSpace(string(body))
-		if net.ParseIP(ip) != nil && net.ParseIP(ip).To4() != nil {
-			return ip
-		}
-	}
-	return ""
-}
-
-// ExternalHost определяет внешний IP роутера (WAN RCI + внешний fallback) и KeenDNS-домен.
-func (h *SystemHandlers) ExternalHost(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	var wanIP, keenDNS string
-
-	if h.opkgTun != nil {
-		if wans, err := h.opkgTun.ListWANs(ctx); err == nil {
-			// Сначала ищем подключённый физический WAN с белым IP (приоритет defaultgw).
-			for _, pass := range []int{0, 1, 2} {
-				for _, wn := range wans {
-					if !wn.Connected || wn.Address == "" || isTunnelIfaceID(wn.ID) {
-						continue
-					}
-					if pass == 0 && wn.DefaultGW && netctrl.IsPublicIPv4(wn.Address) {
-						wanIP = wn.Address
-						break
-					}
-					if pass == 1 && netctrl.IsPublicIPv4(wn.Address) {
-						wanIP = wn.Address
-						break
-					}
-					if pass == 2 && wn.DefaultGW {
-						wanIP = wn.Address
-						break
-					}
-				}
-				if wanIP != "" {
-					break
-				}
-			}
-			// Если не нашли с defaultgw — берём любой подключённый физический WAN.
-			if wanIP == "" {
-				for _, wn := range wans {
-					if wn.Connected && wn.Address != "" && !isTunnelIfaceID(wn.ID) {
-						wanIP = wn.Address
-						break
-					}
-				}
-			}
-		}
-		keenDNS = h.opkgTun.GetKeenDNS(ctx)
-	}
-
-	publicIP := wanIP
-	behindNAT := false
-	if wanIP == "" || !netctrl.IsPublicIPv4(wanIP) {
-		if wanIP != "" {
-			behindNAT = true
-		}
-		if ext := fetchPublicIP(ctx); ext != "" {
-			publicIP = ext
-			if wanIP != "" && wanIP != ext {
-				behindNAT = true
-			}
-		}
-	}
-
-	var candidates []externalHostCandidate
-	seen := map[string]bool{}
-	addCand := func(val, label, src string) {
-		val = strings.TrimSpace(val)
-		if val == "" || seen[val] {
-			return
-		}
-		seen[val] = true
-		candidates = append(candidates, externalHostCandidate{Value: val, Label: label, Source: src})
-	}
-
-	if wanIP != "" && netctrl.IsPublicIPv4(wanIP) {
-		addCand(wanIP, "Белый WAN IP", "wan")
-	}
-	if keenDNS != "" {
-		addCand(keenDNS, "KeenDNS / Netcraze", "keendns")
-	}
-	if publicIP != "" && netctrl.IsPublicIPv4(publicIP) {
-		addCand(publicIP, "Внешний IP (интернет)", "public")
-	}
-
-	recommended := ""
-	if len(candidates) > 0 {
-		recommended = candidates[0].Value
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"recommended": recommended,
-		"wanIp":       wanIP,
-		"publicIp":    publicIP,
-		"keendns":     keenDNS,
-		"behindNat":   behindNAT,
-		"candidates":  candidates,
-	})
-}
-
-// DNSInfo возвращает сведения о домашнем DNS роутера (Bridge0, opkg dns-override, локальные слушатели).
-func (h *SystemHandlers) DNSInfo(w http.ResponseWriter, r *http.Request) {
-	if h.opkgTun == nil {
-		writeJSON(w, http.StatusOK, ndms.RouterDNSInfo{})
-		return
-	}
-	writeJSON(w, http.StatusOK, h.opkgTun.DetectRouterDNS(r.Context()))
-}
-
-func (h *SystemHandlers) GetSettings(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, h.settings.Get())
-}
-
-func (h *SystemHandlers) PatchSettings(w http.ResponseWriter, r *http.Request) {
-	var patch struct {
-		ListenPort       *int    `json:"listenPort"`
-		FeedURL          *string `json:"feedUrl"`
-		CoresManifestURL *string `json:"coresManifestUrl"`
-		UpdateBranch     *string `json:"updateBranch"`
-		GitHubRepo       *string `json:"githubRepo"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&patch); err != nil {
-		writeError(w, http.StatusBadRequest, "некорректный JSON настроек", "BAD_REQUEST")
-		return
-	}
-
-	prev := h.settings.Get()
-	updated, err := h.settings.Update(func(s *config.Settings) {
-		if patch.ListenPort != nil {
-			s.ListenPort = *patch.ListenPort
-		}
-		if patch.FeedURL != nil {
-			s.FeedURL = *patch.FeedURL
-		}
-		if patch.CoresManifestURL != nil {
-			s.CoresManifestURL = *patch.CoresManifestURL
-		}
-		if patch.UpdateBranch != nil {
-			s.UpdateBranch = *patch.UpdateBranch
-		}
-		if patch.GitHubRepo != nil {
-			s.GitHubRepo = *patch.GitHubRepo
-		}
-	})
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR")
-		return
-	}
-
-	h.sse.Publish("settings.updated", updated)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"settings":        updated,
-		"restartRequired": updated.ListenPort != prev.ListenPort,
-	})
-}
-
-func (h *SystemHandlers) ListUpdateBranches(w http.ResponseWriter, r *http.Request) {
-	if h.updater == nil {
-		writeError(w, http.StatusServiceUnavailable, "updater не инициализирован", "UNAVAILABLE")
-		return
-	}
-	cfg := h.settings.Get()
-	branches, err := h.updater.ListBranches(r.Context(), cfg.GitHubRepo)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error(), "BRANCHES_FETCH_FAILED")
-		return
-	}
-	activeBranch := strings.TrimSpace(cfg.UpdateBranch)
-	if activeBranch == "" {
-		activeBranch = "main"
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"repo":         cfg.GitHubRepo,
-		"activeBranch": activeBranch,
-		"branches":     branches,
-	})
-}
-
-func (h *SystemHandlers) CheckUpdate(w http.ResponseWriter, r *http.Request) {
-	if h.updater == nil {
-		writeError(w, http.StatusServiceUnavailable, "updater не инициализирован", "UNAVAILABLE")
-		return
-	}
-	cfg := h.settings.Get()
-	branch := strings.TrimSpace(r.URL.Query().Get("branch"))
-	if branch == "" {
-		branch = cfg.UpdateBranch
-	}
-	cacheKey := branch
-	if cacheKey == "" {
-		cacheKey = "main"
-	}
-	useCache := r.URL.Query().Get("cached") == "1" || r.URL.Query().Get("cached") == "true"
-	if useCache {
-		h.cacheMu.Lock()
-		if entry, ok := h.updateCache[cacheKey]; ok && time.Since(entry.fetchedAt) < time.Hour {
-			h.cacheMu.Unlock()
-			writeJSON(w, http.StatusOK, entry.info)
-			return
-		}
-		h.cacheMu.Unlock()
-	}
-
-	info, err := h.updater.CheckBranch(r.Context(), cfg.FeedURL, cfg.GitHubRepo, branch)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error(), "UPDATE_CHECK_FAILED")
-		return
-	}
-	h.cacheMu.Lock()
-	if h.updateCache == nil {
-		h.updateCache = make(map[string]cachedUpdateCheck)
-	}
-	h.updateCache[cacheKey] = cachedUpdateCheck{info: info, fetchedAt: time.Now()}
-	if !useCache && h.changelogCache != nil {
-		delete(h.changelogCache, cacheKey)
-	}
-	h.cacheMu.Unlock()
-	writeJSON(w, http.StatusOK, info)
-}
-
-func (h *SystemHandlers) UpdateChangelog(w http.ResponseWriter, r *http.Request) {
-	if h.updater == nil {
-		writeError(w, http.StatusServiceUnavailable, "updater не инициализирован", "UNAVAILABLE")
-		return
-	}
-	cfg := h.settings.Get()
-	branch := strings.TrimSpace(r.URL.Query().Get("branch"))
-	if branch == "" {
-		branch = strings.TrimSpace(cfg.UpdateBranch)
-	}
-	if branch == "" {
-		branch = "main"
-	}
-	h.cacheMu.Lock()
-	if entry, ok := h.changelogCache[branch]; ok && time.Since(entry.fetchedAt) < 3*time.Minute {
-		h.cacheMu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{
-			"branch":   branch,
-			"markdown": entry.markdown,
-		})
-		return
-	}
-	h.cacheMu.Unlock()
-
-	md, err := h.updater.FetchChangelog(r.Context(), cfg.GitHubRepo, branch)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error(), "CHANGELOG_FETCH_FAILED")
-		return
-	}
-	h.cacheMu.Lock()
-	if h.changelogCache == nil {
-		h.changelogCache = make(map[string]cachedChangelog)
-	}
-	h.changelogCache[branch] = cachedChangelog{markdown: md, fetchedAt: time.Now()}
-	h.cacheMu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"branch":   branch,
-		"markdown": md,
-	})
-}
-
-func (h *SystemHandlers) ApplyUpdate(w http.ResponseWriter, r *http.Request) {
-	if h.updater == nil {
-		writeError(w, http.StatusServiceUnavailable, "updater не инициализирован", "UNAVAILABLE")
-		return
-	}
-	var req struct {
-		Branch     string `json:"branch"`
-		Force      bool   `json:"force"`
-		SaveBranch *bool  `json:"saveBranch"`
-	}
-	if r.Body != nil {
-		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req)
-	}
-
-	cfg := h.settings.Get()
-	branch := strings.TrimSpace(req.Branch)
-	if branch == "" {
-		branch = cfg.UpdateBranch
-	}
-
-	info, err := h.updater.CheckBranch(r.Context(), cfg.FeedURL, cfg.GitHubRepo, branch)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error(), "UPDATE_CHECK_FAILED")
-		return
-	}
-
-	wantSave := req.SaveBranch == nil || *req.SaveBranch
-	if wantSave && req.Branch != "" {
-		norm := branch
-		if norm == "main" {
-			norm = ""
-		}
-		if norm != cfg.UpdateBranch {
-			if updated, uerr := h.settings.Update(func(s *config.Settings) {
-				s.UpdateBranch = norm
-			}); uerr == nil {
-				h.sse.Publish("settings.updated", updated)
-			}
-		}
-	}
-
-	if !info.UpdateAvailable && !req.Force {
-		writeJSON(w, http.StatusOK, map[string]any{"updated": false, "message": "установлена актуальная версия"})
-		return
-	}
-	if err := h.updater.DownloadAndApply(r.Context(), info); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "UPDATE_APPLY_FAILED")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"updated": true,
-		"version": info.LatestVersion,
-		"branch":  info.Branch,
-		"message": "обновление запущено, панель перезапустится через несколько секунд",
-	})
-}
-
 func (h *SystemHandlers) RestartService(w http.ResponseWriter, _ *http.Request) {
 	const initScript = "/opt/etc/init.d/S99keenloom"
 	if _, err := os.Stat(initScript); err != nil {
@@ -550,6 +168,7 @@ func (h *SystemHandlers) RestartService(w http.ResponseWriter, _ *http.Request) 
 		writeError(w, http.StatusInternalServerError, err.Error(), "RESTART_FAILED")
 		return
 	}
+	go func() { _ = cmd.Wait() }()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"restarting": true,
 		"message":    "перезапуск службы keenloom запущен",

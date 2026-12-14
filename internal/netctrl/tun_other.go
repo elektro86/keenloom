@@ -14,3 +14,8 @@ func OpenTUN(_ string) (*os.File, error) {
 func IsTUNHeld(_ string) bool {
 	return false
 }
+
+// HeldTUNInterfaces возвращает множество TUN-интерфейсов, удерживаемых другими процессами (только Linux).
+func HeldTUNInterfaces() map[string]bool {
+	return nil
+}

@@ -113,7 +113,7 @@ func main() {
 	if runtime.GOOS != "linux" {
 		coreDir = filepath.Join(paths.DataDir, "cores")
 	}
-	coreMgr := cores.NewManager(coreDir, "", "", nil)
+	coreMgr := cores.NewManager(coreDir, "", config.DefaultCoresPublicKey, nil)
 	ipkUpdater := updater.NewUpdater(coreMgr.Arch(), nil)
 	fwMgr := netctrl.NewFirewallManager(netctrl.DefaultNetfilterHook, filepath.Join(paths.RunDir, "netfilter.lock"))
 
@@ -157,10 +157,12 @@ func main() {
 		EntwareArch:       coreMgr.Arch(),
 	})
 
+	// WriteTimeout намеренно не задан: SSE-поток (/api/events) держит соединение открытым долго.
 	httpSrv := &http.Server{
 		Addr:              listenAddr,
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
@@ -207,21 +209,8 @@ func runCleanup(paths config.Paths) {
 		TokenFile: paths.RCITokenFile(),
 	})
 	opkgMgr := ndms.NewOpkgTunManager(rci, netctrl.IsTUNHeld)
-	// Снимаем маршруты Хаба/Узла (включая ViaEndpointRoute на внешний туннель), если конфиг Хаба присутствует.
-	if hubStore, err := hub.NewStore(filepath.Join(paths.ModuleDir(hub.ModuleID), "config.json")); err == nil {
-		hcfg := hubStore.Get()
-		if hcfg.Hub != nil && hcfg.Hub.WG != nil && hcfg.Hub.WG.NDMSIface != "" {
-			_ = opkgMgr.SyncRoutes(ctx, hcfg.Hub.WG.NDMSIface, nil, hcfg.Hub.AppliedRoutes[hcfg.Hub.WG.NDMSIface])
-		}
-		if hcfg.Spoke != nil {
-			if hcfg.Spoke.ViaExitIface != "" && hcfg.Spoke.ViaEndpointRoute != "" {
-				_ = opkgMgr.RemoveRoute(ctx, hcfg.Spoke.ViaEndpointRoute, hcfg.Spoke.ViaExitIface)
-			}
-			if hcfg.Spoke.NDMSIface != "" {
-				_ = opkgMgr.SyncRoutes(ctx, hcfg.Spoke.NDMSIface, nil, hcfg.Spoke.AppliedRoutes)
-			}
-		}
-	}
+	// Снимаем маршруты и интерфейсы Хаба/Узла через сам модуль hub (не залезая в его схему конфига).
+	hub.Cleanup(ctx, paths.ModuleDir(hub.ModuleID), opkgMgr)
 
 	if ifaces, err := opkgMgr.ListInterfaces(ctx); err == nil {
 		for name, item := range ifaces {

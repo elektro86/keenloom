@@ -142,8 +142,12 @@ func RenderNetfilterHookAll(rules []ServerFirewallRule, hubRules []HubFirewallRu
 		b.WriteString("fi\n\n")
 	}
 
+	// Определяем поддержку флага -w один раз при старте скрипта, чтобы не запускать
+	// iptables дважды на каждом терминальном -D внутри ensure_top_rule/drop_rule.
+	b.WriteString("IPT_W=\"-w\"\n")
+	b.WriteString("\"$IPT\" -w -L -n >/dev/null 2>&1 || IPT_W=\"\"\n")
 	b.WriteString("ipt() {\n")
-	b.WriteString("    \"$IPT\" -w \"$@\" 2>/dev/null || \"$IPT\" \"$@\" 2>/dev/null\n")
+	b.WriteString("    \"$IPT\" $IPT_W \"$@\" 2>/dev/null\n")
 	b.WriteString("}\n\n")
 
 	// На Keenetic NDMS при пересборке фаервола может опустить существующие правила ниже
@@ -198,6 +202,7 @@ func RenderNetfilterHookAll(rules []ServerFirewallRule, hubRules []HubFirewallRu
 				fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -o %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -m comment --comment %s -j ACCEPT\n", r.KernelIface, tag)
 				if strings.EqualFold(strings.TrimSpace(r.AccessMode), "internet") {
+					// 10.0.0.0/8 намеренно не блокируется: в ней живут туннельные подсети и CGNAT провайдеров.
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -d 172.16.0.0/12 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					fmt.Fprintf(&b, "        ensure_top_rule filter FORWARD -i %s -d 192.168.0.0/16 -m comment --comment %s -j REJECT\n", r.KernelIface, tag)
 					if doIntercept && dnsIP != "" && dnsPort != "" && dnsPort != "53" {

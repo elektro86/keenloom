@@ -131,6 +131,9 @@ func (s *SpoolReader) Drain() ([]Event, error) {
 	if info.Size() < s.offset {
 		s.offset = 0
 	}
+	if info.Size() == s.offset {
+		return nil, nil
+	}
 	if _, err := f.Seek(s.offset, io.SeekStart); err != nil {
 		return nil, err
 	}

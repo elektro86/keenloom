@@ -18,13 +18,13 @@ STOP_WAIT=60
 is_running() {
     if [ -r "$PID_FILE" ]; then
         pid="$(cat "$PID_FILE" 2>/dev/null)"
-        if [ -n "$pid" ] && [ -d "/proc/$pid" ] && grep -q "$NAME" "/proc/$pid/cmdline" 2>/dev/null; then
+        if [ -n "$pid" ] && [ -d "/proc/$pid" ] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "$BIN"; then
             echo "$pid"
             return 0
         fi
     fi
     for pid in $(pidof "$NAME" 2>/dev/null); do
-        if [ -d "/proc/$pid" ] && grep -q "$BIN" "/proc/$pid/cmdline" 2>/dev/null; then
+        if [ -d "/proc/$pid" ] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "$BIN"; then
             echo "$pid"
             return 0
         fi
@@ -33,7 +33,7 @@ is_running() {
 }
 
 get_lan_ip() {
-    ip="$(/opt/sbin/ip -4 addr show br0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -n 1)"
+    ip="$(ip -4 addr show br0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | head -n 1)"
     if [ -z "$ip" ]; then
         ip="192.168.1.1"
     fi

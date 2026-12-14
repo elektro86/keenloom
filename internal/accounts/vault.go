@@ -23,11 +23,13 @@ const aadPrefix = "keenloom-account-v1:"
 var ErrNotFound = errors.New("аккаунт не найден")
 
 // Vault хранит аккаунты VK/MAX: метаданные в index.json, секреты в <id>.enc (AES-256-GCM).
+// Формат <id>.enc: [12B nonce][ciphertext + 16B GCM tag] с AAD "keenloom-account-v1:<id>".
 type Vault struct {
 	mu      sync.RWMutex
 	dir     string
 	keyFile string
 	key     []byte
+	aead    cipher.AEAD
 	meta    map[string]AccountMeta
 }
 
@@ -39,10 +41,19 @@ func NewVault(accountsDir, keyFile string) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("aes cipher: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("aes gcm: %w", err)
+	}
 	v := &Vault{
 		dir:     accountsDir,
 		keyFile: keyFile,
 		key:     key,
+		aead:    gcm,
 		meta:    make(map[string]AccountMeta),
 	}
 	if err := v.loadIndex(); err != nil {
@@ -108,40 +119,26 @@ func (v *Vault) saveIndexLocked() error {
 	return config.WriteFileAtomic(v.indexPath(), append(raw, '\n'), 0o600)
 }
 
+// encrypt кодирует секрет в [12B nonce][ciphertext+16B GCM tag] с AAD "keenloom-account-v1:<id>".
 func (v *Vault) encrypt(id string, secret AccountSecret) ([]byte, error) {
 	plain, err := json.Marshal(secret)
 	if err != nil {
 		return nil, err
 	}
-	block, err := aes.NewCipher(v.key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
+	nonce := make([]byte, v.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, plain, []byte(aadPrefix+id)), nil
+	return v.aead.Seal(nonce, nonce, plain, []byte(aadPrefix+id)), nil
 }
 
+// decrypt расшифровывает <id>.enc, проверяя AAD "keenloom-account-v1:<id>".
 func (v *Vault) decrypt(id string, blob []byte) (AccountSecret, error) {
-	block, err := aes.NewCipher(v.key)
-	if err != nil {
-		return AccountSecret{}, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return AccountSecret{}, err
-	}
-	ns := gcm.NonceSize()
-	if len(blob) < ns+gcm.Overhead() {
+	ns := v.aead.NonceSize()
+	if len(blob) < ns+v.aead.Overhead() {
 		return AccountSecret{}, errors.New("corrupted encrypted account")
 	}
-	plain, err := gcm.Open(nil, blob[:ns], blob[ns:], []byte(aadPrefix+id))
+	plain, err := v.aead.Open(nil, blob[:ns], blob[ns:], []byte(aadPrefix+id))
 	if err != nil {
 		return AccountSecret{}, fmt.Errorf("decrypt account %s: %w", id, err)
 	}
@@ -236,6 +233,11 @@ func (v *Vault) Save(id, label string, secret AccountSecret) (AccountMeta, error
 	}
 	v.meta[id] = meta
 	if err := v.saveIndexLocked(); err != nil {
+		if existed {
+			v.meta[id] = prev
+		} else {
+			delete(v.meta, id)
+		}
 		return AccountMeta{}, err
 	}
 	return meta, nil
@@ -264,20 +266,29 @@ func (v *Vault) MutateSecret(id string, fn func(*AccountSecret)) error {
 	return config.WriteFileAtomic(v.encPath(id), nextBlob, 0o600)
 }
 
+// UpdateStatus обновляет статус проверки аккаунта.
+// Не пишет index.json на flash, если Status и LastError не изменились (защита flash при частых TURN-обновлениях).
 func (v *Vault) UpdateStatus(id, status, lastErr string) (AccountMeta, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	m, ok := v.meta[id]
+	prev, ok := v.meta[id]
 	if !ok {
 		return AccountMeta{}, ErrNotFound
 	}
+	changed := prev.Status != status || prev.LastError != lastErr
+	m := prev
 	m.Status = status
 	m.LastError = lastErr
 	m.LastChecked = time.Now()
-	m.UpdatedAt = m.LastChecked
+	if changed {
+		m.UpdatedAt = m.LastChecked
+	}
 	v.meta[id] = m
-	if err := v.saveIndexLocked(); err != nil {
-		return AccountMeta{}, err
+	if changed {
+		if err := v.saveIndexLocked(); err != nil {
+			v.meta[id] = prev
+			return AccountMeta{}, err
+		}
 	}
 	return m, nil
 }
@@ -285,7 +296,7 @@ func (v *Vault) UpdateStatus(id, status, lastErr string) (AccountMeta, error) {
 func (v *Vault) Rename(id, label string) (AccountMeta, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	m, ok := v.meta[id]
+	prev, ok := v.meta[id]
 	if !ok {
 		return AccountMeta{}, ErrNotFound
 	}
@@ -293,10 +304,12 @@ func (v *Vault) Rename(id, label string) (AccountMeta, error) {
 	if label == "" {
 		return AccountMeta{}, errors.New("метка не может быть пустой")
 	}
+	m := prev
 	m.Label = label
 	m.UpdatedAt = time.Now()
 	v.meta[id] = m
 	if err := v.saveIndexLocked(); err != nil {
+		v.meta[id] = prev
 		return AccountMeta{}, err
 	}
 	return m, nil

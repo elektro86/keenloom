@@ -20,7 +20,9 @@ func LoginFromContext(ctx context.Context) string {
 func RequireSession(sessions *SessionStore, devNoAuth bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isMutatingMethod(r.Method) && !sameOriginAllowed(r) {
-			http.Error(w, `{"error":"forbidden origin"}`, http.StatusForbidden)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"forbidden origin","code":"FORBIDDEN_ORIGIN"}`))
 			return
 		}
 		if devNoAuth {

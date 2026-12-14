@@ -185,7 +185,8 @@ func (m *Manager) pollMRTTAdminPasswords(ctx context.Context, inst engines.Insta
 	client := &http.Client{
 		Timeout: presencePollTimeout,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // loopback self-signed cert
+			DisableKeepAlives: true,
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, // loopback self-signed cert
 		},
 	}
 	url := fmt.Sprintf("https://127.0.0.1:%d/admin/passwords", port)
@@ -210,6 +211,7 @@ func (m *Manager) pollQWDTTUnixPasswords(ctx context.Context, inst engines.Insta
 	client := &http.Client{
 		Timeout: presencePollTimeout,
 		Transport: &http.Transport{
+			DisableKeepAlives: true,
 			DialContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
 				return dialer.DialContext(dctx, "unix", sockPath)
 			},

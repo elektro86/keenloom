@@ -1,0 +1,257 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"strings"
+
+	"github.com/nikpsov/keenloom/internal/ndms"
+)
+
+// --- Управление узлами Хаба ---
+
+type AddNodeRequest struct {
+	Name              string `json:"name"`
+	Transport         string `json:"transport,omitempty"`
+	Profile           string `json:"profile,omitempty"`
+	AllowSpokeToSpoke bool   `json:"allowSpokeToSpoke"`
+}
+
+func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, string, error) {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil {
+		return HubNode{}, "", ErrNotConfigured
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return HubNode{}, "", errors.New("укажите имя узла")
+	}
+	if cfg.Hub.WG == nil || !cfg.Hub.WG.Enabled {
+		return HubNode{}, "", errors.New("интерфейс WireGuard Хаба не инициализирован")
+	}
+	tunIP, err := allocateNextNodeIP(cfg.Hub.HubSubnet, cfg.Hub.Nodes)
+	if err != nil {
+		return HubNode{}, "", err
+	}
+
+	priv, pub, err := GenerateWGKeyPair()
+	if err != nil {
+		return HubNode{}, "", err
+	}
+
+	node := HubNode{
+		ID:                "n-" + randomHex(4),
+		Name:              name,
+		Enabled:           true,
+		Transport:         TransportNDMSWG,
+		TunnelIP:          tunIP,
+		Profile:           normalizeProfile(req.Profile),
+		AllowSpokeToSpoke: req.AllowSpokeToSpoke,
+		Token:             randomToken(24),
+		WGPrivateKey:      priv,
+		WGPublicKey:       pub,
+	}
+
+	cfg.Hub.Nodes = append(cfg.Hub.Nodes, node)
+	if err := m.store.Save(cfg); err != nil {
+		return HubNode{}, "", err
+	}
+	if err := m.applyHubRuntime(ctx); err != nil {
+		log.Printf("[hub] applyHubRuntime after AddNode: %v", err)
+	}
+	invite, err := m.buildInvite(cfg.Hub, node)
+	if err != nil {
+		return node, "", err
+	}
+	m.publish("hub.node.changed", map[string]any{"nodeId": node.ID})
+	return node, invite, nil
+}
+
+type UpdateNodeRequest struct {
+	Name              *string  `json:"name,omitempty"`
+	Enabled           *bool    `json:"enabled,omitempty"`
+	Profile           *string  `json:"profile,omitempty"`
+	AllowSpokeToSpoke *bool    `json:"allowSpokeToSpoke,omitempty"`
+	ApprovedSubnets   []string `json:"approvedSubnets,omitempty"`
+	HasApproved       bool     `json:"hasApproved,omitempty"`
+	VirtualSubnet     *string  `json:"virtualSubnet,omitempty"`
+}
+
+func (m *Manager) UpdateNode(ctx context.Context, nodeID string, req UpdateNodeRequest) (HubNode, error) {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil {
+		return HubNode{}, ErrNotConfigured
+	}
+	idx := findNodeIdx(cfg.Hub.Nodes, nodeID)
+	if idx < 0 {
+		return HubNode{}, ErrNodeNotFound
+	}
+	n := &cfg.Hub.Nodes[idx]
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		n.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.Enabled != nil {
+		n.Enabled = *req.Enabled
+	}
+	if req.Profile != nil {
+		n.Profile = normalizeProfile(*req.Profile)
+	}
+	if req.AllowSpokeToSpoke != nil {
+		n.AllowSpokeToSpoke = *req.AllowSpokeToSpoke
+	}
+	if req.HasApproved || req.ApprovedSubnets != nil {
+		n.ApprovedSubnets = filterSafeSubnets(req.ApprovedSubnets, cfg.Hub.LocalSubnets)
+	}
+	if req.VirtualSubnet != nil {
+		vs := strings.TrimSpace(*req.VirtualSubnet)
+		if vs == "" {
+			n.VirtualSubnet = ""
+		} else if canon, _, _, err := ndms.NormalizeNetworkCIDR(vs); err == nil {
+			n.VirtualSubnet = canon
+		}
+	}
+	saved := *n
+	if err := m.store.Save(cfg); err != nil {
+		return HubNode{}, err
+	}
+	if err := m.applyHubRuntime(ctx); err != nil {
+		return saved, err
+	}
+	m.publish("hub.node.changed", map[string]any{"nodeId": nodeID})
+	return saved, nil
+}
+
+func (m *Manager) ApproveNodeSubnets(ctx context.Context, nodeID string, approve bool) (HubNode, error) {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil {
+		return HubNode{}, ErrNotConfigured
+	}
+	idx := findNodeIdx(cfg.Hub.Nodes, nodeID)
+	if idx < 0 {
+		return HubNode{}, ErrNodeNotFound
+	}
+	n := &cfg.Hub.Nodes[idx]
+	if approve {
+		combined := append(append([]string(nil), n.ApprovedSubnets...), n.PendingSubnets...)
+		n.ApprovedSubnets = filterSafeSubnets(combined, cfg.Hub.LocalSubnets)
+	}
+	n.PendingSubnets = nil
+	saved := *n
+	if err := m.store.Save(cfg); err != nil {
+		return HubNode{}, err
+	}
+	if err := m.applyHubRuntime(ctx); err != nil {
+		return saved, err
+	}
+	m.publish("hub.node.changed", map[string]any{"nodeId": nodeID})
+	return saved, nil
+}
+
+func (m *Manager) DeleteNode(ctx context.Context, nodeID string) error {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil {
+		return ErrNotConfigured
+	}
+	idx := findNodeIdx(cfg.Hub.Nodes, nodeID)
+	if idx < 0 {
+		return ErrNodeNotFound
+	}
+	removedPubKey := cfg.Hub.Nodes[idx].WGPublicKey
+	cfg.Hub.Nodes = append(cfg.Hub.Nodes[:idx], cfg.Hub.Nodes[idx+1:]...)
+	if err := m.store.Save(cfg); err != nil {
+		return err
+	}
+	if cfg.Hub.WG != nil && cfg.Hub.WG.NDMSIface != "" && removedPubKey != "" && m.pctx.OpkgTun != nil {
+		_ = m.pctx.OpkgTun.SyncWireGuardPeers(ctx, cfg.Hub.WG.NDMSIface, buildWGHubPeers(cfg.Hub), []string{removedPubKey})
+	}
+	if err := m.applyHubRuntime(ctx); err != nil {
+		return err
+	}
+	m.publish("hub.node.changed", map[string]any{"nodeId": nodeID, "removed": true})
+	return nil
+}
+
+func (m *Manager) NodeInvite(nodeID string) (string, error) {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil {
+		return "", ErrNotConfigured
+	}
+	idx := findNodeIdx(cfg.Hub.Nodes, nodeID)
+	if idx < 0 {
+		return "", ErrNodeNotFound
+	}
+	return m.buildInvite(cfg.Hub, cfg.Hub.Nodes[idx])
+}
+
+func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
+	hubTunIP, _, err := ndms.CIDRToIPMask(hubCfg.HubSubnet)
+	if err != nil {
+		return "", err
+	}
+	_, _, pin, err := EnsureHubTLS(m.stateDir, hubTunIP)
+	if err != nil {
+		return "", err
+	}
+	var hubLanIP string
+	if m.pctx.OpkgTun != nil {
+		hubLanIP = m.pctx.OpkgTun.GetHomeBridgeIP(context.Background())
+	}
+	p := InvitePayload{
+		HubName:    hubCfg.Name,
+		NodeName:   node.Name,
+		Host:       hubCfg.ExternalHost,
+		HubLanIP:   hubLanIP,
+		Transport:  TransportNDMSWG,
+		HubTunIP:   hubTunIP,
+		NodeTunIP:  node.TunnelIP + "/32",
+		CtrlPort:   hubCfg.ControlPort,
+		CtrlPin:    pin,
+		NodeToken:  node.Token,
+		HubSubnets: hubCfg.LocalSubnets,
+		Profile:    node.Profile,
+	}
+	if hubCfg.WG != nil {
+		p.Port = hubCfg.WG.ListenPort
+		p.WGPrivateKey = node.WGPrivateKey
+		p.WGHubPubKey = hubCfg.WG.PublicKey
+		p.ASC = hubCfg.WG.EffectiveASC()
+	}
+	return EncodeInvite(p)
+}
+
+func allocateNextNodeIP(hubSubnet string, nodes []HubNode) (string, error) {
+	ip, ipNet, err := net.ParseCIDR(hubSubnet)
+	if err != nil || ip.To4() == nil {
+		return "", fmt.Errorf("некорректная подсеть Хаба: %s", hubSubnet)
+	}
+	used := map[string]bool{}
+	base := ipNet.IP.To4()
+	gw := net.IPv4(base[0], base[1], base[2], 1).String()
+	used[gw] = true
+	used[ip.To4().String()] = true
+	for _, n := range nodes {
+		used[n.TunnelIP] = true
+	}
+	for host := 2; host <= 254; host++ {
+		cand := net.IPv4(base[0], base[1], base[2], byte(host))
+		if !ipNet.Contains(cand) {
+			break
+		}
+		if !used[cand.String()] {
+			return cand.String(), nil
+		}
+	}
+	return "", errors.New("в подсети Хаба не осталось свободных адресов")
+}
+
+func findNodeIdx(nodes []HubNode, id string) int {
+	for i := range nodes {
+		if nodes[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}

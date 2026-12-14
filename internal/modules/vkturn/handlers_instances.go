@@ -100,10 +100,31 @@ func (h *instanceHandlers) Delete(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
+func instanceErrorStatus(err error) int {
+	if errors.Is(err, instances.ErrNotFound) {
+		return http.StatusNotFound
+	}
+	return http.StatusBadRequest
+}
+
+func (h *instanceHandlers) appendUserLinkQR(resp map[string]any, id, uid, link string) {
+	resp["link"] = link
+	if png, qErr := qrcode.Encode(link, qrcode.Medium, 256); qErr == nil {
+		resp["qrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	}
+	if iosLink, iosLabel, ok := h.mgr.UserAltLink(id, uid); ok {
+		resp["iosLink"] = iosLink
+		resp["iosLinkLabel"] = iosLabel
+		if png, qErr := qrcode.Encode(iosLink, qrcode.Medium, 256); qErr == nil {
+			resp["iosQrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+		}
+	}
+}
+
 func (h *instanceHandlers) Start(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := h.mgr.Start(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "START_FAILED")
+		writeError(w, instanceErrorStatus(err), err.Error(), "START_FAILED")
 		return
 	}
 	if inst, ok := h.mgr.Store().Get(id); ok {
@@ -126,7 +147,7 @@ func (h *instanceHandlers) Stop(w http.ResponseWriter, r *http.Request) {
 func (h *instanceHandlers) Restart(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := h.mgr.Start(r.Context(), id); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "RESTART_FAILED")
+		writeError(w, instanceErrorStatus(err), err.Error(), "RESTART_FAILED")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -189,17 +210,7 @@ func (h *instanceHandlers) RotateUserKey(w http.ResponseWriter, r *http.Request)
 	}
 	resp := map[string]any{"user": updated}
 	if link, lerr := h.mgr.UserLink(id, uid); lerr == nil {
-		resp["link"] = link
-		if png, qErr := qrcode.Encode(link, qrcode.Medium, 256); qErr == nil {
-			resp["qrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-		}
-	}
-	if iosLink, iosLabel, ok := h.mgr.UserAltLink(id, uid); ok {
-		resp["iosLink"] = iosLink
-		resp["iosLinkLabel"] = iosLabel
-		if png, qErr := qrcode.Encode(iosLink, qrcode.Medium, 256); qErr == nil {
-			resp["iosQrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-		}
+		h.appendUserLinkQR(resp, id, uid, link)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -208,7 +219,7 @@ func (h *instanceHandlers) DeleteUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	uid := r.PathValue("uid")
 	if err := h.mgr.DeleteUser(r.Context(), id, uid); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "DEL_USER_FAILED")
+		writeError(w, instanceErrorStatus(err), err.Error(), "DEL_USER_FAILED")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
@@ -219,19 +230,10 @@ func (h *instanceHandlers) UserLink(w http.ResponseWriter, r *http.Request) {
 	uid := r.PathValue("uid")
 	link, err := h.mgr.UserLink(id, uid)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "LINK_FAILED")
+		writeError(w, instanceErrorStatus(err), err.Error(), "LINK_FAILED")
 		return
 	}
-	resp := map[string]any{"link": link}
-	if png, qErr := qrcode.Encode(link, qrcode.Medium, 256); qErr == nil {
-		resp["qrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-	}
-	if iosLink, iosLabel, ok := h.mgr.UserAltLink(id, uid); ok {
-		resp["iosLink"] = iosLink
-		resp["iosLinkLabel"] = iosLabel
-		if png, qErr := qrcode.Encode(iosLink, qrcode.Medium, 256); qErr == nil {
-			resp["iosQrDataUrl"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
-		}
-	}
+	resp := map[string]any{}
+	h.appendUserLinkQR(resp, id, uid, link)
 	writeJSON(w, http.StatusOK, resp)
 }

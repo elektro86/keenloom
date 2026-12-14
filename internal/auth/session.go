@@ -89,10 +89,26 @@ func (s *SessionStore) Delete(token string) {
 	s.mu.Unlock()
 }
 
+const maxSessions = 64
+
 func (s *SessionStore) pruneLocked(now time.Time) {
 	for k, v := range s.sessions {
 		if !now.Before(v.ExpiresAt) {
 			delete(s.sessions, k)
 		}
+	}
+	for len(s.sessions) >= maxSessions {
+		var oldestKey string
+		var oldestExp time.Time
+		for k, v := range s.sessions {
+			if oldestKey == "" || v.ExpiresAt.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = v.ExpiresAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(s.sessions, oldestKey)
 	}
 }

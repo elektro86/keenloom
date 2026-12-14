@@ -16,6 +16,8 @@ import (
 
 const (
 	linkPrefix = "mrtt://"
+	// ВНИМАНИЕ: опечатка "chiper" намеренная — это upstream-контракт формата mrtt://.
+	// Изменение этой строки сломает декодирование и генерацию всех ссылок mrtt://.
 	cipherSeed = "mrtt-chiper-key"
 )
 

@@ -22,6 +22,7 @@ var (
 )
 
 type managedModule struct {
+	lifecycleMu sync.Mutex // сериализует Init/Start/Stop/PurgeData конкретного модуля
 	mod         Module
 	initialized bool
 	running     bool
@@ -389,7 +390,11 @@ func (m *Manager) Uninstall(ctx context.Context, id string, purgeData bool) (Com
 	}
 
 	if purgeData {
-		if mm.initialized {
+		mm.lifecycleMu.Lock()
+		m.mu.RLock()
+		wasInit := mm.initialized
+		m.mu.RUnlock()
+		if wasInit {
 			if err := mm.mod.PurgeData(ctx); err != nil {
 				log.Printf("[components] purge %s: %v", id, err)
 			}
@@ -398,6 +403,7 @@ func (m *Manager) Uninstall(ctx context.Context, id string, purgeData bool) (Com
 		m.mu.Lock()
 		mm.initialized = false
 		m.mu.Unlock()
+		mm.lifecycleMu.Unlock()
 	}
 
 	if err := m.store.Set(id, ComponentRecord{Installed: false, Enabled: false}); err != nil {
@@ -452,6 +458,9 @@ func (m *Manager) activateModule(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 
+	mm.lifecycleMu.Lock()
+	defer mm.lifecycleMu.Unlock()
+
 	if err := os.MkdirAll(m.pctx.Paths.ModuleDir(id), 0o700); err != nil {
 		return fmt.Errorf("mkdir module %s: %w", id, err)
 	}
@@ -487,6 +496,9 @@ func (m *Manager) activateModule(ctx context.Context, id string) error {
 }
 
 func (m *Manager) deactivateModule(ctx context.Context, mm *managedModule, id string) error {
+	mm.lifecycleMu.Lock()
+	defer mm.lifecycleMu.Unlock()
+
 	m.mu.Lock()
 	wasRunning := mm.running
 	m.mu.Unlock()
@@ -507,29 +519,14 @@ func (m *Manager) deactivateModule(ctx context.Context, mm *managedModule, id st
 }
 
 func (m *Manager) activeDependents(targetID string) []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	var out []string
-	for _, id := range m.order {
-		if id == targetID {
-			continue
-		}
-		rec := m.store.Get(id)
-		if !rec.Installed || !rec.Enabled {
-			continue
-		}
-		desc := m.mods[id].mod.Descriptor()
-		for _, dep := range desc.Dependencies {
-			if dep == targetID {
-				out = append(out, desc.Name)
-				break
-			}
-		}
-	}
-	return out
+	return m.dependents(targetID, true)
 }
 
 func (m *Manager) installedDependents(targetID string) []string {
+	return m.dependents(targetID, false)
+}
+
+func (m *Manager) dependents(targetID string, activeOnly bool) []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []string
@@ -538,7 +535,7 @@ func (m *Manager) installedDependents(targetID string) []string {
 			continue
 		}
 		rec := m.store.Get(id)
-		if !rec.Installed {
+		if !rec.Installed || (activeOnly && !rec.Enabled) {
 			continue
 		}
 		desc := m.mods[id].mod.Descriptor()

@@ -74,48 +74,35 @@ func (fm *FirewallManager) ClearOwner(ownerID string) error {
 func (fm *FirewallManager) AllRules() []ServerFirewallRule {
 	fm.mu.Lock()
 	defer fm.mu.Unlock()
-	return fm.flattenLocked()
+	return flattenMap(fm.owners)
 }
 
 // AllHubRules возвращает детерминированный список всех активных правил Хаба.
 func (fm *FirewallManager) AllHubRules() []HubFirewallRule {
 	fm.mu.Lock()
 	defer fm.mu.Unlock()
-	return fm.flattenHubLocked()
+	return flattenMap(fm.hubOwners)
 }
 
-func (fm *FirewallManager) flattenLocked() []ServerFirewallRule {
-	keys := make([]string, 0, len(fm.owners))
-	for k := range fm.owners {
+func flattenMap[T any](m map[string][]T) []T {
+	keys := make([]string, 0, len(m))
+	for k := range m {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	var all []ServerFirewallRule
+	var all []T
 	for _, k := range keys {
-		all = append(all, fm.owners[k]...)
-	}
-	return all
-}
-
-func (fm *FirewallManager) flattenHubLocked() []HubFirewallRule {
-	keys := make([]string, 0, len(fm.hubOwners))
-	for k := range fm.hubOwners {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var all []HubFirewallRule
-	for _, k := range keys {
-		all = append(all, fm.hubOwners[k]...)
+		all = append(all, m[k]...)
 	}
 	return all
 }
 
 func (fm *FirewallManager) applyLocked() error {
 	if fm.applyFn != nil {
-		return fm.applyFn(fm.hookPath, fm.lockFile, fm.flattenLocked())
+		return fm.applyFn(fm.hookPath, fm.lockFile, flattenMap(fm.owners))
 	}
 	if fm.applyAllFn == nil {
 		return nil
 	}
-	return fm.applyAllFn(fm.hookPath, fm.lockFile, fm.flattenLocked(), fm.flattenHubLocked())
+	return fm.applyAllFn(fm.hookPath, fm.lockFile, flattenMap(fm.owners), flattenMap(fm.hubOwners))
 }

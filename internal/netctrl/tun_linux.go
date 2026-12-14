@@ -3,10 +3,11 @@
 package netctrl
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"syscall"
 	"unsafe"
 )
@@ -43,33 +44,80 @@ func OpenTUN(ifaceName string) (*os.File, error) {
 	return f, nil
 }
 
+// HeldTUNInterfaces возвращает множество имён TUN-интерфейсов, удерживаемых другими процессами.
+// Обходит /proc через os.ReadDir без сортировки glob и пропускает собственный PID до чтения fd/.
+func HeldTUNInterfaces() map[string]bool {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	myPID := strconv.Itoa(os.Getpid())
+	held := make(map[string]bool)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		pid := entry.Name()
+		if pid == myPID || !isAllDigits(pid) {
+			continue
+		}
+		fdDir := filepath.Join("/proc", pid, "fd")
+		fds, err := os.ReadDir(fdDir)
+		if err != nil {
+			continue
+		}
+		for _, fd := range fds {
+			target, err := os.Readlink(filepath.Join(fdDir, fd.Name()))
+			if err != nil || target != "/dev/net/tun" {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join("/proc", pid, "fdinfo", fd.Name()))
+			if err != nil {
+				continue
+			}
+			if name := parseFDInfoIface(raw); name != "" {
+				held[name] = true
+			}
+		}
+	}
+	return held
+}
+
 // IsTUNHeld проверяет через /proc/*/fdinfo/*, занят ли указанный TUN-интерфейс другим процессом.
 func IsTUNHeld(ifaceName string) bool {
 	if ifaceName == "" {
 		return false
 	}
-	want := "iff:\t" + ifaceName
-	pids, err := filepath.Glob("/proc/[0-9]*/fd/*")
-	if err != nil {
+	return HeldTUNInterfaces()[ifaceName]
+}
+
+// parseFDInfoIface извлекает точное имя интерфейса из строки "iff:\t<name>" в /proc/<pid>/fdinfo/<fd>.
+func parseFDInfoIface(raw []byte) string {
+	const prefix = "iff:\t"
+	for len(raw) > 0 {
+		var line []byte
+		if idx := bytes.IndexByte(raw, '\n'); idx >= 0 {
+			line = raw[:idx]
+			raw = raw[idx+1:]
+		} else {
+			line = raw
+			raw = nil
+		}
+		if bytes.HasPrefix(line, []byte(prefix)) {
+			return string(bytes.TrimSpace(line[len(prefix):]))
+		}
+	}
+	return ""
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
 		return false
 	}
-	myPID := fmt.Sprintf("/proc/%d/", os.Getpid())
-	for _, fdPath := range pids {
-		if strings.HasPrefix(fdPath, myPID) {
-			continue
-		}
-		target, err := os.Readlink(fdPath)
-		if err != nil || target != "/dev/net/tun" {
-			continue
-		}
-		infoPath := strings.Replace(fdPath, "/fd/", "/fdinfo/", 1)
-		raw, err := os.ReadFile(infoPath)
-		if err != nil {
-			continue
-		}
-		if strings.Contains(string(raw), want) {
-			return true
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
 		}
 	}
-	return false
+	return true
 }

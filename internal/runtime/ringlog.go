@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,7 +120,7 @@ func (l *RingLog) trimLocked() {
 		return
 	}
 	tail := raw[len(raw)-keep:]
-	if idx := strings.IndexByte(string(tail), '\n'); idx >= 0 && idx+1 < len(tail) {
+	if idx := bytes.IndexByte(tail, '\n'); idx >= 0 && idx+1 < len(tail) {
 		tail = tail[idx+1:]
 	}
 	if err := os.WriteFile(l.path, tail, 0o600); err == nil {
@@ -135,16 +137,67 @@ func (l *RingLog) Close() {
 	l.mu.Unlock()
 }
 
+// Tail возвращает последние n строк лога (если n <= 0 — все строки).
+// При небольшом n читает с конца файла окном, избегая загрузки всего 512 КБ буфера в память.
 func (l *RingLog) Tail(n int) []string {
 	l.mu.Lock()
-	raw, err := os.ReadFile(l.path)
+	raw, err := readFileTail(l.path, n)
 	l.mu.Unlock()
 	if err != nil || len(raw) == 0 {
 		return nil
 	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	trimmed := bytes.TrimRight(raw, "\n")
+	if len(trimmed) == 0 {
+		return nil
+	}
+	lines := strings.Split(string(trimmed), "\n")
 	if n > 0 && len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
 	return lines
+}
+
+func readFileTail(path string, n int) ([]byte, error) {
+	if n <= 0 {
+		return os.ReadFile(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
+	if size == 0 {
+		return nil, nil
+	}
+	window := int64(32 * 1024)
+	if est := int64(n) * 512; est > window {
+		window = est
+	}
+	for {
+		if window >= size {
+			if _, err := f.Seek(0, io.SeekStart); err != nil {
+				return nil, err
+			}
+			return io.ReadAll(f)
+		}
+		if _, err := f.Seek(size-window, io.SeekStart); err != nil {
+			return nil, err
+		}
+		buf, err := io.ReadAll(f)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Count(buf, []byte{'\n'}) >= n+1 {
+			if idx := bytes.IndexByte(buf, '\n'); idx >= 0 && idx+1 < len(buf) {
+				buf = buf[idx+1:]
+			}
+			return buf, nil
+		}
+		window *= 2
+	}
 }

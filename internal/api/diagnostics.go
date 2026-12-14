@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,9 +45,27 @@ func readKernelRelease() string {
 }
 
 func readTailLines(path string, maxLines int) []string {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return nil
+	}
+	const maxWindow = int64(128 * 1024)
+	if maxLines > 0 && info.Size() > maxWindow {
+		_, _ = f.Seek(info.Size()-maxWindow, io.SeekStart)
+	}
+	raw, err := io.ReadAll(f)
 	if err != nil || len(raw) == 0 {
 		return nil
+	}
+	if maxLines > 0 && info.Size() > maxWindow {
+		if idx := strings.IndexByte(string(raw), '\n'); idx >= 0 && idx+1 < len(raw) {
+			raw = raw[idx+1:]
+		}
 	}
 	lines := strings.Split(strings.TrimRight(string(raw), "\r\n"), "\n")
 	if maxLines > 0 && len(lines) > maxLines {

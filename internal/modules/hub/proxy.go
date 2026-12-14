@@ -2,12 +2,10 @@ package hub
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
-	"time"
 )
 
 // ProxyNode проксирует HTTP-запросы к веб-панели KeenLoom или Keenetic WebUI удалённого узла
@@ -63,13 +61,7 @@ func (h *apiHandlers) ProxyNode(w http.ResponseWriter, r *http.Request) {
 	prefix := fmt.Sprintf("/api/modules/hub/nodes/%s/proxy/%s", nodeID, targetKind)
 	rp := &httputil.ReverseProxy{
 		FlushInterval: -1, // поддержка SSE-потоков удалённого keenloom
-		Transport: &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout:   8 * time.Second,
-				KeepAlive: 30 * time.Second,
-			}).DialContext,
-			ResponseHeaderTimeout: 15 * time.Second,
-		},
+		Transport:     h.proxyTransport,
 		Director: func(req *http.Request) {
 			req.URL.Scheme = targetURL.Scheme
 			req.URL.Host = targetURL.Host

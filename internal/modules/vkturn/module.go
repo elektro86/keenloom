@@ -340,35 +340,25 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	})
 }
 
-func (m *Module) withAcc(w http.ResponseWriter, _ *http.Request, fn func(*accountHandlers)) {
+func callIfReady[T any](m *Module, w http.ResponseWriter, get func() *T, fn func(*T)) {
 	m.mu.RLock()
-	h := m.accH
+	h := get()
 	m.mu.RUnlock()
 	if h == nil {
 		writeError(w, http.StatusServiceUnavailable, "модуль vk-turn не инициализирован", "MODULE_UNAVAILABLE")
 		return
 	}
 	fn(h)
+}
+
+func (m *Module) withAcc(w http.ResponseWriter, _ *http.Request, fn func(*accountHandlers)) {
+	callIfReady(m, w, func() *accountHandlers { return m.accH }, fn)
 }
 
 func (m *Module) withInst(w http.ResponseWriter, _ *http.Request, fn func(*instanceHandlers)) {
-	m.mu.RLock()
-	h := m.instH
-	m.mu.RUnlock()
-	if h == nil {
-		writeError(w, http.StatusServiceUnavailable, "модуль vk-turn не инициализирован", "MODULE_UNAVAILABLE")
-		return
-	}
-	fn(h)
+	callIfReady(m, w, func() *instanceHandlers { return m.instH }, fn)
 }
 
 func (m *Module) withCores(w http.ResponseWriter, _ *http.Request, fn func(*coreHandlers)) {
-	m.mu.RLock()
-	h := m.coreH
-	m.mu.RUnlock()
-	if h == nil {
-		writeError(w, http.StatusServiceUnavailable, "модуль vk-turn не инициализирован", "MODULE_UNAVAILABLE")
-		return
-	}
-	fn(h)
+	callIfReady(m, w, func() *coreHandlers { return m.coreH }, fn)
 }

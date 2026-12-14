@@ -9,9 +9,36 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
+
+// lockedWriteCloser синхронизирует запись из stdout/stderr pump и закрытие stdin при завершении процесса.
+type lockedWriteCloser struct {
+	mu     sync.Mutex
+	w      io.WriteCloser
+	closed bool
+}
+
+func (l *lockedWriteCloser) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.w == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return l.w.Write(p)
+}
+
+func (l *lockedWriteCloser) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.w == nil {
+		return nil
+	}
+	l.closed = true
+	return l.w.Close()
+}
 
 type ProcessSpec struct {
 	ID              string
@@ -26,14 +53,15 @@ type ProcessSpec struct {
 
 // ManagedProcess управляет одним дочерним процессом туннеля с кольцевым логом и watchdog.
 type ManagedProcess struct {
-	spec    ProcessSpec
-	log     *RingLog
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	stdin   io.WriteCloser
-	pid     int
-	running bool
-	done    chan struct{}
+	spec           ProcessSpec
+	log            *RingLog
+	mu             sync.Mutex
+	cmd            *exec.Cmd
+	stdin          *lockedWriteCloser
+	pid            int
+	running        bool
+	done           chan struct{}
+	fatalTriggered atomic.Bool
 }
 
 func NewManagedProcess(spec ProcessSpec, ringLog *RingLog) *ManagedProcess {
@@ -66,23 +94,36 @@ func (p *ManagedProcess) Start() error {
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		_ = stdin.Close()
+		_ = stdout.Close()
 		return fmt.Errorf("stderr pipe: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
+		_ = stdout.Close()
+		_ = stderr.Close()
 		return fmt.Errorf("start %s: %w", p.spec.Binary, err)
 	}
 
+	safeStdin := &lockedWriteCloser{w: stdin}
 	p.cmd = cmd
-	p.stdin = stdin
+	p.stdin = safeStdin
 	p.pid = cmd.Process.Pid
 	p.running = true
 	p.done = make(chan struct{})
+	p.fatalTriggered.Store(false)
 
-	go p.pump(stdout, stdin)
-	go p.pump(stderr, stdin)
-	go p.wait(cmd)
+	var pumpWG sync.WaitGroup
+	pumpWG.Add(2)
+	go func() {
+		defer pumpWG.Done()
+		p.pump(stdout, safeStdin)
+	}()
+	go func() {
+		defer pumpWG.Done()
+		p.pump(stderr, safeStdin)
+	}()
+	go p.wait(cmd, &pumpWG)
 	return nil
 }
 
@@ -97,7 +138,7 @@ func (p *ManagedProcess) pump(r io.Reader, stdin io.Writer) {
 		if p.spec.OnLine != nil {
 			p.spec.OnLine(line, stdin)
 		}
-		if MatchFatalSignature(line, p.spec.FatalSignatures) {
+		if MatchFatalSignature(line, p.spec.FatalSignatures) && p.fatalTriggered.CompareAndSwap(false, true) {
 			if p.log != nil {
 				p.log.Append("[watchdog] обнаружена фатальная ошибка, перезапуск процесса")
 			}
@@ -106,7 +147,10 @@ func (p *ManagedProcess) pump(r io.Reader, stdin io.Writer) {
 	}
 }
 
-func (p *ManagedProcess) wait(cmd *exec.Cmd) {
+func (p *ManagedProcess) wait(cmd *exec.Cmd, pumpWG *sync.WaitGroup) {
+	// По контракту os/exec дожидаемся завершения чтения stdout/stderr до вызова cmd.Wait(),
+	// чтобы не потерять последние строки лога перед OnExit.
+	pumpWG.Wait()
 	err := cmd.Wait()
 	p.mu.Lock()
 	p.running = false

@@ -17,6 +17,11 @@ const (
 	DefaultGitHubRepo       = "nikpsov/keenloom"
 )
 
+// DefaultCoresPublicKey — base64-кодированный публичный ключ Ed25519 для проверки cores-manifest.json.
+// Пустое значение оставляет проверку подписи опциональной (обратная совместимость с неподписанными релизами);
+// может быть задан в коде или через -ldflags "-X github.com/nikpsov/keenloom/internal/config.DefaultCoresPublicKey=...".
+var DefaultCoresPublicKey = ""
+
 // Settings — персистентные настройки keenloom (settings.json).
 type Settings struct {
 	ListenPort       int    `json:"listenPort"`

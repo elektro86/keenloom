@@ -167,11 +167,7 @@ func (a *Adapter) BuildClientSpec(
 	}
 	cfg.Workers = engines.NormalizeWorkers(cfg.Workers, goRuntime.GOARCH)
 	if cfg.DeviceID == "" {
-		hostname, _ := os.Hostname()
-		if hostname == "" {
-			hostname = "keenloom"
-		}
-		cfg.DeviceID = "kl-" + hostname + "-" + inst.ID
+		cfg.DeviceID = engines.DefaultDeviceID(inst.ID)
 	}
 
 	bin := bins("mrtt", "mrtt-client")
@@ -222,7 +218,7 @@ func (a *Adapter) BuildClientSpec(
 	} else if inst.AuthMode == engines.AuthVKTeams {
 		// Нативный режим VK Teams из MRTT 1.6: создаёт отдельного гостя на каждые 9 воркеров,
 		// кеширует креды на диске и не требует аккаунта VK или ссылок на звонки.
-		cachePath := filepath.Join(runDir, "teams-creds-"+inst.ID+".json")
+		cachePath := engines.TeamsCachePath(runDir, inst.ID)
 		args = append(args, "-vk-auth", "teams", "-teams-cache", cachePath)
 	} else {
 		if len(inst.AccountIDs) == 0 {
@@ -233,14 +229,8 @@ func (a *Adapter) BuildClientSpec(
 		if err != nil {
 			return nil, fmt.Errorf("получение TURN (%s): %w", accountRef, err)
 		}
-		credsPath := filepath.Join(runDir, "creds-"+inst.ID+".json")
-		credsObj := map[string]any{
-			"hashes": map[string]any{
-				"local": map[string]any{"u": u, "p": p, "urls": urls},
-			},
-		}
-		rawCreds, _ := json.Marshal(credsObj)
-		if err := config.WriteFileAtomic(credsPath, rawCreds, 0o600); err != nil {
+		credsPath, err := engines.WriteTurnCredsFile(runDir, inst.ID, "local", u, p, urls)
+		if err != nil {
 			return nil, err
 		}
 		args = append(args, "-vk-auth", "account", "-vk", "local", "-vk-creds-file", credsPath)
@@ -373,48 +363,13 @@ func ensureMRTTBindingFiles(accDir, accKey, bindingsPath string) error {
 }
 
 func syncMRTTPasswordsDB(passwordsPath string, users []engines.ServerUser) error {
-	var db struct {
-		Passwords map[string]map[string]any `json:"passwords"`
-		Devices   map[string]any            `json:"devices"`
-	}
-	if existing, err := os.ReadFile(passwordsPath); err == nil {
-		_ = json.Unmarshal(existing, &db)
-	}
-	if db.Devices == nil {
-		db.Devices = map[string]any{}
-	}
-	prev := db.Passwords
-	next := make(map[string]map[string]any, len(users))
-	for _, u := range users {
-		entry := map[string]any{
-			"label":          u.Name,
-			"max_devices":    -1,
-			"is_deactivated": !u.Enabled,
-		}
-		if old, ok := prev[u.Password]; ok {
-			if devID, ok := old["device_id"]; ok {
-				entry["device_id"] = devID
-			}
-			if devIDs, ok := old["device_ids"]; ok {
-				entry["device_ids"] = devIDs
-			}
-			if down, ok := old["down_bytes"]; ok {
-				entry["down_bytes"] = down
-			}
-			if up, ok := old["up_bytes"]; ok {
-				entry["up_bytes"] = up
-			}
-		}
-		next[u.Password] = entry
-	}
-	db.Passwords = next
-	raw, err := json.MarshalIndent(db, "", "  ")
-	if err != nil {
-		return err
-	}
-	return config.WriteFileAtomic(passwordsPath, append(raw, '\n'), 0o600)
+	return engines.SyncPasswordsDB(passwordsPath, users, engines.PasswordsDBOptions{
+		MaxDevices: -1,
+	})
 }
 
+// wrapKeyID вычисляет идентификатор ключа для worker-limits.json по контракту upstream MRTT:
+// первые 8 байт SHA-256("WDTT-WRAP-ID-v1\x00" + password) в hex.
 func wrapKeyID(password string) string {
 	sum := sha256.Sum256([]byte("WDTT-WRAP-ID-v1\x00" + password))
 	return hex.EncodeToString(sum[:8])
@@ -540,22 +495,8 @@ func syncMRTTProviderAccounts(
 		if out, err := cmd.CombinedOutput(); err != nil {
 			log.Printf("[mrtt] issue-turn-binding user=%s failed: %v (%s)", u.ID, err, strings.TrimSpace(string(out)))
 		}
-
-		limit := u.MaxWorkers
-		if limit <= 0 {
-			limit = cfg.DefaultWorkers
-		}
-		if limit > 0 {
-			limReq, _ := json.Marshal(map[string]any{
-				"op":       "config",
-				"password": u.Password,
-				"provider": prov,
-				"workers":  engines.NormalizeWorkers(limit, goRuntime.GOARCH),
-			})
-			lcmd := exec.CommandContext(ctx, bin, "-config-dir", stateDir, "-worker-limits")
-			lcmd.Stdin = bytes.NewReader(limReq)
-			_ = lcmd.Run()
-		}
+		// worker-limits.json уже синхронизирован напрямую через syncMRTTWorkerLimits в BuildServerSpec —
+		// повторный запуск дочернего mrtt-server -worker-limits на каждого пользователя не нужен.
 	}
 	return nil
 }
@@ -568,32 +509,11 @@ func (a *Adapter) HandleControlLine(
 	fetchTurn engines.TurnFetcher,
 	onRawConf func(ip, dns string, mtu int),
 ) error {
-	if ip, dns, mtu, ok := a.rawConf.Feed(inst.ID, line, 1300); ok {
-		if onRawConf != nil {
-			onRawConf(ip, dns, mtu)
-		}
-		return nil
-	}
-	if strings.HasPrefix(line, "VK_AUTH_REQUIRED|") && inst.AuthMode == engines.AuthLocalAccount && len(inst.AccountIDs) > 0 {
-		hash := strings.TrimPrefix(line, "VK_AUTH_REQUIRED|")
-		u, p, urls, err := fetchTurn(ctx, inst.AccountIDs[0], true)
-		if err != nil {
-			return err
-		}
-		payload, _ := json.Marshal(map[string]any{"u": u, "p": p, "urls": urls})
-		b64 := base64.StdEncoding.EncodeToString(payload)
-		_, err = fmt.Fprintf(stdin, "TURN_CREDS|%s|%s\n", hash, b64)
-		return err
-	}
-	return nil
+	return engines.HandleCommonControlLine(ctx, &a.rawConf, 1300, inst, line, stdin, fetchTurn, onRawConf, func(i *engines.Instance) bool {
+		return i.AuthMode == engines.AuthLocalAccount
+	})
 }
 
 func (a *Adapter) FatalLogSignatures() []string {
-	return []string{
-		"error 401: Unauthorized",
-		"TURN Allocate: Allocate error",
-		"failed to allocate TURN",
-		"all streams down",
-		"Подключение без авторизации отключено",
-	}
+	return engines.CommonFatalLogSignatures("Подключение без авторизации отключено")
 }

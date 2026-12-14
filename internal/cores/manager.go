@@ -252,24 +252,35 @@ func (m *Manager) InstallFromManifest(ctx context.Context, engine string, onProg
 	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
 
+	const maxCoreDownloadBytes = 64 << 20
+	limitedBody := io.LimitReader(resp.Body, maxCoreDownloadBytes+1)
+
 	h := sha256.New()
 	var written int64
+	lastPct := -1
 	buf := make([]byte, 32*1024)
 	for {
-		n, rerr := resp.Body.Read(buf)
+		n, rerr := limitedBody.Read(buf)
 		if n > 0 {
+			written += int64(n)
+			if written > maxCoreDownloadBytes {
+				_ = tmpFile.Close()
+				return InstalledMeta{}, fmt.Errorf("download core %s exceeds limit (%d MiB)", engine, maxCoreDownloadBytes>>20)
+			}
 			if _, werr := tmpFile.Write(buf[:n]); werr != nil {
 				_ = tmpFile.Close()
 				return InstalledMeta{}, werr
 			}
 			_, _ = h.Write(buf[:n])
-			written += int64(n)
 			if onProgress != nil && art.Size > 0 {
 				pct := int((written * 100) / art.Size)
 				if pct > 99 {
 					pct = 99
 				}
-				onProgress(pct)
+				if pct != lastPct {
+					lastPct = pct
+					onProgress(pct)
+				}
 			}
 		}
 		if rerr == io.EOF {

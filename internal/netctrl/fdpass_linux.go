@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+const (
+	fdPassPollInterval = 100 * time.Millisecond
+	fdPassWriteTimeout = 2 * time.Second
+	fdPassMaxWait      = 60 * time.Second
+)
+
 // FDPassServer подключается к Unix-сокету (-tun-fd-sock), который слушает
 // движок (qwdtt-client / mrtt-client в recvTunFD), и передаёт ему открытый
 // дескриптор TUN через SCM_RIGHTS.
@@ -20,6 +26,7 @@ type FDPassServer struct {
 	tunFile   *os.File
 	stopCh    chan struct{}
 	stopOnce  sync.Once
+	closeOnce sync.Once
 	done      chan struct{}
 }
 
@@ -48,9 +55,13 @@ func StartFDPassServer(sockPath string, tunFile *os.File) (*FDPassServer, error)
 
 func (s *FDPassServer) deliver(addr *net.UnixAddr) {
 	defer close(s.done)
+	// Вызов tunFile.Fd() переводит дескриптор в blocking-режим — это безопасно,
+	// так как демон сам не читает/не пишет tunFile, а лишь передаёт его через SCM_RIGHTS.
 	rights := syscall.UnixRights(int(s.tunFile.Fd()))
-	ticker := time.NewTicker(100 * time.Millisecond)
+	ticker := time.NewTicker(fdPassPollInterval)
 	defer ticker.Stop()
+	deadline := time.NewTimer(fdPassMaxWait)
+	defer deadline.Stop()
 
 	for {
 		if s.trySend(addr, rights) {
@@ -58,6 +69,8 @@ func (s *FDPassServer) deliver(addr *net.UnixAddr) {
 		}
 		select {
 		case <-s.stopCh:
+			return
+		case <-deadline.C:
 			return
 		case <-ticker.C:
 		}
@@ -70,17 +83,21 @@ func (s *FDPassServer) trySend(addr *net.UnixAddr, rights []byte) bool {
 		return false
 	}
 	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(fdPassWriteTimeout))
 	_, _, err = conn.WriteMsgUnix([]byte{1}, rights, nil)
 	return err == nil
 }
 
+// Close останавливает доставку FD, удаляет Unix-сокет и закрывает TUN-дескриптор (безопасно при повторных вызовах).
 func (s *FDPassServer) Close() {
 	s.stopOnce.Do(func() {
 		close(s.stopCh)
 	})
 	<-s.done
-	_ = os.Remove(s.sockPath)
-	if s.tunFile != nil {
-		_ = s.tunFile.Close()
-	}
+	s.closeOnce.Do(func() {
+		_ = os.Remove(s.sockPath)
+		if s.tunFile != nil {
+			_ = s.tunFile.Close()
+		}
+	})
 }
