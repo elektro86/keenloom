@@ -125,6 +125,35 @@
 		return { jc, jmin, jmax, s1, s2, h1: nextH(), h2: nextH(), h3: nextH(), h4: nextH() };
 	}
 
+	function updateDraftASCField(field: keyof HubWGASC, rawVal: string) {
+		const base = hubDraftASC ?? status?.hub?.wgSavedAsc ?? status?.hub?.wgAsc ?? generateClientASC();
+		const num = Number.parseInt(rawVal, 10);
+		hubDraftASC = { ...base, [field]: Number.isFinite(num) ? num : 0 };
+	}
+
+	function validateASC(a: HubWGASC): string | null {
+		const jc = a.jc ?? -1;
+		const jmin = a.jmin ?? -1;
+		const jmax = a.jmax ?? -1;
+		const s1 = a.s1 ?? -1;
+		const s2 = a.s2 ?? -1;
+		const hs = [a.h1 ?? -1, a.h2 ?? -1, a.h3 ?? -1, a.h4 ?? -1];
+		if (!Number.isInteger(jc) || jc < 1 || jc > 128) return 'ASC: Jc должен быть от 1 до 128';
+		if (!Number.isInteger(jmin) || jmin < 1 || !Number.isInteger(jmax) || jmax < jmin || jmax > 1280) {
+			return 'ASC: Jmin должен быть ≥ 1, Jmax ≥ Jmin (до 1280)';
+		}
+		if (!Number.isInteger(s1) || s1 < 0 || !Number.isInteger(s2) || s2 < 0 || s1 + 56 === s2) {
+			return 'ASC: S1 и S2 должны быть ≥ 0 и S1 + 56 ≠ S2';
+		}
+		if (hs.some((h) => !Number.isInteger(h) || h < 5 || h > 2147483647)) {
+			return 'ASC: H1..H4 должны быть целыми числами от 5 до 2147483647';
+		}
+		if (new Set(hs).size !== 4) {
+			return 'ASC: H1, H2, H3 и H4 должны быть уникальными';
+		}
+		return null;
+	}
+
 	function formatSubnetBadge(cidr: string, names?: Record<string, string>): string {
 		const br = names?.[cidr];
 		return br ? `${br} · ${cidr}` : cidr;
@@ -339,6 +368,13 @@
 
 	async function handleUpdateHub(e: SubmitEvent) {
 		e.preventDefault();
+		if (hubEnableASC && hubDraftASC) {
+			const ascErr = validateASC(hubDraftASC);
+			if (ascErr) {
+				app.notifyError(ascErr);
+				return;
+			}
+		}
 		const hasNodes = (status?.hub?.nodes.length ?? 0) > 0;
 		const useStaged = editHubTransportChanged && hasNodes && hubStageTransport;
 		if (editHubTransportChanged && hasNodes && !hubStageTransport) {
@@ -1958,43 +1994,47 @@
 								</summary>
 								<div class="px-3 pb-3 pt-2.5 border-t flex flex-col gap-2.5" style="border-color: var(--border);">
 									{#if shownAsc}
-										<div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mono text-[12px]">
-											{#each [
-												['Jc', shownAsc.jc],
-												['Jmin', shownAsc.jmin],
-												['Jmax', shownAsc.jmax],
-												['S1', shownAsc.s1],
-												['S2', shownAsc.s2],
-												['H1', shownAsc.h1],
-												['H2', shownAsc.h2],
-												['H3', shownAsc.h3],
-												['H4', shownAsc.h4]
-											] as [k, v] (k)}
-												<div class="px-2 py-1 rounded border" style="border-color: var(--border); background: var(--surface);">
-													<div class="text-[11px]" style="color: var(--text-muted);">{k}</div>
-													<div class="truncate">{v}</div>
-												</div>
+										{@const ascFields: Array<{ key: keyof HubWGASC; label: string; min: number; max: number }> = [
+											{ key: 'jc', label: 'Jc', min: 1, max: 128 },
+											{ key: 'jmin', label: 'Jmin', min: 1, max: 1280 },
+											{ key: 'jmax', label: 'Jmax', min: 1, max: 1280 },
+											{ key: 's1', label: 'S1', min: 0, max: 1132 },
+											{ key: 's2', label: 'S2', min: 0, max: 1188 },
+											{ key: 'h1', label: 'H1', min: 5, max: 2147483647 },
+											{ key: 'h2', label: 'H2', min: 5, max: 2147483647 },
+											{ key: 'h3', label: 'H3', min: 5, max: 2147483647 },
+											{ key: 'h4', label: 'H4', min: 5, max: 2147483647 }
+										]}
+										<div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+											{#each ascFields as f (f.key)}
+												<label class="px-2 py-1 rounded border flex flex-col gap-0.5 cursor-text" style="border-color: var(--border); background: var(--surface);">
+													<span class="text-[11px] leading-none" style="color: var(--text-muted);">{f.label}</span>
+													<input
+														type="number"
+														class="mono text-[12px] w-full bg-transparent border-0 outline-none p-0 leading-tight"
+														style="color: var(--text);"
+														min={f.min}
+														max={f.max}
+														value={shownAsc[f.key] ?? 0}
+														oninput={(e) => updateDraftASCField(f.key, (e.currentTarget as HTMLInputElement).value)}
+													/>
+												</label>
 											{/each}
 										</div>
 									{:else}
 										<div class="kl-hint">
-											Параметры обфускации будут сгенерированы автоматически при сохранении, либо нажмите «Новый набор», чтобы просмотреть их заранее.
+											Параметры обфускации будут сгенерированы автоматически при сохранении, либо нажмите «Новый набор», чтобы просмотреть и отредактировать их заранее.
 										</div>
 									{/if}
-									<div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-										<span class="text-[12px]" style="color: var(--text-muted);">
-											{hubDraftASC ? 'Новый набор применится после сохранения' : 'Текущий сохранённый набор'}
-										</span>
-										<div class="flex items-center gap-1.5">
-											{#if hubDraftASC}
-												<button type="button" class="kl-btn kl-btn-sm" onclick={() => (hubDraftASC = null)}>
-													Вернуть прежний
-												</button>
-											{/if}
-											<button type="button" class="kl-btn kl-btn-sm" onclick={() => (hubDraftASC = generateClientASC())}>
-												↻ Новый набор (ротация)
+									<div class="flex items-center justify-end gap-1.5 pt-0.5">
+										{#if hubDraftASC}
+											<button type="button" class="kl-btn kl-btn-sm whitespace-nowrap" onclick={() => (hubDraftASC = null)}>
+												Вернуть прежний
 											</button>
-										</div>
+										{/if}
+										<button type="button" class="kl-btn kl-btn-sm whitespace-nowrap" onclick={() => (hubDraftASC = generateClientASC())}>
+											↻ Новый набор (ротация)
+										</button>
 									</div>
 								</div>
 							</details>

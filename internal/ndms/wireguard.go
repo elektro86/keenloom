@@ -133,17 +133,55 @@ func (m *OpkgTunManager) ResolveKernelName(ctx context.Context, ndmsName string)
 	if ndmsName == "" {
 		return ""
 	}
+	canonical := canonicalKernelName(ndmsName)
+
+	var rciCandidates []string
 	if ifaces, err := m.ListInterfaces(ctx); err == nil {
 		if item, ok := ifaces[ndmsName]; ok {
-			if sysName, _ := item["interface-name"].(string); strings.TrimSpace(sysName) != "" {
-				return strings.TrimSpace(sysName)
+			for _, key := range []string{"system-name", "interface-name"} {
+				if v, _ := item[key].(string); strings.TrimSpace(v) != "" {
+					v = strings.TrimSpace(v)
+					// KeeneticOS RCI в поле interface-name часто возвращает NDMS-имя ("Wireguard5", "OpkgTun5"),
+					// а не Linux netdev ("nwg5", "opkgtun5") — такие значения игнорируем.
+					if v != ndmsName {
+						rciCandidates = append(rciCandidates, v)
+					}
+				}
 			}
 		}
 	}
+
+	// На Linux проверяем реальное наличие netdev в /sys/class/net/.
+	if runtime.GOOS == "linux" {
+		for _, c := range rciCandidates {
+			if linuxNetdevExists(c) {
+				return c
+			}
+		}
+		if linuxNetdevExists(canonical) {
+			return canonical
+		}
+	}
+
+	if len(rciCandidates) > 0 {
+		return rciCandidates[0]
+	}
+	return canonical
+}
+
+func canonicalKernelName(ndmsName string) string {
 	if strings.HasPrefix(ndmsName, "Wireguard") {
 		return "nwg" + strings.TrimPrefix(ndmsName, "Wireguard")
 	}
 	return strings.ToLower(ndmsName)
+}
+
+func linuxNetdevExists(name string) bool {
+	if name == "" {
+		return false
+	}
+	_, err := os.Stat("/sys/class/net/" + name)
+	return err == nil
 }
 
 // EnsureWireGuardUp создаёт (если отсутствует) и настраивает нативный интерфейс WireguardN в NDMS

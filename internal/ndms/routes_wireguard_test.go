@@ -129,3 +129,40 @@ func TestSyncRoutesAndWireGuardRCI(t *testing.T) {
 		t.Fatalf("missing add route in %s", joined)
 	}
 }
+
+func TestResolveKernelNameIgnoresNDMSInterfaceName(t *testing.T) {
+	// Имитируем реальный KeeneticOS RCI, где interface-name == "Wireguard5" / "OpkgTun5" (NDMS-имя, а не Linux netdev).
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"Wireguard5": map[string]any{
+				"type":           "Wireguard",
+				"interface-name": "Wireguard5",
+			},
+			"OpkgTun5": map[string]any{
+				"type":           "OpkgTun",
+				"interface-name": "OpkgTun5",
+			},
+			"Wireguard7": map[string]any{
+				"type":           "Wireguard",
+				"system-name":    "nwg7",
+				"interface-name": "Wireguard7",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client := NewClient(ClientOptions{BaseURL: srv.URL + "/rci"})
+	mgr := NewOpkgTunManager(client, nil)
+	ctx := context.Background()
+
+	if got := mgr.ResolveKernelName(ctx, "Wireguard5"); got != "nwg5" {
+		t.Fatalf("ResolveKernelName(Wireguard5) = %q, want nwg5", got)
+	}
+	if got := mgr.ResolveKernelName(ctx, "OpkgTun5"); got != "opkgtun5" {
+		t.Fatalf("ResolveKernelName(OpkgTun5) = %q, want opkgtun5", got)
+	}
+	if got := mgr.ResolveKernelName(ctx, "Wireguard7"); got != "nwg7" {
+		t.Fatalf("ResolveKernelName(Wireguard7) = %q, want nwg7", got)
+	}
+}
