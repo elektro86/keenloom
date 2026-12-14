@@ -686,7 +686,7 @@
 			{#if primaryHost && primaryHost !== '—'}
 				<span class="kl-summary-chip">
 					<span>Внешний хост</span>
-					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(primaryHost)}>{primaryHost}</button>
+					<button type="button" class="kl-copy-inline kl-sensitive-host font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(primaryHost)}>{primaryHost}</button>
 				</span>
 			{/if}
 		</div>
@@ -750,7 +750,7 @@
 
 						<div class="pl-4 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]" style="color: var(--text-faint);">
 							{#if extHost && extHost !== primaryHost}
-								<button type="button" class="kl-copy-inline" onclick={() => void copyInline(extHost)}>{extHost}</button>
+								<button type="button" class="kl-copy-inline kl-sensitive-host" onclick={() => void copyInline(extHost)}>{extHost}</button>
 								<span aria-hidden="true">·</span>
 							{/if}
 							{#if srvSubnet}

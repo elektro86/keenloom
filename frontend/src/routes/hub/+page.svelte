@@ -859,7 +859,7 @@
 				</span>
 				<span class="kl-summary-chip">
 					<span>Внешний хост</span>
-					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(hub.externalHost)}>
+					<button type="button" class="kl-copy-inline kl-sensitive-host font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(hub.externalHost)}>
 						{hub.externalHost}
 					</button>
 				</span>
@@ -1229,7 +1229,7 @@
 				</span>
 				<span class="kl-summary-chip">
 					<span>Адрес хаба</span>
-					<button type="button" class="kl-copy-inline font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(spokeEndpoint)}>
+					<button type="button" class="kl-copy-inline kl-sensitive-host font-semibold" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(spokeEndpoint)}>
 						{spokeEndpoint}
 					</button>
 				</span>

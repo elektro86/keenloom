@@ -926,6 +926,20 @@
 								aria-label="Показывать сводку"
 							/>
 						</div>
+
+						<div class="flex items-center justify-between gap-4 pt-3.5 border-t" style="border-color: var(--border);">
+							<div class="min-w-0">
+								<div class="text-[14px] font-medium">Скрывать внешние адреса</div>
+								<div class="text-[13px]" style="color: var(--text-muted);">Размывает внешние хосты и адреса серверов (показываются при наведении)</div>
+							</div>
+							<input
+								type="checkbox"
+								switch
+								checked={ui.maskHosts}
+								onchange={(e) => ui.setMaskHosts((e.currentTarget as HTMLInputElement).checked)}
+								aria-label="Скрывать внешние адреса"
+							/>
+						</div>
 					</section>
 				</div>
 			</div>

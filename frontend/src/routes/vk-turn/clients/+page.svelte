@@ -599,7 +599,7 @@
 						</div>
 						<div class="pl-4 text-[12px]">
 							{#if endpoint !== '—'}
-								<button type="button" class="kl-copy-inline" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(endpoint)}>{endpoint}</button>
+								<button type="button" class="kl-copy-inline kl-sensitive-host" title="Нажмите, чтобы скопировать" onclick={() => void copyInline(endpoint)}>{endpoint}</button>
 							{:else}
 								<span style="color: var(--text-faint);">—</span>
 							{/if}
@@ -728,7 +728,7 @@
 							</div>
 							<div class="pl-4 text-[12px] flex flex-wrap items-center gap-x-2 gap-y-0.5">
 								{#if endpoint !== '—'}
-									<button type="button" class="kl-copy-inline" onclick={() => void copyInline(endpoint)}>{endpoint}</button>
+									<button type="button" class="kl-copy-inline kl-sensitive-host" onclick={() => void copyInline(endpoint)}>{endpoint}</button>
 									<span style="color: var(--text-faint);">·</span>
 								{/if}
 								{#if isUp && c.runtime.ip}

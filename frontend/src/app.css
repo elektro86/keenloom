@@ -136,6 +136,17 @@ body.kl-hide-summary .kl-summary-strip {
 	display: none;
 }
 
+.kl-sensitive-host {
+	transition: filter 150ms ease, color 140ms ease, opacity 140ms ease;
+}
+body.kl-mask-hosts .kl-sensitive-host {
+	filter: blur(5px);
+}
+body.kl-mask-hosts .kl-sensitive-host:hover,
+body.kl-mask-hosts .kl-sensitive-host:focus-visible {
+	filter: blur(0);
+}
+
 /* Variant C: Inline Summary Chips + CTA Toolbar */
 .kl-toolbar-c {
 	display: flex;
