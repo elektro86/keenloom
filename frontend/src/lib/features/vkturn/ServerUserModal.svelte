@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { api, type InstanceView, type ServerUser } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
@@ -27,16 +28,23 @@
 	let maxWorkers = $state(27);
 	let saving = $state(false);
 
+	let wasOpen = false;
 	$effect(() => {
-		if (!open || !server) return;
-		saving = false;
-		if (user) {
-			name = user.name;
-			maxWorkers = Number(user.maxWorkers || archDefaultWorkers());
-		} else {
-			name = `Клиент #${(server.users?.length ?? 0) + 1}`;
-			maxWorkers = archDefaultWorkers();
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				if (!server) return;
+				saving = false;
+				if (user) {
+					name = user.name;
+					maxWorkers = Number(user.maxWorkers || archDefaultWorkers());
+				} else {
+					name = `Клиент #${(server.users?.length ?? 0) + 1}`;
+					maxWorkers = archDefaultWorkers();
+				}
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	async function handleSubmit(e: SubmitEvent) {

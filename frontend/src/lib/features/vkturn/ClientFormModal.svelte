@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import {
 		api,
 		type AccountMeta,
@@ -162,13 +162,16 @@
 		}
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (open) {
-			initForm(client);
-		} else {
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => initForm(client));
+		} else if (!isOpen && wasOpen) {
 			debouncedDecode.cancel();
 			decodeSeq++;
 		}
+		wasOpen = isOpen;
 	});
 
 	async function runDecode(autoAdvance = true) {

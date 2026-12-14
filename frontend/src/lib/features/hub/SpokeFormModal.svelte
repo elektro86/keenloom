@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { api, type ExitDescriptor, type HubDecodedInvite, type HubStatusView } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { hubStore } from '$lib/hub.svelte';
@@ -90,12 +91,18 @@
 		}
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (!open) return;
-		initForm();
-		if (isEdit) {
-			void loadExitsForEdit();
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				initForm();
+				if (isEdit) {
+					void loadExitsForEdit();
+				}
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	async function handleDecodeInvite() {
@@ -256,7 +263,7 @@
 
 							{#if !isEdit && decoded?.conflictingCidrs && decoded.conflictingCidrs.length > 0}
 								<div class="kl-callout-warn flex flex-col gap-2.5">
-									<div class="flex items-center gap-2 text-[13px] leading-snug">
+									<div class="flex flex-col sm:flex-row sm:items-center items-start gap-1.5 sm:gap-2 text-[13px] leading-snug">
 										<span class="kl-badge kl-badge-warn shrink-0">Совпадают адреса</span>
 										<span><code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с сетью хаба.</span>
 									</div>
@@ -283,24 +290,29 @@
 										<InfoTip text="Выбранные сети будут автоматически переданы хабу после подключения." />
 									</div>
 								{/if}
-								<div class="flex flex-wrap gap-2">
+								<div class="flex flex-col gap-2.5">
 									{#each localSubnets as sub (sub.cidr)}
 										{@const isConflict = conflictCidrs.includes(sub.cidr)}
 										{@const mappedVirt = isConflict && useVirtual && Boolean(virtualSubnet)}
-										<label class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-md border border-border cursor-pointer">
+										<label class="flex items-start gap-2.5 text-sm px-3 py-2 rounded-md border border-border cursor-pointer min-w-0">
 											<input
 												type="checkbox"
+												class="mt-0.5"
 												disabled={isConflict}
 												checked={mappedVirt ? true : selectedSubnets.includes(sub.cidr)}
 												onchange={() => (selectedSubnets = toggleSubnet(selectedSubnets, sub.cidr))}
 											/>
-											<span>{sub.name}</span>
-											<code class="mono">{sub.cidr}</code>
-											{#if mappedVirt}
-												<span class="kl-badge kl-badge-ok mono">→ {virtualSubnet}</span>
-											{:else if isConflict}
-												<span class="kl-badge kl-badge-warn">Конфликт</span>
-											{/if}
+											<div class="flex flex-col gap-1 min-w-0 flex-1">
+												<span class="font-medium leading-tight truncate">{sub.name}</span>
+												<div class="flex flex-wrap items-center gap-1.5">
+													<code class="mono text-[12.5px] text-muted">{sub.cidr}</code>
+													{#if mappedVirt}
+														<span class="kl-badge kl-badge-ok mono">→ {virtualSubnet}</span>
+													{:else if isConflict}
+														<span class="kl-badge kl-badge-warn">Конфликт</span>
+													{/if}
+												</div>
+											</div>
 										</label>
 									{/each}
 								</div>

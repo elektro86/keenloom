@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { api, type HubPublicView, type HubStatusView, type HubSuggestView, type HubWGASC } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { hubStore } from '$lib/hub.svelte';
@@ -115,12 +116,18 @@
 		}
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (!open) return;
-		initForm();
-		if (!hostInfo) {
-			void detectExternalHost(true);
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				initForm();
+				if (!hostInfo) {
+					void detectExternalHost(true);
+				}
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	async function handleSubmit(e: SubmitEvent) {
@@ -281,16 +288,19 @@
 								<span class="kl-label">Домашняя сеть хаба</span>
 								<InfoTip text="Сегменты этого роутера, доступные узлам с режимом «Обмен сетями»." />
 							</div>
-							<div class="flex flex-wrap gap-2">
+							<div class="flex flex-col gap-2.5">
 								{#each availableSubnets as sub (sub.cidr)}
-									<label class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-md border border-border cursor-pointer">
+									<label class="flex items-start gap-2.5 text-sm px-3 py-2 rounded-md border border-border cursor-pointer min-w-0">
 										<input
 											type="checkbox"
+											class="mt-0.5"
 											checked={selectedSubnets.includes(sub.cidr)}
 											onchange={() => (selectedSubnets = toggleSubnet(selectedSubnets, sub.cidr))}
 										/>
-										<span>{sub.name}{#if !isEdit && sub.description} ({sub.description}){/if}</span>
-										<code class="mono">{sub.cidr}</code>
+										<div class="flex flex-col gap-0.5 min-w-0 flex-1">
+											<span class="font-medium leading-tight truncate">{sub.name}{#if !isEdit && sub.description} ({sub.description}){/if}</span>
+											<code class="mono text-[12.5px] text-muted">{sub.cidr}</code>
+										</div>
 									</label>
 								{/each}
 							</div>

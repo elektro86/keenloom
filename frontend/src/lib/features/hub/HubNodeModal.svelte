@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { api, type HubNodeProfile, type HubNodeView } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import InfoTip from '$lib/components/InfoTip.svelte';
@@ -32,23 +33,29 @@
 	let virtualSubnet = $state('');
 	let saving = $state(false);
 
+	let wasOpen = false;
 	$effect(() => {
-		if (!open) return;
-		saving = false;
-		if (node) {
-			name = node.name;
-			profile =
-				node.profile === 'admin_only' || node.profile === 'hub_to_spoke' || node.profile === 'bidirectional'
-					? node.profile
-					: 'admin_only';
-			allowS2S = node.allowSpokeToSpoke;
-			virtualSubnet = node.virtualSubnet || '';
-		} else {
-			name = '';
-			profile = 'bidirectional';
-			allowS2S = false;
-			virtualSubnet = '';
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				saving = false;
+				if (node) {
+					name = node.name;
+					profile =
+						node.profile === 'admin_only' || node.profile === 'hub_to_spoke' || node.profile === 'bidirectional'
+							? node.profile
+							: 'admin_only';
+					allowS2S = node.allowSpokeToSpoke;
+					virtualSubnet = node.virtualSubnet || '';
+				} else {
+					name = '';
+					profile = 'bidirectional';
+					allowS2S = false;
+					virtualSubnet = '';
+				}
+			});
 		}
+		wasOpen = isOpen;
 	});
 
 	async function handleSubmit(e: SubmitEvent) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import {
 		api,
 		type AccountMeta,
@@ -220,17 +221,23 @@
 		}
 	}
 
+	let wasOpen = false;
 	$effect(() => {
-		if (!open) return;
-		initForm(server);
-		void ensureDnsInfo();
-		if (!server) {
-			void applySuggestion('qwdtt', false).then(() => {
-				if (open && !host.trim()) {
-					void detectExternalHost(true);
+		const isOpen = open;
+		if (isOpen && !wasOpen) {
+			untrack(() => {
+				initForm(server);
+				void ensureDnsInfo();
+				if (!server) {
+					void applySuggestion('qwdtt', false).then(() => {
+						if (open && !host.trim()) {
+							void detectExternalHost(true);
+						}
+					});
 				}
 			});
 		}
+		wasOpen = isOpen;
 	});
 
 	async function handleSubmit(e: SubmitEvent) {
