@@ -215,6 +215,7 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 	if req.EnableASC && !ascCfg.IsSet() {
 		ascCfg = generateDefaultASC()
 	}
+	ascEn := req.EnableASC
 	wgCfg := &HubWGConfig{
 		Enabled:     true,
 		NDMSIface:   ndmsIface,
@@ -222,6 +223,7 @@ func (m *Manager) CreateHub(ctx context.Context, req CreateHubRequest) error {
 		ListenPort:  wgPort,
 		PrivateKey:  priv,
 		PublicKey:   pub,
+		ASCEnabled:  &ascEn,
 		ASC:         ascCfg,
 	}
 
@@ -262,6 +264,8 @@ type UpdateHubRequest struct {
 	WGListenPort       *int               `json:"wgListenPort,omitempty"`
 	EnableASC          *bool              `json:"enableAsc,omitempty"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
+	RegenerateASC      bool               `json:"regenerateAsc,omitempty"`
+	StageTransport     bool               `json:"stageTransport,omitempty"`
 }
 
 func (m *Manager) UpdateHub(ctx context.Context, req UpdateHubRequest) error {
@@ -285,21 +289,62 @@ func (m *Manager) UpdateHub(ctx context.Context, req UpdateHubRequest) error {
 		cfg.Hub.AllowSpokeToSpoke = *req.AllowSpokeToSpoke
 	}
 	if cfg.Hub.WG != nil {
+		targetPort := cfg.Hub.WG.ListenPort
 		if req.WGListenPort != nil && *req.WGListenPort > 0 {
-			cfg.Hub.WG.ListenPort = *req.WGListenPort
+			targetPort = *req.WGListenPort
 		}
+		currentASCEnabled := cfg.Hub.WG.IsASCEnabled()
+		targetASCEnabled := currentASCEnabled
 		if req.EnableASC != nil {
-			if *req.EnableASC {
-				if req.WGASC.IsSet() {
-					cfg.Hub.WG.ASC = req.WGASC
-				} else if !cfg.Hub.WG.ASC.IsSet() {
-					cfg.Hub.WG.ASC = generateDefaultASC()
+			targetASCEnabled = *req.EnableASC
+		}
+		customASCProvided := req.WGASC != nil && req.WGASC.IsSet()
+		transportChanged := targetPort != cfg.Hub.WG.ListenPort ||
+			targetASCEnabled != currentASCEnabled ||
+			req.RegenerateASC ||
+			customASCProvided
+
+		if transportChanged {
+			var targetASC *ndms.WireGuardASC
+			if targetASCEnabled {
+				switch {
+				case customASCProvided:
+					targetASC = req.WGASC
+				case req.RegenerateASC || !cfg.Hub.WG.ASC.IsSet():
+					targetASC = generateDefaultASC()
+				default:
+					// Переиспользуем ранее сохранённые параметры ASC, чтобы повторное включение AWG
+					// не меняло ссылку и не ломало уже подключённые AWG-узлы.
+					targetASC = cfg.Hub.WG.ASC
 				}
-			} else {
-				cfg.Hub.WG.ASC = nil
 			}
-		} else if req.WGASC != nil {
-			cfg.Hub.WG.ASC = req.WGASC
+
+			if req.StageTransport && len(cfg.Hub.Nodes) > 0 {
+				cfg.Hub.WG.Pending = &PendingTransport{
+					Version:    randomHex(6),
+					ListenPort: targetPort,
+					ASCEnabled: targetASCEnabled,
+					ASC:        targetASC,
+					CreatedAt:  time.Now(),
+				}
+				for i := range cfg.Hub.Nodes {
+					cfg.Hub.Nodes[i].SyncedTransportVer = ""
+				}
+				m.logf("Подготовлен переход транспорта Хаба (ver=%s, port=%d, asc=%v): ожидаем синхронизацию узлов",
+					cfg.Hub.WG.Pending.Version, targetPort, targetASCEnabled)
+			} else {
+				cfg.Hub.WG.ListenPort = targetPort
+				en := targetASCEnabled
+				cfg.Hub.WG.ASCEnabled = &en
+				if targetASCEnabled && targetASC.IsSet() {
+					cfg.Hub.WG.ASC = targetASC
+				}
+				// При выключении ASC намеренно НЕ затираем cfg.Hub.WG.ASC, чтобы его можно было вернуть без смены ссылки.
+				cfg.Hub.WG.Pending = nil
+				for i := range cfg.Hub.Nodes {
+					cfg.Hub.Nodes[i].SyncedTransportVer = ""
+				}
+			}
 		}
 	}
 	if err := m.store.Save(cfg); err != nil {
@@ -308,6 +353,58 @@ func (m *Manager) UpdateHub(ctx context.Context, req UpdateHubRequest) error {
 	if err := m.applyHubRuntime(ctx); err != nil {
 		return err
 	}
+	m.publish("hub.updated", map[string]any{"role": RoleHub})
+	return nil
+}
+
+// ApplyPendingTransport завершает двухфазную миграцию транспорта на стороне Хаба.
+func (m *Manager) ApplyPendingTransport(ctx context.Context) error {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil || cfg.Hub.WG == nil {
+		return ErrNotConfigured
+	}
+	p := cfg.Hub.WG.Pending
+	if p == nil {
+		return errors.New("нет подготовленного перехода транспорта")
+	}
+	cfg.Hub.WG.ListenPort = p.ListenPort
+	en := p.ASCEnabled
+	cfg.Hub.WG.ASCEnabled = &en
+	if p.ASCEnabled && p.ASC.IsSet() {
+		cfg.Hub.WG.ASC = p.ASC
+	}
+	cfg.Hub.WG.Pending = nil
+	for i := range cfg.Hub.Nodes {
+		cfg.Hub.Nodes[i].SyncedTransportVer = ""
+	}
+	if err := m.store.Save(cfg); err != nil {
+		return err
+	}
+	if err := m.applyHubRuntime(ctx); err != nil {
+		return err
+	}
+	m.logf("Переход транспорта Хаба применён (port=%d, asc=%v)", cfg.Hub.WG.ListenPort, cfg.Hub.WG.IsASCEnabled())
+	m.publish("hub.updated", map[string]any{"role": RoleHub})
+	return nil
+}
+
+// CancelPendingTransport отменяет подготовленный переход транспорта.
+func (m *Manager) CancelPendingTransport(_ context.Context) error {
+	cfg := m.store.Get()
+	if cfg.Role != RoleHub || cfg.Hub == nil || cfg.Hub.WG == nil {
+		return ErrNotConfigured
+	}
+	if cfg.Hub.WG.Pending == nil {
+		return nil
+	}
+	cfg.Hub.WG.Pending = nil
+	for i := range cfg.Hub.Nodes {
+		cfg.Hub.Nodes[i].SyncedTransportVer = ""
+	}
+	if err := m.store.Save(cfg); err != nil {
+		return err
+	}
+	m.logf("Подготовленный переход транспорта Хаба отменён")
 	m.publish("hub.updated", map[string]any{"role": RoleHub})
 	return nil
 }
@@ -524,7 +621,7 @@ func (m *Manager) buildInvite(hubCfg *HubConfig, node HubNode) (string, error) {
 		p.Port = hubCfg.WG.ListenPort
 		p.WGPrivateKey = node.WGPrivateKey
 		p.WGHubPubKey = hubCfg.WG.PublicKey
-		p.ASC = hubCfg.WG.ASC
+		p.ASC = hubCfg.WG.EffectiveASC()
 	}
 	return EncodeInvite(p)
 }
@@ -676,6 +773,7 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 }
 
 type UpdateSpokeRequest struct {
+	Invite           string   `json:"invite,omitempty"`
 	LocalSubnets     []string `json:"localSubnets,omitempty"`
 	HasLocalSubnets  bool     `json:"hasLocalSubnets,omitempty"`
 	AllowRemoteAdmin *bool    `json:"allowRemoteAdmin,omitempty"`
@@ -691,6 +789,34 @@ func (m *Manager) UpdateSpoke(ctx context.Context, req UpdateSpokeRequest) error
 		return ErrNotConfigured
 	}
 	sp := cfg.Spoke
+	inviteUpdated := false
+	if rawInv := strings.TrimSpace(req.Invite); rawInv != "" {
+		inv, err := DecodeInvite(rawInv)
+		if err != nil {
+			return err
+		}
+		sp.HubName = inv.HubName
+		sp.HubHost = inv.Host
+		sp.HubLanIP = inv.HubLanIP
+		sp.Port = inv.Port
+		sp.HubTunIP = inv.HubTunIP
+		sp.NodeTunIP = inv.NodeTunIP
+		sp.CtrlPort = inv.CtrlPort
+		sp.CtrlPin = inv.CtrlPin
+		sp.NodeToken = inv.NodeToken
+		sp.Profile = inv.Profile
+		if len(inv.HubSubnets) > 0 {
+			sp.HubSubnets = normalizeCIDRList(inv.HubSubnets)
+		}
+		sp.WGPrivateKey = inv.WGPrivateKey
+		sp.WGHubPubKey = inv.WGHubPubKey
+		sp.ASC = inv.ASC
+		sp.PendingTransport = nil
+		sp.PrevPort = 0
+		sp.PrevASC = nil
+		inviteUpdated = true
+		m.logf("Параметры подключения узла обновлены по ссылке klhub:// (%s:%d, asc=%v)", sp.HubHost, sp.Port, sp.ASC.IsSet())
+	}
 	if req.HasLocalSubnets || req.LocalSubnets != nil {
 		sp.LocalSubnets = normalizeCIDRList(req.LocalSubnets)
 	}
@@ -734,6 +860,13 @@ func (m *Manager) UpdateSpoke(ctx context.Context, req UpdateSpokeRequest) error
 	}
 	if err := m.applySpokeRuntime(ctx); err != nil {
 		return err
+	}
+	if inviteUpdated {
+		go func() {
+			tctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = m.TriggerSpokeCheckin(tctx)
+		}()
 	}
 	m.publish("hub.updated", map[string]any{"role": RoleSpoke})
 	return nil
@@ -829,12 +962,12 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 				IP:          hubTunIP,
 				Mask:        hubMask,
 				MTU:         1360,
-				ASC:         hubCfg.WG.ASC,
+				ASC:         hubCfg.WG.EffectiveASC(),
 				Peers:       peers,
 			}); err != nil {
 				m.logf("EnsureWireGuardUp(%s) error: %v", hubCfg.WG.NDMSIface, err)
 			} else {
-				m.logf("Хаб %s (%s :%d, asc=%v, peers=%d) применён", hubCfg.Name, hubCfg.WG.NDMSIface, hubCfg.WG.ListenPort, hubCfg.WG.ASC.IsSet(), len(peers))
+				m.logf("Хаб %s (%s :%d, asc=%v, peers=%d) применён", hubCfg.Name, hubCfg.WG.NDMSIface, hubCfg.WG.ListenPort, hubCfg.WG.IsASCEnabled(), len(peers))
 			}
 			hubCfg.WG.KernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, hubCfg.WG.NDMSIface)
 
@@ -1104,11 +1237,15 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 
 	go func() {
 		// Быстрые ретраи при первичном поднятии туннеля (3s -> 5s -> 8s -> 15s),
-		// затем спокойный heartbeat раз в 60 секунд (при штатном отключении статус сбрасывается мгновенно через goodbye).
+		// затем спокойный heartbeat раз в 60 секунд (или раз в 10s, если Хаб готовит миграцию транспорта).
 		backoff := []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 15 * time.Second}
 		attempt := 0
+		consecErrs := 0
 		for {
 			wait := 60 * time.Second
+			if m.hasSpokePendingTransport() {
+				wait = 10 * time.Second
+			}
 			if attempt < len(backoff) {
 				wait = backoff[attempt]
 			}
@@ -1118,12 +1255,85 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 			case <-time.After(wait):
 			}
 			if err := m.TriggerSpokeCheckin(loopCtx); err == nil {
-				attempt = len(backoff) // связь установлена -> переходим на 60s heartbeat
-			} else if attempt < len(backoff)-1 {
-				attempt++
+				attempt = len(backoff) // связь установлена -> переходим на штатный heartbeat
+				consecErrs = 0
+			} else {
+				consecErrs++
+				if m.hasSpokePendingTransport() && consecErrs >= 2 {
+					if !m.hasSpokePrevTransport() {
+						if m.switchSpokeToPendingTransport(loopCtx) {
+							consecErrs = 0
+							attempt = 0 // сразу пробуем check-in на новом транспорте через 3s
+							continue
+						}
+					} else {
+						// Новый транспорт тоже не отвечает -> откатываемся на прежний, сохраняя PendingTransport.
+						if m.rollbackSpokeTransport(loopCtx) {
+							consecErrs = 0
+							attempt = len(backoff)
+							continue
+						}
+					}
+				}
+				if attempt < len(backoff)-1 {
+					attempt++
+				}
 			}
 		}
 	}()
+}
+
+func (m *Manager) hasSpokePendingTransport() bool {
+	cfg := m.store.Get()
+	return cfg.Role == RoleSpoke && cfg.Spoke != nil && cfg.Spoke.IsEnabled() && cfg.Spoke.PendingTransport != nil
+}
+
+func (m *Manager) hasSpokePrevTransport() bool {
+	cfg := m.store.Get()
+	return cfg.Role == RoleSpoke && cfg.Spoke != nil && cfg.Spoke.PrevPort > 0
+}
+
+func (m *Manager) switchSpokeToPendingTransport(ctx context.Context) bool {
+	cfg := m.store.Get()
+	if cfg.Role != RoleSpoke || cfg.Spoke == nil || cfg.Spoke.PendingTransport == nil {
+		return false
+	}
+	sp := cfg.Spoke
+	p := sp.PendingTransport
+	sp.PrevPort = sp.Port
+	sp.PrevASC = sp.ASC
+	sp.Port = p.ListenPort
+	if p.ASCEnabled {
+		sp.ASC = p.ASC
+	} else {
+		sp.ASC = nil
+	}
+	if err := m.store.Save(cfg); err != nil {
+		return false
+	}
+	m.logf("Связь по прежнему транспорту потеряна — пробуем применить подготовленный переход (port=%d, asc=%v)", sp.Port, sp.ASC.IsSet())
+	_ = m.applySpokeRuntime(ctx)
+	m.publish("hub.updated", map[string]any{"role": RoleSpoke})
+	return true
+}
+
+func (m *Manager) rollbackSpokeTransport(ctx context.Context) bool {
+	cfg := m.store.Get()
+	if cfg.Role != RoleSpoke || cfg.Spoke == nil || cfg.Spoke.PrevPort <= 0 {
+		return false
+	}
+	sp := cfg.Spoke
+	sp.Port = sp.PrevPort
+	sp.ASC = sp.PrevASC
+	sp.PrevPort = 0
+	sp.PrevASC = nil
+	if err := m.store.Save(cfg); err != nil {
+		return false
+	}
+	m.logf("Подготовленный транспорт пока недоступен — откат на прежние параметры (port=%d, asc=%v)", sp.Port, sp.ASC.IsSet())
+	_ = m.applySpokeRuntime(ctx)
+	m.publish("hub.updated", map[string]any{"role": RoleSpoke})
+	return true
 }
 
 // TriggerSpokeCheckin отправляет текущий статус и подсети узла на Хаб и применяет ответ.
@@ -1142,6 +1352,9 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		RemoteAdmin:     sp.AllowRemoteAdmin,
 		ReportedSubnets: sp.LocalSubnets,
 		VirtualSubnet:   sp.VirtualSubnet,
+	}
+	if sp.PendingTransport != nil {
+		req.SyncedTransportVer = sp.PendingTransport.Version
 	}
 	if m.pctx.Settings != nil {
 		req.KeenloomPort = m.pctx.Settings.Get().ListenPort
@@ -1241,6 +1454,22 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 			routesChanged = true
 		}
 	}
+	needTransportAck := false
+	if resp.PendingTransport != nil {
+		if sp.PendingTransport == nil || sp.PendingTransport.Version != resp.PendingTransport.Version {
+			sp.PendingTransport = resp.PendingTransport
+			metaChanged = true
+			needTransportAck = true
+			m.logf("Получен подготовленный переход транспорта от Хаба (ver=%s, port=%d, asc=%v)",
+				resp.PendingTransport.Version, resp.PendingTransport.ListenPort, resp.PendingTransport.ASCEnabled)
+		}
+	} else if sp.PendingTransport != nil || sp.PrevPort != 0 || sp.PrevASC != nil {
+		sp.PendingTransport = nil
+		sp.PrevPort = 0
+		sp.PrevASC = nil
+		metaChanged = true
+		m.logf("Миграция транспорта с Хабом завершена (port=%d, asc=%v)", sp.Port, sp.ASC.IsSet())
+	}
 	if routesChanged || metaChanged {
 		if err := m.store.Save(cfg); err == nil && routesChanged {
 			_ = m.applySpokeRuntime(ctx)
@@ -1248,6 +1477,11 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		if !wasErr {
 			m.publish("hub.updated", map[string]any{"role": RoleSpoke})
 		}
+	}
+	if needTransportAck && sp.PendingTransport != nil {
+		// Сразу отправляем подтверждение готовности на Хаб, не дожидаясь следующего 60s heartbeat.
+		req.SyncedTransportVer = sp.PendingTransport.Version
+		_, _ = SendCheckin(ctx, sp.HubTunIP, sp.CtrlPort, sp.CtrlPin, sp.NodeToken, req)
 	}
 	return nil
 }
@@ -1315,6 +1549,9 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 			routesChanged = true
 		}
 	}
+	if cfg.Hub.WG != nil && cfg.Hub.WG.Pending != nil && req.SyncedTransportVer == cfg.Hub.WG.Pending.Version {
+		n.SyncedTransportVer = req.SyncedTransportVer
+	}
 
 	_ = m.store.Save(cfg)
 	m.logf("входящий check-in от узла %s (%s): model=%s reported=%v virt=%s", n.Name, n.TunnelIP, req.Model, safeReported, n.VirtualSubnet)
@@ -1369,6 +1606,10 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 		hubVirt = DeriveHubVirtualSubnet(cfg.Hub.HubSubnet)
 	}
 
+	var pendingTr *PendingTransport
+	if cfg.Hub.WG != nil && cfg.Hub.WG.Pending != nil {
+		pendingTr = cfg.Hub.WG.Pending
+	}
 	return &CheckinResponse{
 		OK:                true,
 		HubName:           cfg.Hub.Name,
@@ -1386,6 +1627,7 @@ func (m *Manager) handleCheckin(ctx context.Context, token string, req CheckinRe
 		ApprovedSubnets:   n.ApprovedSubnets,
 		PendingSubnets:    n.PendingSubnets,
 		VirtualSubnet:     n.VirtualSubnet,
+		PendingTransport:  pendingTr,
 	}, http.StatusOK, nil
 }
 
@@ -1439,7 +1681,10 @@ type HubPublicView struct {
 	WGIface            string             `json:"wgIface,omitempty"`
 	WGListenPort       int                `json:"wgListenPort,omitempty"`
 	WGPublicKey        string             `json:"wgPublicKey,omitempty"`
+	WGASCEnabled       bool               `json:"wgAscEnabled"`
+	HasSavedASC        bool               `json:"hasSavedAsc"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
+	PendingTransport   *PendingTransport  `json:"pendingTransport,omitempty"`
 	Nodes              []NodeRuntimeView  `json:"nodes"`
 }
 
@@ -1468,9 +1713,10 @@ type SpokePublicView struct {
 	RemoteNodeSubnets []string          `json:"remoteNodeSubnets"`
 	RemotePeers       []RemotePeerInfo  `json:"remotePeers,omitempty"`
 	VirtualSubnet     string            `json:"virtualSubnet,omitempty"`
-	NDMSIface         string            `json:"ndmsIface,omitempty"`
+	NDMSIface         string             `json:"ndmsIface,omitempty"`
 	ASC               *ndms.WireGuardASC `json:"asc,omitempty"`
-	Online            bool              `json:"online"`
+	PendingTransport  *PendingTransport  `json:"pendingTransport,omitempty"`
+	Online            bool               `json:"online"`
 	LastCheckin       time.Time         `json:"lastCheckin,omitempty"`
 	LastError         string            `json:"lastError,omitempty"`
 }
@@ -1532,6 +1778,9 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			if !n.Enabled {
 				nv.Online = false
 			}
+			if h.WG != nil && h.WG.Pending != nil && n.SyncedTransportVer == h.WG.Pending.Version {
+				nv.TransportReady = true
+			}
 			nodes = append(nodes, nv)
 		}
 		hp := &HubPublicView{
@@ -1549,7 +1798,10 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			hp.WGIface = h.WG.NDMSIface
 			hp.WGListenPort = h.WG.ListenPort
 			hp.WGPublicKey = h.WG.PublicKey
-			hp.WGASC = h.WG.ASC
+			hp.WGASCEnabled = h.WG.IsASCEnabled()
+			hp.HasSavedASC = h.WG.ASC.IsSet()
+			hp.WGASC = h.WG.EffectiveASC()
+			hp.PendingTransport = h.WG.Pending
 		}
 		view.Hub = hp
 	} else if cfg.Role == RoleSpoke && cfg.Spoke != nil {
@@ -1596,6 +1848,7 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			VirtualSubnet:     sp.VirtualSubnet,
 			NDMSIface:         sp.NDMSIface,
 			ASC:               sp.ASC,
+			PendingTransport:  sp.PendingTransport,
 			Online:            online,
 			LastCheckin:       lastCheckin,
 			LastError:         lastErr,

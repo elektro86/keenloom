@@ -337,6 +337,14 @@ export interface HubRemotePeerInfo {
 	virtualSourceBridge?: string;
 }
 
+export interface HubPendingTransport {
+	version: string;
+	listenPort: number;
+	ascEnabled: boolean;
+	asc?: HubWGASC;
+	createdAt: string;
+}
+
 export interface HubNodeView {
 	id: string;
 	name: string;
@@ -356,6 +364,7 @@ export interface HubNodeView {
 	rxBytes?: number;
 	txBytes?: number;
 	remoteEndpoint?: string;
+	transportReady?: boolean;
 }
 
 export interface HubPublicView {
@@ -370,7 +379,10 @@ export interface HubPublicView {
 	wgIface?: string;
 	wgListenPort?: number;
 	wgPublicKey?: string;
+	wgAscEnabled?: boolean;
+	hasSavedAsc?: boolean;
 	wgAsc?: HubWGASC;
+	pendingTransport?: HubPendingTransport;
 	nodes: HubNodeView[];
 }
 
@@ -401,6 +413,7 @@ export interface HubSpokeView {
 	virtualSubnet?: string;
 	ndmsIface?: string;
 	asc?: HubWGASC;
+	pendingTransport?: HubPendingTransport;
 	online: boolean;
 	lastCheckin?: string;
 	lastError?: string;
@@ -658,6 +671,10 @@ export const api = {
 			body: JSON.stringify(payload)
 		}),
 	hubDelete: () => request<{ ok: boolean }>('/api/modules/hub/hub', { method: 'DELETE' }),
+	hubApplyPendingTransport: () =>
+		request<HubStatusView>('/api/modules/hub/hub/transport/apply', { method: 'POST' }),
+	hubCancelPendingTransport: () =>
+		request<HubStatusView>('/api/modules/hub/hub/transport/cancel', { method: 'POST' }),
 	hubAddNode: (payload: { name: string; transport?: string; profile?: string; allowSpokeToSpoke?: boolean }) =>
 		request<{ node: HubNodeView; invite: string }>('/api/modules/hub/hub/nodes', {
 			method: 'POST',

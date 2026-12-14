@@ -132,6 +132,12 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /hub", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.DeleteHub(w, r) })
 	})
+	mux.HandleFunc("POST /hub/transport/apply", func(w http.ResponseWriter, r *http.Request) {
+		m.withAPI(w, func(h *apiHandlers) { h.ApplyPendingTransport(w, r) })
+	})
+	mux.HandleFunc("POST /hub/transport/cancel", func(w http.ResponseWriter, r *http.Request) {
+		m.withAPI(w, func(h *apiHandlers) { h.CancelPendingTransport(w, r) })
+	})
 	mux.HandleFunc("POST /hub/nodes", func(w http.ResponseWriter, r *http.Request) {
 		m.withAPI(w, func(h *apiHandlers) { h.AddNode(w, r) })
 	})

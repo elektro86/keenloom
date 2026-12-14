@@ -334,3 +334,201 @@ func TestGenerateDefaultASC(t *testing.T) {
 		t.Fatalf("expected 4 unique H1..H4 values, got %+v", a)
 	}
 }
+
+func TestHubASCPreservedOnToggleAndStagedMigration(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(components.PlatformContext{}, store, filepath.Join(dir, "state"))
+	defer mgr.Stop(context.Background())
+
+	ctx := context.Background()
+	ctrlPort := pickFreeTCPPort(19600)
+	if err := mgr.CreateHub(ctx, CreateHubRequest{
+		Name:         "Home",
+		ExternalHost: "home.keenetic.link",
+		HubSubnet:    "10.188.0.1/24",
+		ControlPort:  ctrlPort,
+		WGListenPort: 51820,
+		EnableASC:    true,
+	}); err != nil {
+		t.Fatalf("CreateHub: %v", err)
+	}
+
+	node, inv1Raw, err := mgr.AddNode(ctx, AddNodeRequest{Name: "Office"})
+	if err != nil {
+		t.Fatalf("AddNode: %v", err)
+	}
+	inv1, err := DecodeInvite(inv1Raw)
+	if err != nil || !inv1.ASC.IsSet() {
+		t.Fatalf("expected ASC in initial invite, got %+v err=%v", inv1, err)
+	}
+
+	// 1. Выключаем AWG -> ссылка без ASC, но параметры ASC сохраняются в конфиге.
+	f := false
+	if err := mgr.UpdateHub(ctx, UpdateHubRequest{EnableASC: &f}); err != nil {
+		t.Fatalf("UpdateHub disable ASC: %v", err)
+	}
+	inv2Raw, _ := mgr.NodeInvite(node.ID)
+	inv2, _ := DecodeInvite(inv2Raw)
+	if inv2.ASC.IsSet() {
+		t.Fatal("expected ASC to be nil when disabled")
+	}
+
+	// 2. Повторно включаем AWG -> возвращаются ТЕ ЖЕ самые параметры ASC.
+	tr := true
+	if err := mgr.UpdateHub(ctx, UpdateHubRequest{EnableASC: &tr}); err != nil {
+		t.Fatalf("UpdateHub re-enable ASC: %v", err)
+	}
+	inv3Raw, _ := mgr.NodeInvite(node.ID)
+	inv3, _ := DecodeInvite(inv3Raw)
+	if !inv3.ASC.IsSet() || *inv3.ASC != *inv1.ASC {
+		t.Fatalf("expected preserved ASC %+v, got %+v", inv1.ASC, inv3.ASC)
+	}
+
+	// 3. Двухфазная миграция: отключаем AWG + меняем порт в режиме StageTransport.
+	newPort := 51830
+	if err := mgr.UpdateHub(ctx, UpdateHubRequest{
+		WGListenPort:   &newPort,
+		EnableASC:      &f,
+		StageTransport: true,
+	}); err != nil {
+		t.Fatalf("UpdateHub stage: %v", err)
+	}
+	st := mgr.GetStatus(ctx)
+	if st.Hub.WGListenPort != 51820 || !st.Hub.WGASCEnabled {
+		t.Fatalf("staged update must not change active transport yet: port=%d asc=%v", st.Hub.WGListenPort, st.Hub.WGASCEnabled)
+	}
+	if st.Hub.PendingTransport == nil || st.Hub.PendingTransport.ListenPort != 51830 || st.Hub.PendingTransport.ASCEnabled {
+		t.Fatalf("unexpected pendingTransport: %+v", st.Hub.PendingTransport)
+	}
+	if st.Hub.Nodes[0].TransportReady {
+		t.Fatal("node should not be TransportReady before check-in ack")
+	}
+
+	// Узел делает check-in -> получает PendingTransport.
+	resp, err := SendCheckin(ctx, "127.0.0.1", ctrlPort, inv1.CtrlPin, inv1.NodeToken, CheckinRequest{Model: "KN-1811"})
+	if err != nil {
+		t.Fatalf("SendCheckin 1: %v", err)
+	}
+	if resp.PendingTransport == nil || resp.PendingTransport.Version != st.Hub.PendingTransport.Version {
+		t.Fatalf("expected PendingTransport in CheckinResponse, got %+v", resp.PendingTransport)
+	}
+
+	// Узел отправляет подтверждение с SyncedTransportVer -> Хаб помечает узел готовым.
+	if _, err := SendCheckin(ctx, "127.0.0.1", ctrlPort, inv1.CtrlPin, inv1.NodeToken, CheckinRequest{
+		Model:              "KN-1811",
+		SyncedTransportVer: resp.PendingTransport.Version,
+	}); err != nil {
+		t.Fatalf("SendCheckin ack: %v", err)
+	}
+	st = mgr.GetStatus(ctx)
+	if !st.Hub.Nodes[0].TransportReady {
+		t.Fatal("expected node TransportReady=true after ack")
+	}
+
+	// Применяем подготовленный переход на Хабе.
+	if err := mgr.ApplyPendingTransport(ctx); err != nil {
+		t.Fatalf("ApplyPendingTransport: %v", err)
+	}
+	st = mgr.GetStatus(ctx)
+	if st.Hub.WGListenPort != 51830 || st.Hub.WGASCEnabled || st.Hub.PendingTransport != nil {
+		t.Fatalf("unexpected hub status after apply: port=%d asc=%v pending=%+v", st.Hub.WGListenPort, st.Hub.WGASCEnabled, st.Hub.PendingTransport)
+	}
+}
+
+func TestSpokeInPlaceInviteUpdateAndPendingRollback(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(components.PlatformContext{}, store, filepath.Join(dir, "state"))
+	defer mgr.Stop(context.Background())
+
+	ctx := context.Background()
+	priv, pub, _ := GenerateWGKeyPair()
+	inv1, _ := EncodeInvite(InvitePayload{
+		HubName:      "Home",
+		NodeName:     "Dacha",
+		Host:         "home.keenetic.link",
+		Transport:    TransportNDMSWG,
+		Port:         51820,
+		HubTunIP:     "10.188.0.1",
+		NodeTunIP:    "10.188.0.2/32",
+		CtrlPort:     9443,
+		CtrlPin:      "pin1",
+		NodeToken:    "tok1",
+		Profile:      ProfileBidirectional,
+		WGPrivateKey: priv,
+		WGHubPubKey:  pub,
+	})
+	allowAdmin := true
+	if err := mgr.ConnectSpoke(ctx, ConnectSpokeRequest{
+		Invite:           inv1,
+		LocalSubnets:     []string{"192.168.50.0/24"},
+		AllowRemoteAdmin: &allowAdmin,
+		VirtualSubnet:    "10.188.2.0/24",
+		ViaExitIface:     "OpkgTun5",
+		ViaExitName:      "VK-Exit",
+		EndpointOverride: "192.168.10.1",
+	}); err != nil {
+		t.Fatalf("ConnectSpoke: %v", err)
+	}
+
+	// 1. Авто-переключение на PendingTransport и откат.
+	asc := generateDefaultASC()
+	cfg := store.Get()
+	cfg.Spoke.PendingTransport = &PendingTransport{
+		Version:    "v1",
+		ListenPort: 51899,
+		ASCEnabled: true,
+		ASC:        asc,
+	}
+	_ = store.Save(cfg)
+
+	if !mgr.switchSpokeToPendingTransport(ctx) {
+		t.Fatal("expected switchSpokeToPendingTransport to return true")
+	}
+	sp := store.Get().Spoke
+	if sp.Port != 51899 || !sp.ASC.IsSet() || sp.PrevPort != 51820 {
+		t.Fatalf("unexpected spoke state after switch: port=%d asc=%v prevPort=%d", sp.Port, sp.ASC.IsSet(), sp.PrevPort)
+	}
+	if !mgr.rollbackSpokeTransport(ctx) {
+		t.Fatal("expected rollbackSpokeTransport to return true")
+	}
+	sp = store.Get().Spoke
+	if sp.Port != 51820 || sp.ASC.IsSet() || sp.PrevPort != 0 || sp.PendingTransport == nil {
+		t.Fatalf("unexpected spoke state after rollback: port=%d asc=%v prevPort=%d pending=%v", sp.Port, sp.ASC.IsSet(), sp.PrevPort, sp.PendingTransport != nil)
+	}
+
+	// 2. Обновление ссылки in-place сохраняет локальные настройки узла.
+	inv2, _ := EncodeInvite(InvitePayload{
+		HubName:      "Home",
+		NodeName:     "Dacha",
+		Host:         "new.keenetic.link",
+		Transport:    TransportNDMSWG,
+		Port:         51900,
+		HubTunIP:     "10.188.0.1",
+		NodeTunIP:    "10.188.0.2/32",
+		CtrlPort:     9443,
+		CtrlPin:      "pin1",
+		NodeToken:    "tok1",
+		Profile:      ProfileBidirectional,
+		WGPrivateKey: priv,
+		WGHubPubKey:  pub,
+		ASC:          asc,
+	})
+	if err := mgr.UpdateSpoke(ctx, UpdateSpokeRequest{Invite: inv2}); err != nil {
+		t.Fatalf("UpdateSpoke invite: %v", err)
+	}
+	sp = store.Get().Spoke
+	if sp.HubHost != "new.keenetic.link" || sp.Port != 51900 || !sp.ASC.IsSet() || sp.PendingTransport != nil {
+		t.Fatalf("expected updated transport fields: host=%s port=%d asc=%v", sp.HubHost, sp.Port, sp.ASC.IsSet())
+	}
+	if sp.ViaExitIface != "OpkgTun5" || sp.EndpointOverride != "192.168.10.1" || sp.VirtualSubnet != "10.188.2.0/24" || !sp.AllowRemoteAdmin || len(sp.LocalSubnets) != 1 {
+		t.Fatalf("expected local spoke settings to be preserved, got %+v", sp)
+	}
+}

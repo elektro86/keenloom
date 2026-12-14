@@ -51,6 +51,15 @@ type HubConfig struct {
 	AppliedRoutes      map[string][]string `json:"appliedRoutes,omitempty"` // iface -> cidrs
 }
 
+// PendingTransport — отложенная смена транспортных параметров WG/AWG Хаба (двухфазная миграция через check-in).
+type PendingTransport struct {
+	Version    string             `json:"version"`
+	ListenPort int                `json:"listenPort"`
+	ASCEnabled bool               `json:"ascEnabled"`
+	ASC        *ndms.WireGuardASC `json:"asc,omitempty"`
+	CreatedAt  time.Time          `json:"createdAt"`
+}
+
 type HubWGConfig struct {
 	Enabled     bool               `json:"enabled"`
 	NDMSIface   string             `json:"ndmsIface,omitempty"`
@@ -58,7 +67,26 @@ type HubWGConfig struct {
 	ListenPort  int                `json:"listenPort"`
 	PrivateKey  string             `json:"privateKey"`
 	PublicKey   string             `json:"publicKey"`
-	ASC         *ndms.WireGuardASC `json:"asc,omitempty"`
+	ASCEnabled  *bool              `json:"ascEnabled,omitempty"` // nil — обратная совместимость: трактуется как ASC.IsSet()
+	ASC         *ndms.WireGuardASC `json:"asc,omitempty"`        // сохранённые параметры ASC (не стираются при выключении)
+	Pending     *PendingTransport  `json:"pending,omitempty"`    // активная двухфазная миграция транспорта
+}
+
+func (w *HubWGConfig) IsASCEnabled() bool {
+	if w == nil {
+		return false
+	}
+	if w.ASCEnabled != nil {
+		return *w.ASCEnabled && w.ASC.IsSet()
+	}
+	return w.ASC.IsSet()
+}
+
+func (w *HubWGConfig) EffectiveASC() *ndms.WireGuardASC {
+	if !w.IsASCEnabled() {
+		return nil
+	}
+	return w.ASC
 }
 
 type HubNode struct {
@@ -77,6 +105,7 @@ type HubNode struct {
 	SubnetNames         map[string]string `json:"subnetNames,omitempty"`         // CIDR -> BridgeN
 	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`       // 1:1 Prefix NAT при совпадении подсетей
 	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"` // имя бриджа, смапленного в VirtualSubnet
+	SyncedTransportVer  string            `json:"syncedTransportVer,omitempty"`  // версия PendingTransport, подтверждённая узлом
 	Meta                *NodeMeta         `json:"meta,omitempty"`
 }
 
@@ -106,6 +135,7 @@ type RemotePeerInfo struct {
 	SubnetNames         map[string]string `json:"subnetNames,omitempty"`
 	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`
 	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"`
+	SyncedTransportVer  string            `json:"syncedTransportVer,omitempty"`
 }
 
 type SpokeConfig struct {
@@ -143,6 +173,9 @@ type SpokeConfig struct {
 	WGPrivateKey      string             `json:"wgPrivateKey,omitempty"`
 	WGHubPubKey       string             `json:"wgHubPubKey,omitempty"`
 	ASC               *ndms.WireGuardASC `json:"asc,omitempty"`
+	PendingTransport  *PendingTransport  `json:"pendingTransport,omitempty"`
+	PrevPort          int                `json:"prevPort,omitempty"`
+	PrevASC           *ndms.WireGuardASC `json:"prevAsc,omitempty"`
 	AppliedRoutes     []string           `json:"appliedRoutes,omitempty"`
 }
 
@@ -225,6 +258,7 @@ type CheckinRequest struct {
 	SubnetNames         map[string]string `json:"subnetNames,omitempty"`
 	VirtualSubnet       string            `json:"virtualSubnet,omitempty"`
 	VirtualSourceBridge string            `json:"virtualSourceBridge,omitempty"`
+	SyncedTransportVer  string            `json:"syncedTransportVer,omitempty"`
 }
 
 // CheckinResponse — ответ Хаба узлу с актуальными маршрутами и политикой.
@@ -245,6 +279,7 @@ type CheckinResponse struct {
 	ApprovedSubnets   []string          `json:"approvedSubnets,omitempty"`
 	PendingSubnets    []string          `json:"pendingSubnets,omitempty"`
 	VirtualSubnet     string            `json:"virtualSubnet,omitempty"`
+	PendingTransport  *PendingTransport `json:"pendingTransport,omitempty"`
 }
 
 // NodeRuntimeView — безопасное представление узла для Web UI (без секретов).
@@ -267,6 +302,7 @@ type NodeRuntimeView struct {
 	RxBytes             int64             `json:"rxBytes,omitempty"`
 	TxBytes             int64             `json:"txBytes,omitempty"`
 	RemoteEndpoint      string            `json:"remoteEndpoint,omitempty"`
+	TransportReady      bool              `json:"transportReady,omitempty"`
 }
 
 func normalizeProfile(p string) string {

@@ -72,6 +72,22 @@ func (h *apiHandlers) DeleteHub(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (h *apiHandlers) ApplyPendingTransport(w http.ResponseWriter, r *http.Request) {
+	if err := h.mgr.ApplyPendingTransport(r.Context()); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "APPLY_TRANSPORT_FAILED")
+		return
+	}
+	writeJSON(w, http.StatusOK, h.mgr.GetStatus(r.Context()))
+}
+
+func (h *apiHandlers) CancelPendingTransport(w http.ResponseWriter, r *http.Request) {
+	if err := h.mgr.CancelPendingTransport(r.Context()); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), "CANCEL_TRANSPORT_FAILED")
+		return
+	}
+	writeJSON(w, http.StatusOK, h.mgr.GetStatus(r.Context()))
+}
+
 func (h *apiHandlers) AddNode(w http.ResponseWriter, r *http.Request) {
 	var req AddNodeRequest
 	if err := decodeJSON(r, &req); err != nil {

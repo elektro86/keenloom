@@ -46,6 +46,8 @@
 	let hubSubnet = $state('10.100.0.1/24');
 	let hubWGPort = $state(51820);
 	let hubEnableASC = $state(true);
+	let hubRegenerateASC = $state(false);
+	let hubStageTransport = $state(true);
 	let hubCtrlPort = $state(9443);
 	let hubAutoApprove = $state(true);
 	let hubAllowS2S = $state(false);
@@ -86,7 +88,15 @@
 	let editSpokeRouteMode = $state<'direct' | 'tunnel'>('direct');
 	let editSpokeViaExit = $state('');
 	let editSpokeEndpointOverride = $state('');
+	let editSpokeInvite = $state('');
 	let spokeExits = $state<ExitDescriptor[]>([]);
+
+	let editHubTransportChanged = $derived.by(() => {
+		const h = status?.hub;
+		if (!h || !h.wgEnabled) return false;
+		const curAsc = Boolean(h.wgAscEnabled ?? (h.wgAsc && (h.wgAsc.jc || h.wgAsc.s1 || h.wgAsc.h1)));
+		return Number(hubWGPort) !== (h.wgListenPort ?? 51820) || hubEnableASC !== curAsc || hubRegenerateASC;
+	});
 
 	function formatSubnetBadge(cidr: string, names?: Record<string, string>): string {
 		const br = names?.[cidr];
@@ -252,6 +262,8 @@
 	function openEditHubModal() {
 		editTab = 'main';
 		syncFormFromStore();
+		hubRegenerateASC = false;
+		hubStageTransport = true;
 		openDialog(editHubDlg);
 		if (!hostInfo) void detectExternalHost(true);
 	}
@@ -300,6 +312,13 @@
 
 	async function handleUpdateHub(e: SubmitEvent) {
 		e.preventDefault();
+		const hasNodes = (status?.hub?.nodes.length ?? 0) > 0;
+		const useStaged = editHubTransportChanged && hasNodes && hubStageTransport;
+		if (editHubTransportChanged && hasNodes && !hubStageTransport) {
+			if (!confirm('Смена режима WG/AWG или порта сразу разорвёт связь с подключёнными узлами — на каждом узле потребуется обновить ссылку klhub://. Продолжить?')) {
+				return;
+			}
+		}
 		busy = true;
 		try {
 			const next = await api.hubUpdate({
@@ -310,12 +329,55 @@
 				autoApproveSubnets: hubAutoApprove,
 				allowSpokeToSpoke: hubAllowS2S,
 				wgListenPort: Number(hubWGPort),
-				enableAsc: hubEnableASC
+				enableAsc: hubEnableASC,
+				regenerateAsc: hubRegenerateASC,
+				stageTransport: useStaged
 			});
 			hubStore.setStatus(next);
 			syncFormFromStore();
 			closeDialog(editHubDlg);
-			app.notifySuccess('Настройки Хаба обновлены');
+			app.notifySuccess(
+				useStaged
+					? 'Переход транспорта подготовлен — дождитесь синхронизации узлов и нажмите «Применить переход»'
+					: 'Настройки Хаба обновлены'
+			);
+		} catch (err) {
+			app.notifyError(errMsg(err));
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function handleApplyPendingTransport() {
+		const hub = status?.hub;
+		if (!hub?.pendingTransport) return;
+		const ready = hub.nodes.filter((n) => n.transportReady).length;
+		const total = hub.nodes.length;
+		if (ready < total) {
+			if (!confirm(`К переходу готовы ${ready} из ${total} узлов. Несинхронизированные узлы потребуют обновления ссылки klhub:// вручную. Применить переход сейчас?`)) {
+				return;
+			}
+		}
+		busy = true;
+		try {
+			const next = await api.hubApplyPendingTransport();
+			hubStore.setStatus(next);
+			syncFormFromStore();
+			app.notifySuccess('Переход транспорта Хаба применён — готовые узлы переподключатся автоматически');
+		} catch (err) {
+			app.notifyError(errMsg(err));
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function handleCancelPendingTransport() {
+		busy = true;
+		try {
+			const next = await api.hubCancelPendingTransport();
+			hubStore.setStatus(next);
+			syncFormFromStore();
+			app.notify('Подготовленный переход транспорта отменён');
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -493,6 +555,7 @@
 		editSpokeRouteMode = sp.viaExitIface ? 'tunnel' : 'direct';
 		editSpokeViaExit = sp.viaExitIface || '';
 		editSpokeEndpointOverride = sp.endpointOverride || '';
+		editSpokeInvite = '';
 		openDialog(editSpokeDlg);
 		const cached = app.systemInfo?.exits ?? [];
 		if (cached.length > 0) {
@@ -543,6 +606,7 @@
 		try {
 			const selectedExit = spokeExits.find((x) => x.ndmsIface === editSpokeViaExit);
 			const next = await api.hubUpdateSpoke({
+				...(editSpokeInvite.trim() ? { invite: editSpokeInvite.trim() } : {}),
 				localSubnets: editSpokeSubnets,
 				hasLocalSubnets: true,
 				allowRemoteAdmin: editSpokeAdmin,
@@ -554,7 +618,7 @@
 			hubStore.setStatus(next);
 			syncFormFromStore();
 			closeDialog(editSpokeDlg);
-			app.notifySuccess('Настройки узла обновлены');
+			app.notifySuccess(editSpokeInvite.trim() ? 'Подключение и настройки узла обновлены' : 'Настройки узла обновлены');
 		} catch (err) {
 			app.notifyError(errMsg(err));
 		} finally {
@@ -803,6 +867,34 @@
 				</div>
 			</div>
 
+			{#if hub.pendingTransport}
+				{@const pt = hub.pendingTransport}
+				{@const readyNodes = hub.nodes.filter((n) => n.transportReady).length}
+				<div class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3" style="border-color: var(--border); background: var(--bg-subpanel);">
+					<div class="flex flex-col gap-0.5 text-[13px] min-w-0">
+						<div class="font-semibold flex items-center gap-2 flex-wrap">
+							<span>Подготовлен переход транспорта:</span>
+							<span class="kl-proto-tag">{pt.ascEnabled ? 'AmneziaWG' : 'WireGuard'}</span>
+							<span class="mono">:{pt.listenPort}</span>
+							<span class="kl-badge {readyNodes === hub.nodes.length ? 'kl-badge-ok' : 'kl-badge-warn'}">
+								Готово узлов: {readyNodes} / {hub.nodes.length}
+							</span>
+						</div>
+						<div class="text-[12px]" style="color: var(--text-muted);">
+							Онлайн-узлы получают новые параметры через check-in. После нажатия «Применить переход» они переподключатся автоматически.
+						</div>
+					</div>
+					<div class="flex items-center gap-2 shrink-0">
+						<button type="button" class="kl-btn kl-btn-sm" disabled={busy} onclick={handleCancelPendingTransport}>
+							Отменить
+						</button>
+						<button type="button" class="kl-btn kl-btn-sm kl-btn-primary" disabled={busy} onclick={handleApplyPendingTransport}>
+							Применить переход
+						</button>
+					</div>
+				</div>
+			{/if}
+
 			<!-- Аккордеон узлов (как «Пользователи» в карточке сервера VK TURN) -->
 			<details class="kl-srv-details" open={hub.nodes.length > 0}>
 				<summary>
@@ -854,6 +946,13 @@
 										</span>
 									{/if}
 									{#if !node.enabled}<span class="kl-badge kl-badge-warn">Выключен</span>{/if}
+									{#if hub.pendingTransport}
+										{#if node.transportReady}
+											<span class="kl-badge kl-badge-ok">✓ Готов к переходу</span>
+										{:else}
+											<span class="kl-badge kl-badge-warn">Ожидает sync</span>
+										{/if}
+									{/if}
 								</div>
 
 								<div class="kl-hub-node-ctrl">
@@ -1104,6 +1203,16 @@
 					/>
 				</div>
 			</div>
+
+			{#if sp.pendingTransport}
+				<div class="px-4 py-2 text-[13px] border-t flex items-center gap-2 flex-wrap" style="border-color: var(--border); background: var(--bg-subpanel);">
+					<span class="kl-badge kl-badge-ok">✓ Готов к переходу</span>
+					<span>
+						Хаб готовит переход на <strong>{sp.pendingTransport.ascEnabled ? 'AmneziaWG' : 'WireGuard'}</strong>
+						(<code class="mono">:{sp.pendingTransport.listenPort}</code>) — узел переключится автоматически после применения на Хабе.
+					</span>
+				</div>
+			{/if}
 
 			{#if sp.enabled && sp.lastError}
 				<div class="px-4 py-2 text-[13px] border-t" style="background: var(--err-soft); color: var(--err); border-color: var(--border);">
@@ -1760,8 +1869,39 @@
 						<label class="flex items-center gap-2 text-sm cursor-pointer">
 							<input type="checkbox" bind:checked={hubEnableASC} />
 							<span>Обфускация AmneziaWG (ASC)</span>
-							<InfoTip text="При смене этого флага переподключите узлы по обновлённой ссылке (параметры ASC должны совпадать с обеих сторон)." />
+							<InfoTip text="При выключении параметры ASC сохраняются в конфиге, чтобы повторное включение не меняло ссылку подключения." />
 						</label>
+						{#if hubEnableASC && status.hub.hasSavedAsc && !status.hub.wgAscEnabled && !hubRegenerateASC}
+							<div class="kl-hint">
+								Будут восстановлены ранее сохранённые параметры ASC — ранее подключённые AWG-узлы не потребуют новой ссылки.
+							</div>
+						{/if}
+						{#if hubEnableASC && status.hub.hasSavedAsc}
+							<label class="flex items-center gap-2 text-sm cursor-pointer">
+								<input type="checkbox" bind:checked={hubRegenerateASC} />
+								<span>Перегенерировать параметры ASC</span>
+								<InfoTip text="Создаст новый случайный набор параметров обфускации AmneziaWG. Всем AWG-узлам потребуются новые параметры." />
+							</label>
+						{/if}
+						{#if editHubTransportChanged && status.hub.nodes.length > 0}
+							<div class="p-3 rounded-lg border flex flex-col gap-2 text-[13px]" style="border-color: var(--border); background: var(--bg-subpanel);">
+								<div class="font-semibold">
+									У Хаба подключено узлов: {status.hub.nodes.length}
+								</div>
+								<label class="flex items-start gap-2 cursor-pointer">
+									<input type="radio" name="hubTransportMode" checked={hubStageTransport} onchange={() => (hubStageTransport = true)} class="mt-0.5" />
+									<span>
+										<strong>Плавный переход без обрыва (рекомендуется)</strong> — сначала передать новые параметры онлайн-узлам через check-in, затем переключить Хаб одной кнопкой.
+									</span>
+								</label>
+								<label class="flex items-start gap-2 cursor-pointer">
+									<input type="radio" name="hubTransportMode" checked={!hubStageTransport} onchange={() => (hubStageTransport = false)} class="mt-0.5" />
+									<span>
+										<strong>Применить сразу</strong> — текущие узлы потеряют связь до обновления ссылки <code class="mono">klhub://</code> на каждом узле.
+									</span>
+								</label>
+							</div>
+						{/if}
 					{/if}
 					<div class="kl-hint">
 						Подсеть туннеля: <code class="mono">{hubSubnet}</code> · Порт управления: <code class="mono">{status?.hub?.controlPort}</code>
@@ -1989,6 +2129,22 @@
 							</div>
 						</div>
 					{/if}
+				</div>
+
+				<div class="kl-section">
+					<div class="kl-section-head">
+						<span class="kl-section-title">Обновить подключение по ссылке klhub://</span>
+						<InfoTip text="Позволяет применить обновлённую ссылку с Хаба (новый порт, режим WG/AWG или адрес) без удаления узла и сброса выбранных подсетей." />
+					</div>
+					<textarea
+						class="kl-input mono text-[12px]"
+						rows="2"
+						placeholder="Вставьте обновлённую ссылку klhub://... (необязательно)"
+						bind:value={editSpokeInvite}
+					></textarea>
+					<div class="kl-hint">
+						Локальные подсети, виртуальная подсеть и маршрут через туннель будут сохранены.
+					</div>
 				</div>
 			{/if}
 		</div>

@@ -47,7 +47,7 @@ flowchart LR
 
 ### Маршруты модуля `hub` (`/api/modules/hub/...`)
 - **Статус, логи и подбор:** `GET /status`, `GET /logs`, `GET /suggest`
-- **Хаб и узлы:** `POST|PATCH|DELETE /hub`, `POST /hub/nodes`, `PATCH|DELETE /hub/nodes/{id}`, `POST /hub/nodes/{id}/approve-subnets`, `GET /hub/nodes/{id}/invite`
+- **Хаб и узлы:** `POST|PATCH|DELETE /hub`, `POST /hub/transport/{apply,cancel}` (двухфазная миграция WG/AWG и порта), `POST /hub/nodes`, `PATCH|DELETE /hub/nodes/{id}`, `POST /hub/nodes/{id}/approve-subnets`, `GET /hub/nodes/{id}/invite`
 - **Узел (Spoke):** `POST /invite/decode`, `POST /spoke/connect`, `PATCH|DELETE /spoke`, `POST /spoke/toggle`, `POST /spoke/checkin`
 - **Control API (внутри туннеля Хаба, TLS + SPKI pin):** `POST /hub/checkin`, `POST /hub/goodbye`
 - **Удалённое администрирование (внутренний эндпоинт):** `ANY /nodes/{id}/proxy/{keenloom|ndms}/{rest...}` (под `RequireSession`)
