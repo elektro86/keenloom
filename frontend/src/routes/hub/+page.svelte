@@ -879,7 +879,7 @@
 			</button>
 		</div>
 
-		<article class="kl-card overflow-hidden">
+		<article class="kl-card">
 			<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
 				<div class="space-y-1 min-w-0">
 					<div class="flex flex-wrap items-center gap-2">

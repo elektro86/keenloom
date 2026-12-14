@@ -546,7 +546,7 @@
 			Клиентов пока нет. Нажмите «+ Подключить по ссылке», чтобы вставить <span class="mono">mrtt://</span>, <span class="mono">qwdtt://</span> или <span class="mono">wdtt://</span>.
 		</div>
 	{:else}
-		<div class="kl-card overflow-hidden kl-hub-only-desktop">
+		<div class="kl-card kl-hub-only-desktop">
 			<div class="kl-col-head-bar kl-cols-vk-clients">
 				<div>Туннель</div>
 				<div>IP в туннеле</div>
@@ -718,7 +718,7 @@
 								? `TURN Broker (${c.accountIds.join(', ')})`
 								: 'TURN Broker'}
 
-				<div class="kl-card px-4 py-3 space-y-2.5 overflow-hidden">
+				<div class="kl-card px-4 py-3 space-y-2.5">
 					<div class="flex items-start justify-between gap-2">
 						<div class="space-y-0.5 min-w-0">
 							<div class="flex flex-wrap items-center gap-2">

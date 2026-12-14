@@ -337,8 +337,9 @@ body.kl-hide-summary .kl-toolbar-c {
 }
 
 .kl-icon-btn {
-	width: 36px;
-	height: 36px;
+	width: 32px;
+	height: 32px;
+	flex: none;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1822,16 +1823,16 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 
 /* Column templates for Desktop (fixed last column width so headers & rows align whether buttons are visible or not) */
 .kl-cols-hub-nodes {
-	grid-template-columns: minmax(145px, 0.85fr) minmax(140px, 0.8fr) minmax(230px, 1.3fr) minmax(130px, 0.75fr) 310px;
+	grid-template-columns: minmax(140px, 0.85fr) minmax(135px, 0.8fr) minmax(225px, 1.3fr) minmax(125px, 0.75fr) 340px;
 }
 .kl-cols-node-peers {
 	grid-template-columns: minmax(165px, 0.95fr) minmax(120px, 0.7fr) minmax(240px, 1.35fr) 185px;
 }
 .kl-cols-vk-clients {
-	grid-template-columns: minmax(220px, 1.15fr) minmax(135px, 0.8fr) minmax(165px, 0.95fr) minmax(155px, 0.85fr) 145px;
+	grid-template-columns: minmax(215px, 1.15fr) minmax(130px, 0.8fr) minmax(160px, 0.95fr) minmax(155px, 0.85fr) 165px;
 }
 .kl-cols-vk-users {
-	grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) 145px;
+	grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) 165px;
 }
 
 .kl-mob-actions {

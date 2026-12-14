@@ -722,7 +722,7 @@
 			{@const policyText = `${s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}${s.config?.routingPolicy ? ` · Политика «${policyLabel(String(s.config.routingPolicy))}»` : ''}`}
 			{@const exp = Boolean(expandedServers[s.id])}
 
-			<article class="kl-card overflow-hidden">
+			<article class="kl-card">
 				<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
 					<div class="space-y-1 min-w-0">
 						<div class="flex items-start justify-between gap-2">
