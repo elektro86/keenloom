@@ -48,22 +48,37 @@ function createAppStore() {
 
 	let es: EventSource | null = null;
 	let toastSeq = 0;
+	const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 	let compRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	let updateInitialTimer: ReturnType<typeof setTimeout> | null = null;
 	let updateCheckTimer: ReturnType<typeof setInterval> | null = null;
 	const sseListeners = new Map<string, Set<(data: unknown) => void>>();
 	const attachedSSEEvents = new Set<string>();
+	const logoutListeners = new Set<() => void>();
+
+	/**
+	 * Регистрирует обработчик сброса модульного стора при выходе из системы.
+	 * Позволяет не импортировать модульные сторы напрямую в `+layout.svelte`.
+	 */
+	function onLogout(handler: () => void): () => void {
+		logoutListeners.add(handler);
+		return () => {
+			logoutListeners.delete(handler);
+		};
+	}
 
 	function attachEventSourceListener(src: EventSource, event: string) {
 		if (attachedSSEEvents.has(event)) return;
 		attachedSSEEvents.add(event);
 		src.addEventListener(event, (e) => {
 			dispatchSSE(event, (e as MessageEvent).data);
-			if (event === 'hub.updated' || event === 'hub.node.changed') {
-				scheduleRefreshComponents();
-			}
 		});
 	}
 
+	/**
+	 * Подписка на именованное SSE-событие (`/api/events`). Возвращает функцию отписки.
+	 * Если `EventSource` уже открыт, слушатель доподключается динамически.
+	 */
 	function onSSE(event: string, handler: (data: unknown) => void): () => void {
 		let set = sseListeners.get(event);
 		if (!set) {
@@ -97,6 +112,10 @@ function createAppStore() {
 		}
 	}
 
+	/**
+	 * Debounce 250ms для фонового обновления сводки компонентов (счётчики в сайдбаре и вкладках),
+	 * чтобы серия быстрых SSE-событий схлопывалась в один запрос.
+	 */
 	function scheduleRefreshComponents() {
 		if (compRefreshTimer) return;
 		compRefreshTimer = setTimeout(() => {
@@ -130,6 +149,11 @@ function createAppStore() {
 	}
 
 	function dismissToast(id: number) {
+		const timer = toastTimers.get(id);
+		if (timer) {
+			clearTimeout(timer);
+			toastTimers.delete(id);
+		}
 		toasts = toasts.filter((t) => t.id !== id);
 	}
 
@@ -138,9 +162,11 @@ function createAppStore() {
 		const formatted = capitalizeFirst(text);
 		toasts = [...toasts, { id, text: formatted, kind }];
 		const ttl = kind === 'error' || kind === 'warn' ? 5600 : 3600;
-		setTimeout(() => {
+		const timer = setTimeout(() => {
+			toastTimers.delete(id);
 			toasts = toasts.filter((t) => t.id !== id);
 		}, ttl);
+		toastTimers.set(id, timer);
 	}
 
 	function notifyError(text: string) {
@@ -152,6 +178,10 @@ function createAppStore() {
 	}
 
 	function stopUpdatePolling() {
+		if (updateInitialTimer) {
+			clearTimeout(updateInitialTimer);
+			updateInitialTimer = null;
+		}
 		if (updateCheckTimer) {
 			clearInterval(updateCheckTimer);
 			updateCheckTimer = null;
@@ -227,7 +257,10 @@ function createAppStore() {
 	function startUpdatePolling() {
 		stopUpdatePolling();
 		if (typeof window === 'undefined') return;
-		setTimeout(() => void checkUpdateInBackground(), 1200);
+		updateInitialTimer = setTimeout(() => {
+			updateInitialTimer = null;
+			void checkUpdateInBackground();
+		}, 1200);
 		updateCheckTimer = setInterval(() => {
 			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
 			void checkUpdateInBackground();
@@ -236,6 +269,10 @@ function createAppStore() {
 
 	function disconnectSSE() {
 		stopUpdatePolling();
+		if (compRefreshTimer) {
+			clearTimeout(compRefreshTimer);
+			compRefreshTimer = null;
+		}
 		if (es) {
 			es.close();
 			es = null;
@@ -354,6 +391,13 @@ function createAppStore() {
 
 	async function logout() {
 		disconnectSSE();
+		for (const fn of logoutListeners) {
+			try {
+				fn();
+			} catch {
+				// ignore listener errors
+			}
+		}
 		try {
 			await api.logout();
 		} catch {
@@ -435,7 +479,8 @@ function createAppStore() {
 		notifySuccess,
 		dismissToast,
 		disconnectSSE,
-		onSSE
+		onSSE,
+		onLogout
 	};
 }
 

@@ -104,6 +104,8 @@ function createVKTurnStore() {
 		loading = false;
 	}
 
+	app.onLogout(reset);
+
 	return {
 		get instances() {
 			return instances;

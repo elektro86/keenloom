@@ -4,6 +4,7 @@ import {
 	type HubStatusView,
 	type HubSuggestView
 } from './api';
+import { app } from './app.svelte';
 
 function createHubStore() {
 	let status = $state<HubStatusView | null>(null);
@@ -54,6 +55,8 @@ function createHubStore() {
 		loaded = false;
 		inflight = null;
 	}
+
+	app.onLogout(reset);
 
 	return {
 		get status() {

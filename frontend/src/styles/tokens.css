@@ -1,0 +1,126 @@
+/* =========================================================================
+   Design Tokens & Tailwind CSS v4 Theme Mapping
+   ========================================================================= */
+
+@property --fade-start {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+@property --fade-end {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+:root {
+	color-scheme: dark light;
+
+	/* Slate-navy UI palette */
+	--bg-topbar: light-dark(#ffffff, #131c29);
+	--bg-sidebar: light-dark(#f1f5f9, #101824);
+	--bg: light-dark(#f5f7fb, #1a2433);
+	--surface: light-dark(#ffffff, #202c3d);
+	--surface-2: light-dark(#f8fafc, #263447);
+	--bg-subpanel: light-dark(#f4f7fb, #182231);
+	--bg-hover: light-dark(#eaf2fb, #2b3c53);
+	--bg-input: light-dark(#ffffff, #151f2d);
+	--bg-code: light-dark(#f1f5f9, #0f1722);
+
+	--border: light-dark(#dce4ee, rgba(148, 168, 196, 0.15));
+	--border-strong: light-dark(#c5d2e2, rgba(148, 168, 196, 0.26));
+
+	--text: light-dark(#142030, #eaf1fa);
+	--text-muted: light-dark(#475a72, #a2b7d1);
+	--text-faint: light-dark(#64778f, #7e95b2);
+	--on-accent: #ffffff;
+
+	/* Primary cyan-blue accent */
+	--accent: light-dark(#0077cc, #1ca3f8);
+	--accent-hover: light-dark(#0062ab, #3cb4ff);
+	--accent-soft: light-dark(rgba(0, 119, 204, 0.11), rgba(28, 163, 248, 0.16));
+	--accent-border: light-dark(rgba(0, 119, 204, 0.3), rgba(28, 163, 248, 0.38));
+	--accent-nav: light-dark(#0070c0, #38b6ff);
+
+	/* Semantic statuses */
+	--ok: light-dark(#15803d, #22c55e);
+	--ok-soft: light-dark(rgba(21, 128, 61, 0.11), rgba(34, 197, 94, 0.15));
+	--warn: light-dark(#b45309, #f59e0b);
+	--warn-soft: light-dark(rgba(180, 83, 9, 0.11), rgba(245, 158, 11, 0.16));
+	--err: light-dark(#c81e1e, #f43f5e);
+	--err-soft: light-dark(rgba(200, 30, 30, 0.1), rgba(244, 63, 94, 0.15));
+	--teal: light-dark(#0f766e, #2dd4bf);
+	--teal-soft: light-dark(rgba(15, 118, 110, 0.11), rgba(45, 212, 191, 0.15));
+	--indigo: light-dark(#4338ca, #818cf8);
+	--indigo-soft: light-dark(rgba(67, 56, 202, 0.11), rgba(129, 140, 248, 0.16));
+
+	/* Overlays & tooltips */
+	--backdrop: rgba(8, 13, 21, 0.65);
+	--backdrop-drawer: rgba(8, 13, 21, 0.55);
+	--tip-bg: light-dark(#142030, #0d1520);
+	--tip-text: #e6eef8;
+
+	/* Typography scale */
+	--fs-page: 22px;
+	--fs-h2: 16px;
+	--fs-body: 14px;
+	--fs-label: 14px;
+	--fs-sub: 13px;
+	--fs-badge: 12px;
+	--fs-mono: 13px;
+
+	/* Radii, elevation & motion */
+	--radius-sm: 6px;
+	--radius-md: 8px;
+	--radius-lg: 10px;
+	--radius-xl: 12px;
+	--shadow-sm: light-dark(0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(0, 0, 0, 0.28));
+	--shadow-md: light-dark(0 10px 28px rgba(15, 23, 42, 0.12), 0 14px 36px rgba(0, 0, 0, 0.52));
+	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	--font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Явное переключение color-scheme, синхронизированное с theme.svelte.ts и app.html */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+	color-scheme: dark;
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+	color-scheme: light;
+}
+
+/* Проброс дизайн-токенов в утилиты Tailwind CSS v4 (text-muted, bg-surface-2, border-border и т.д.) */
+@theme inline {
+	--color-bg: var(--bg);
+	--color-topbar: var(--bg-topbar);
+	--color-sidebar: var(--bg-sidebar);
+	--color-surface: var(--surface);
+	--color-surface-2: var(--surface-2);
+	--color-subpanel: var(--bg-subpanel);
+	--color-hover: var(--bg-hover);
+	--color-input: var(--bg-input);
+	--color-code: var(--bg-code);
+
+	--color-border: var(--border);
+	--color-border-strong: var(--border-strong);
+
+	--color-text: var(--text);
+	--color-muted: var(--text-muted);
+	--color-faint: var(--text-faint);
+
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-soft: var(--accent-soft);
+	--color-accent-border: var(--accent-border);
+
+	--color-ok: var(--ok);
+	--color-ok-soft: var(--ok-soft);
+	--color-warn: var(--warn);
+	--color-warn-soft: var(--warn-soft);
+	--color-err: var(--err);
+	--color-err-soft: var(--err-soft);
+	--color-teal: var(--teal);
+	--color-teal-soft: var(--teal-soft);
+	--color-indigo: var(--indigo);
+	--color-indigo-soft: var(--indigo-soft);
+}
