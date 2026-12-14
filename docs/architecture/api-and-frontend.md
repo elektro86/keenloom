@@ -25,8 +25,11 @@ flowchart LR
 | `internal/api/sse.go` | `SSEHub`: трансляция событий в реальном времени (`/api/events`) |
 | `internal/sysmon/{sampler,parse,proc_linux}.go` | On-demand сбор CPU и RAM (`VmRSS`) дерева процессов `keenloom` через `/proc` без фонового опроса и внешних форков |
 | `internal/modules/vkturn/handlers_{accounts,instances,cores}.go` | REST-маршруты модуля `vk-turn` (аккаунты, VK QR, инстансы, декод/выдача ссылок, presence, логи, ядра) |
-| `frontend/src/lib/api.ts` | Единый типизированный HTTP-клиент и TypeScript-типы всех ответов API |
-| `frontend/src/lib/{app,vkturn,hub,theme,ui}.svelte.ts` | Реактивные сторы на Svelte 5 runes (`$state`, `$derived`): глобальное состояние + SSE (`app`), данные модулей (`vkturn`, `hub`), тема (`theme`), UI-флаги (`ui`) |
+| `frontend/src/lib/api/` | Модульный типизированный HTTP-клиент (`client.ts`, `types.ts`, `system.ts`, `vkturn.ts`, `hub.ts`, `index.ts`) |
+| `frontend/src/lib/utils/` | Общие утилиты: форматирование (`format.ts`), ошибки (`errors.ts`), буфер (`clipboard.ts`), `debounce` и `createPoller` (`async.ts`) |
+| `frontend/src/lib/components/{ui,layout}/` | Базовые UI-примитивы (`Modal`, `ConfirmDialog`, `LiveLogModal`, `MoreMenu`, `Icon`, `CopyButton`, `StatusBadge`, `InfoTip`, `ComponentGuard`) и оболочка (`LoginScreen`, `Topbar`, `Sidebar`, `ToastHost`, `PageHeader`) |
+| `frontend/src/lib/features/{vkturn,hub,settings}/` | Доменные компоненты, единые Create/Edit-модалки и вкладки разделов |
+| `frontend/src/lib/{app,vkturn,hub,theme,ui}.svelte.ts` | Реактивные сторы на Svelte 5 runes (`$state`, `$derived`): глобальное состояние + SSE + `onLogout` (`app`), данные модулей (`vkturn`, `hub`), тема (`theme`), UI-флаги и `confirm()` (`ui`) |
 
 ## Карта REST API
 
@@ -52,20 +55,18 @@ flowchart LR
 - **Control API (внутри туннеля Хаба, TLS + SPKI pin):** `POST /hub/checkin`, `POST /hub/goodbye`
 - **Удалённое администрирование (внутренний эндпоинт):** `ANY /nodes/{id}/proxy/{keenloom|ndms}/{rest...}` (под `RequireSession`)
 
-## Карта крупных страниц Frontend (Hotspot Map)
+## Карта страниц и модулей Frontend
 
-Крупные `.svelte`-страницы содержат по 600–1 700 строк. Чтобы не читать файл целиком, ориентируйся по секциям и ищи через `grep` по ключевым маркерам:
+Страницы в `frontend/src/routes/` выступают тонкими координаторами; формы, модалки и вкладки вынесены в `frontend/src/lib/features/`:
 
-| Файл | Секции / вкладки и модалки |
+| Файл / директория | Ответственность |
 |---|---|
-| `frontend/src/routes/+layout.svelte` | Форма входа (`handleLogin` + `retryCountdown` + модель/имя роутера), сайдбар и навигация по `ComponentInfo` (+ ссылка GitHub), верхний заголовок (`pageMeta`), хост тостов (`toastHost` popover), bootstrap + `app.disconnectSSE()` |
+| `frontend/src/routes/+layout.svelte` + `lib/components/layout/` | Тонкая оболочка + `LoginScreen`, `Topbar`, `Sidebar`, `ToastHost`, `PageHeader`, глобальный `ConfirmDialog` |
 | `frontend/src/routes/+page.svelte` | «Обзор системы»: карточки роутера, активные выходы, сводка модулей |
-| `frontend/src/routes/settings/+page.svelte` | 5 вкладок (`activeTab`: `general`, `components`, `updates`, `access`, `system`) + модалки `Live Service Log Modal` (`svcLogDlg`), `Changelog Modal` (`changelogDlg`, парсер секций `parsedChangelog`) и `Component Cores Modal` (`coresDlg`) |
-| `frontend/src/routes/hub/+page.svelte` | Выбор роли, карточка Хаба со свёрнутым по умолчанию аккордеоном «Узлы», карточка Узла с «Отдаём сети» в хедере и аккордеоном «Доступные устройства» (Хаб + Spoke-to-Spoke); 2-табовые модалки создания/редактирования Хаба и Узла, модалки добавления/редактирования узла, выдачи ссылки `klhub://` и живого лога (`logDlg`) |
-| `frontend/src/routes/vk-turn/servers/+page.svelte` | Список серверов с раскрываемым блоком пользователей и presence; модалки `Add Server` (`addDlg`) и `Edit Server` (`editDlg`) по 2 вкладкам (секции: «Общее и доступ», «Адрес и аккаунты/VK-звонок», «Порты и подсеть», «DNS для клиентов»), модалки пользователя (`userDlg`, `editUserDlg`), выдачи ссылки/QR (`linkDlg`), живого лога (`logDlg`) |
-| `frontend/src/routes/vk-turn/clients/+page.svelte` | Список клиентских туннелей, импорт по ссылке (`decode-link`), модалки добавления/редактирования (3 вкладки), живой лог |
-| `frontend/src/routes/vk-turn/accounts/+page.svelte` | Список аккаунтов VK/MAX в `Vault`, ручной импорт токена/кук, мастер QR-авторизации VK |
-| `frontend/src/app.css` | CSS-переменные светлой и тёмной тем (`:root` / `[data-theme="dark"]`), базовые компоненты (`.kl-section`, карточки, бейджи, тултипы, таблицы) и мобильные медиа-запросы |
+| `frontend/src/routes/settings/+page.svelte` + `lib/features/settings/` | 5 вкладок (`GeneralTab`, `ComponentsTab`, `UpdatesTab`, `AccessTab`, `SystemTab`) + `ChangelogModal` (`changelog.ts`), `CoresModal` и общий `LiveLogModal` |
+| `frontend/src/routes/hub/+page.svelte` + `lib/features/hub/` | Выбор роли, карточки Хаба и Узла; единые модалки `HubFormModal`, `HubNodeModal`, `SpokeFormModal`, `InviteModal`, `SubnetList`, `RemoteAdminLinks`, `asc.ts` и общий `LiveLogModal` |
+| `frontend/src/routes/vk-turn/*/+page.svelte` + `lib/features/vkturn/` | Единые модалки `ServerFormModal`, `ServerUserModal`, `ClientFormModal`, а также `UserLinkModal`, `VkQrModal`, `AccountImportModal`, `helpers.ts` и общий `LiveLogModal` |
+| `frontend/src/app.css` + `frontend/src/styles/` | Модульные стили (`tokens.css` с `@theme inline`, `base.css`, `forms.css`, `components.css`), светлая/тёмная темы и мобильные медиа-запросы |
 
 ## Инварианты и грабли (Gotchas)
 

@@ -1,0 +1,137 @@
+<script lang="ts">
+	import { api, type UpdateInfo } from '$lib/api';
+	import Modal from '$lib/components/ui/Modal.svelte';
+	import { getErrorMessage } from '$lib/utils/errors';
+	import { parseChangelog, type MdToken } from './changelog';
+
+	/**
+	 * Модалка просмотра истории изменений (`CHANGELOG.md`) для выбранной ветки.
+	 * Использует предтокенизированный вывод `parseChangelog` и `{#snippet}` для рендера inline-токенов.
+	 */
+	let {
+		open = $bindable(false),
+		branch = 'main',
+		updInfo = null,
+		applyingUpd = false,
+		onApplyUpdate
+	}: {
+		open: boolean;
+		branch: string;
+		updInfo: UpdateInfo | null;
+		applyingUpd: boolean;
+		onApplyUpdate: () => void;
+	} = $props();
+
+	let loading = $state(false);
+	let err = $state('');
+	let loadedBranch = $state('');
+	let markdown = $state('');
+
+	const sections = $derived(parseChangelog(markdown));
+
+	$effect(() => {
+		if (!open) return;
+		const targetBranch = branch;
+		loadedBranch = targetBranch;
+		err = '';
+		loading = true;
+		void api
+			.updateChangelog(targetBranch)
+			.then((res) => {
+				if (!open) return;
+				loadedBranch = res.branch || targetBranch;
+				markdown = res.markdown ?? '';
+			})
+			.catch((e) => {
+				if (!open) return;
+				err = getErrorMessage(e, 'Не удалось загрузить список изменений');
+			})
+			.finally(() => {
+				loading = false;
+			});
+	});
+</script>
+
+{#snippet renderTokens(tokens: MdToken[])}
+	{#each tokens as tok, i (i)}
+		{#if tok.kind === 'bold'}
+			<strong class="text-text">{tok.text}</strong>
+		{:else if tok.kind === 'code'}
+			<code class="mono px-1 py-0.5 rounded text-[12px] bg-surface-2 text-text">{tok.text}</code>
+		{:else if tok.kind === 'link' && tok.href}
+			<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline text-accent">{tok.text}</a>
+		{:else}
+			{tok.text}
+		{/if}
+	{/each}
+{/snippet}
+
+<Modal bind:open title="Список изменений" width="720px">
+	{#snippet headerExtra()}
+		{#if loadedBranch}
+			<span class="kl-badge mono">{loadedBranch}</span>
+		{/if}
+	{/snippet}
+
+	<div class="kl-dialog-scroll p-5 flex flex-col gap-5 max-h-[65dvh] overflow-y-auto text-[13.5px] leading-relaxed">
+		{#if loading && sections.length === 0}
+			<div class="text-muted">Загрузка истории изменений…</div>
+		{:else if err}
+			<div class="px-3.5 py-2.5 rounded-md bg-err-soft text-err">{err}</div>
+		{:else if sections.length === 0}
+			<div class="text-muted">История изменений пуста.</div>
+		{:else}
+			{#each sections as sec, si (`${si}:${sec.heading}`)}
+				<section class="flex flex-col gap-2.5 pb-4 border-b border-border last:border-b-0 last:pb-0">
+					<h3 class="text-[15px] font-bold m-0 flex items-center gap-2">
+						<span>{sec.heading}</span>
+					</h3>
+					{#each sec.paragraphs as para, pi (pi)}
+						<p class="m-0 text-muted">{@render renderTokens(para)}</p>
+					{/each}
+					{#if sec.items.length > 0}
+						<ul class="m-0 pl-4 flex flex-col gap-1.5 text-muted">
+							{#each sec.items as item, ii (ii)}
+								<li>{@render renderTokens(item)}</li>
+							{/each}
+						</ul>
+					{/if}
+					{#each sec.groups as grp, gi (`${gi}:${grp.title}`)}
+						<div class="flex flex-col gap-1.5">
+							<div class="text-[13px] font-semibold text-text">{grp.title}</div>
+							{#each grp.paragraphs as para, pi (pi)}
+								<p class="m-0 text-muted">{@render renderTokens(para)}</p>
+							{/each}
+							{#if grp.items.length > 0}
+								<ul class="m-0 pl-4 flex flex-col gap-1.5 text-muted">
+									{#each grp.items as item, ii (ii)}
+										<li>{@render renderTokens(item)}</li>
+									{/each}
+								</ul>
+							{/if}
+						</div>
+					{/each}
+				</section>
+			{/each}
+		{/if}
+	</div>
+
+	{#snippet footer()}
+		<div>
+			{#if updInfo?.updateAvailable && updInfo.branch === branch}
+				<button
+					type="button"
+					class="kl-btn kl-btn-primary kl-btn-sm"
+					disabled={applyingUpd}
+					onclick={() => {
+						open = false;
+						onApplyUpdate();
+					}}
+				>
+					Обновить keenloom до {updInfo.latestVersion}
+				</button>
+			{/if}
+		</div>
+		<button type="button" class="kl-btn kl-btn-sm" onclick={() => (open = false)}>Закрыть</button>
+	{/snippet}
+</Modal>
