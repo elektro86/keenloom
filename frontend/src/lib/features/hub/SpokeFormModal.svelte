@@ -246,9 +246,15 @@
 									</div>
 									<button type="button" class="kl-btn kl-btn-sm shrink-0" onclick={() => (step = 1)}>Изменить</button>
 								</div>
-								<div class="flex items-center justify-between gap-3 pt-2 border-t border-accent-border text-[12.5px]">
-									<div><span class="text-muted">Мой IP в хабе:</span> <strong class="mono">{decoded.invite.nodeTunIp}</strong></div>
-									<div class="text-right"><span class="text-muted">Режим доступа:</span> <strong>{profileLabel(decoded.invite.profile)}</strong></div>
+								<div class="flex items-start sm:items-center justify-between gap-3 pt-2 border-t border-accent-border text-[12.5px]">
+									<div>
+										<span class="text-muted block sm:inline">Мой IP в хабе:</span>
+										<strong class="mono block sm:inline sm:ml-1">{decoded.invite.nodeTunIp}</strong>
+									</div>
+									<div class="text-right">
+										<span class="text-muted block sm:inline">Режим доступа:</span>
+										<strong class="block sm:inline sm:ml-1 whitespace-nowrap">{profileLabel(decoded.invite.profile)}</strong>
+									</div>
 								</div>
 							</div>
 						{/if}
