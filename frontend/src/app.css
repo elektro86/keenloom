@@ -1820,18 +1820,18 @@ dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
 	background: color-mix(in srgb, var(--bg-hover) 40%, transparent);
 }
 
-/* Column templates for Desktop */
+/* Column templates for Desktop (fixed last column width so headers & rows align whether buttons are visible or not) */
 .kl-cols-hub-nodes {
-	grid-template-columns: minmax(150px, 0.9fr) minmax(145px, 0.85fr) minmax(240px, 1.35fr) minmax(135px, 0.75fr) auto;
+	grid-template-columns: minmax(145px, 0.85fr) minmax(140px, 0.8fr) minmax(230px, 1.3fr) minmax(130px, 0.75fr) 310px;
 }
 .kl-cols-node-peers {
-	grid-template-columns: minmax(165px, 0.95fr) minmax(120px, 0.7fr) minmax(240px, 1.35fr) auto;
+	grid-template-columns: minmax(165px, 0.95fr) minmax(120px, 0.7fr) minmax(240px, 1.35fr) 185px;
 }
 .kl-cols-vk-clients {
-	grid-template-columns: minmax(220px, 1.15fr) minmax(135px, 0.8fr) minmax(165px, 0.95fr) minmax(155px, 0.85fr) auto;
+	grid-template-columns: minmax(220px, 1.15fr) minmax(135px, 0.8fr) minmax(165px, 0.95fr) minmax(155px, 0.85fr) 145px;
 }
 .kl-cols-vk-users {
-	grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) auto;
+	grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.2fr) 145px;
 }
 
 .kl-mob-actions {
