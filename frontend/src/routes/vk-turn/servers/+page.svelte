@@ -1011,8 +1011,8 @@
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="srvEng" class="kl-label">Движок</label>
-							<InfoTip text="MRTT — поддерживает выдачу доступа клиентам без их аккаунта VK/MAX (клиенты MRTT / Rawline). qWDTT / WDTT — режимы Dual (RAW + WireGuard), RAW и WireGuard (совместим с qWDTT, YPtun и vk-turn-proxy-ios)." />
+							<label for="srvEng" class="kl-label">Протокол</label>
+							<InfoTip text={"Выберите протокол сервера:\n• qWDTT / WDTT — быстрый, без привязки аккаунта на сервере\n• MRTT — с привязкой аккаунта VK на стороне сервера"} />
 						</div>
 						<select
 							id="srvEng"
@@ -1029,8 +1029,8 @@
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="srvAccessMode" class="kl-label">Доступ клиентов</label>
-							<InfoTip text="«Полный доступ» — интернет и ваша домашняя сеть; «Только интернет» — без доступа к домашней сети и настройкам роутера." />
+							<label for="srvAccessMode" class="kl-label">Доступ для клиентов</label>
+							<InfoTip text={"Куда попадут подключённые клиенты:\n• Полный доступ — интернет + ваша домашняя сеть\n• Только интернет — без доступа к домашним устройствам и настройкам роутера"} />
 						</div>
 						<select id="srvAccessMode" name="srvAccessMode" class="kl-select" bind:value={srvAccessMode}>
 							<option value="full">Полный доступ</option>
@@ -1039,7 +1039,7 @@
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="srvRoutingPolicy" class="kl-label">Политика маршрутизации</label>
+							<label for="srvRoutingPolicy" class="kl-label">Интернет через политику</label>
 							<InfoTip text="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель)." />
 						</div>
 						<select id="srvRoutingPolicy" name="srvRoutingPolicy" class="kl-select" bind:value={srvRoutingPolicy}>
@@ -1058,8 +1058,8 @@
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
-						<label for="srvHost" class="kl-label">Внешний хост (IP или KeenDNS / Netcraze)</label>
-						<InfoTip text="Адрес роутера, который подставляется в ссылки подключения клиентов." />
+						<label for="srvHost" class="kl-label">Внешний адрес роутера</label>
+						<InfoTip text="Белый IP или домен KeenDNS / Netcraze, который подставляется в ссылки подключения клиентов." />
 					</div>
 					<div class="flex gap-2">
 						<input id="srvHost" class="kl-input mono flex-1" type="text" placeholder="109.106.138.237 или home.keenetic.pro" bind:value={srvHost} required />
@@ -1113,7 +1113,7 @@
 				{:else if srvEngine === 'qwdtt'}
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="srvVkHash" class="kl-label">VK-хеш звонка (опц.)</label>
+							<label for="srvVkHash" class="kl-label">Ссылка на звонок VK (необязательно)</label>
 							<InfoTip text="Постоянная ссылка звонка VK для добавления в клиентские ссылки подключения." />
 						</div>
 						<input id="srvVkHash" class="kl-input mono" type="text" placeholder="vk.ru/call/join/..." bind:value={srvDefaultVkHash} />
@@ -1266,7 +1266,7 @@
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
 						<label for="srvDnsMode" class="kl-label">Режим DNS</label>
-						<InfoTip text="«Роутер» направляет DNS-запросы в домашний DNS роутера (включая SmartDNS / AdGuard Home на Bridge0). «Свой DNS» позволяет задать любой IP или IP:порт (например 192.168.1.1:5353). «Без перехвата» отключает редирект порта 53." />
+						<InfoTip text={"Куда пойдут DNS-запросы клиентов:\n• Роутер — домашний DNS роутера (включая SmartDNS / AdGuard Home)\n• Свой DNS — любой IP или IP:порт (например 192.168.1.1:5353)\n• Без перехвата — клиент использует свой DNS напрямую"} />
 					</div>
 					<select id="srvDnsMode" class="kl-select" bind:value={srvDnsMode}>
 						<option value="auto">Роутер (как домашние устройства)</option>
@@ -1310,13 +1310,8 @@
 		</div>
 
 		<div class="kl-dialog-footer">
-			<span class="mono text-[12px]" style="color: var(--text-faint);">
-				{loadingSuggest ? 'подбор портов…' : addAdvPreview}
-			</span>
-			<div class="flex gap-2 ml-auto">
-				<button type="button" class="kl-btn" onclick={() => addDlg?.close()}>Отмена</button>
-				<button type="submit" class="kl-btn kl-btn-primary" disabled={creating}>{creating ? 'Создание…' : 'Создать сервер'}</button>
-			</div>
+			<button type="button" class="kl-btn" onclick={() => addDlg?.close()}>Отмена</button>
+			<button type="submit" class="kl-btn kl-btn-primary" disabled={creating}>{creating ? 'Создание…' : 'Создать сервер'}</button>
 		</div>
 	</form>
 </dialog>
@@ -1362,8 +1357,8 @@
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="editSrvAccessMode" class="kl-label">Доступ клиентов</label>
-							<InfoTip text="«Полный доступ» — интернет и ваша домашняя сеть; «Только интернет» — без доступа к домашней сети и настройкам роутера." />
+							<label for="editSrvAccessMode" class="kl-label">Доступ для клиентов</label>
+							<InfoTip text={"Куда попадут подключённые клиенты:\n• Полный доступ — интернет + ваша домашняя сеть\n• Только интернет — без доступа к домашним устройствам и настройкам роутера"} />
 						</div>
 						<select id="editSrvAccessMode" name="editSrvAccessMode" class="kl-select" bind:value={editAccessMode}>
 							<option value="full">Полный доступ</option>
@@ -1373,7 +1368,7 @@
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
-						<label for="editSrvRoutingPolicy" class="kl-label">Политика маршрутизации</label>
+						<label for="editSrvRoutingPolicy" class="kl-label">Интернет через политику</label>
 						<InfoTip text="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель)." />
 					</div>
 					<select id="editSrvRoutingPolicy" name="editSrvRoutingPolicy" class="kl-select" bind:value={editRoutingPolicy}>
@@ -1391,7 +1386,7 @@
 				</div>
 				<div class="flex flex-col gap-1.5">
 					<div class="kl-label-row">
-						<label for="editSrvHost" class="kl-label">Внешний хост</label>
+						<label for="editSrvHost" class="kl-label">Внешний адрес роутера</label>
 						<InfoTip text="Белый IP или домен KeenDNS / Netcraze, на который подключаются клиенты." />
 					</div>
 					<div class="flex gap-2">
@@ -1627,13 +1622,10 @@
 		</div>
 
 		<div class="kl-dialog-footer">
-			<span class="kl-hint">Запущенный сервер перезапустится после сохранения.</span>
-			<div class="flex gap-2 ml-auto">
-				<button type="button" class="kl-btn" onclick={() => editDlg?.close()}>Отмена</button>
-				<button type="submit" class="kl-btn kl-btn-primary" disabled={savingEdit}>
-					{savingEdit ? 'Сохранение…' : 'Сохранить'}
-				</button>
-			</div>
+			<button type="button" class="kl-btn" onclick={() => editDlg?.close()}>Отмена</button>
+			<button type="submit" class="kl-btn kl-btn-primary" disabled={savingEdit}>
+				{savingEdit ? 'Сохранение…' : 'Сохранить'}
+			</button>
 		</div>
 	</form>
 </dialog>

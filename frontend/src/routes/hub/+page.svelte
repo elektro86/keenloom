@@ -43,9 +43,11 @@
 	let createTab = $state<'main' | 'net'>('main');
 	let editTab = $state<'main' | 'net'>('main');
 	let editSpokeTab = $state<'main' | 'conn'>('main');
+	let joinStep = $state<1 | 2>(1);
+	let joinTab = $state<'main' | 'net'>('main');
 
 	// Форма создания / редактирования Хаба
-	let hubName = $state('Основной хаб');
+	let hubName = $state('server-hub');
 	let hubHost = $state('');
 	let hubSubnet = $state('10.100.0.1/24');
 	let hubWGPort = $state(51820);
@@ -335,6 +337,8 @@
 
 	function openJoinHubModal() {
 		decoded = null;
+		joinStep = 1;
+		joinTab = 'main';
 		spokeRouteMode = 'direct';
 		spokeViaExitIface = '';
 		spokeEndpointOverride = '';
@@ -579,6 +583,8 @@
 			if (decoded.availableExits && decoded.availableExits.length > 0 && !spokeViaExitIface) {
 				spokeViaExitIface = decoded.availableExits[0].ndmsIface;
 			}
+			joinTab = 'main';
+			joinStep = 2;
 		} catch (err) {
 			decoded = null;
 			app.notifyError(errMsg(err));
@@ -1628,13 +1634,13 @@
 						<span class="kl-section-title">Общее и доступ</span>
 					</div>
 					<div class="flex flex-col gap-1.5">
-						<label for="createHubName" class="kl-label">Имя хаба</label>
+						<label for="createHubName" class="kl-label">Название хаба</label>
 						<input id="createHubName" class="kl-input" type="text" bind:value={hubName} required />
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="createHubHost" class="kl-label">Внешний хост (IP или KeenDNS / Netcraze)</label>
-							<InfoTip text="Адрес роутера, который подставляется в ссылки подключения узлов." />
+							<label for="createHubHost" class="kl-label">Внешний адрес роутера</label>
+							<InfoTip text="Белый IP или домен KeenDNS / Netcraze, который подставляется в ссылки подключения узлов." />
 						</div>
 						<div class="flex gap-2">
 							<input
@@ -1676,12 +1682,12 @@
 
 				<div class="kl-section">
 					<div class="kl-section-head">
-						<span class="kl-section-title">Домашние подсети и политики</span>
+						<span class="kl-section-title">Домашняя сеть и правила</span>
 					</div>
 					<div class="flex flex-col gap-2">
 						<div class="kl-label-row">
-							<span class="kl-label">Домашние подсети Хаба</span>
-							<InfoTip text="Сегменты этого роутера, доступные узлам с режимом «Объединение подсетей»." />
+							<span class="kl-label">Домашняя сеть хаба</span>
+							<InfoTip text="Сегменты этого роутера, доступные узлам с режимом «Обмен сетями»." />
 						</div>
 						<div class="flex flex-wrap gap-2">
 							{#each suggest?.localSubnets ?? status?.localSubnets ?? [] as sub (sub.cidr)}
@@ -1708,8 +1714,8 @@
 						</label>
 						<label class="flex items-center justify-between gap-3 cursor-pointer">
 							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-								<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
+								<span>Общение узлов между собой</span>
+								<InfoTip text="Разрешает подключённым роутерам видеть устройства друг друга через хаб." />
 							</span>
 							<input type="checkbox" switch bind:checked={hubAllowS2S} />
 						</label>
@@ -1748,7 +1754,7 @@
 					</div>
 					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
 						<span class="inline-flex items-center gap-1.5 text-[14px]">
-							<span>Обфускация AmneziaWG (ASC)</span>
+							<span>Маскировка трафика AmneziaWG (ASC)</span>
 							<InfoTip text="Включает встроенную обфускацию AmneziaWG в ядерном WireGuard KeeneticOS. Параметры ASC автоматически передаются узлам в ссылке подключения." />
 						</span>
 						<input type="checkbox" switch bind:checked={hubEnableASC} />
@@ -1758,14 +1764,9 @@
 		</div>
 		<div class="kl-dialog-footer">
 			<button type="button" class="kl-btn" onclick={() => closeDialog(createHubDlg)}>Отмена</button>
-			<div class="flex gap-2">
-				{#if createTab === 'main'}
-					<button type="button" class="kl-btn" onclick={() => (createTab = 'net')}>Сеть и порты →</button>
-				{/if}
-				<button type="submit" class="kl-btn kl-btn-primary" disabled={busy}>
-					{busy ? 'Создание…' : 'Создать хаб'}
-				</button>
-			</div>
+			<button type="submit" class="kl-btn kl-btn-primary" disabled={busy}>
+				{busy ? 'Создание…' : 'Создать хаб'}
+			</button>
 		</div>
 	</form>
 </dialog>
@@ -1774,7 +1775,7 @@
 <dialog
 	bind:this={joinHubDlg}
 	aria-labelledby="joinHubTitle"
-	class="kl-dialog"
+	class="kl-dialog kl-dialog-top"
 	style="width: min(600px, calc(100vw - 24px));"
 	onclick={(e) => onBackdropClick(e, joinHubDlg)}
 >
@@ -1782,177 +1783,203 @@
 		<h2 id="joinHubTitle" class="text-[16px] font-bold m-0">Подключиться к хабу</h2>
 		<button type="button" class="kl-icon-btn" aria-label="Закрыть" onclick={() => closeDialog(joinHubDlg)}>✕</button>
 	</div>
-	<form class="kl-dialog-form" onsubmit={handleConnectSpoke}>
-		<div class="kl-dialog-body">
-			<div class="kl-section">
-				<div class="kl-section-head">
-					<span class="kl-section-title">Ссылка подключения</span>
-				</div>
-				<div class="flex flex-col gap-2">
-					<div class="kl-label-row">
-						<label for="inviteBox" class="kl-label">Ссылка (<code class="mono">klhub://…</code>)</label>
-						<InfoTip text="Скопируйте ссылку узла, созданного на главном роутере." />
-					</div>
-					<div class="flex flex-col sm:flex-row gap-2">
-						<input
-							id="inviteBox"
-							class="kl-input mono flex-1"
-							type="text"
-							placeholder="klhub://..."
-							bind:value={inviteInput}
-							required
-						/>
-						<button type="button" class="kl-btn" disabled={busy || !inviteInput.trim()} onclick={handleDecodeInvite}>
-							Проверить
-						</button>
-					</div>
-				</div>
+
+	<div class="px-5 pt-3.5 pb-1 flex items-center gap-3 text-[13px]">
+		<div class="flex items-center gap-1.5 font-medium" style="color: {joinStep === 1 ? 'var(--accent)' : 'var(--ok)'};">
+			<span
+				class="w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold"
+				style="background: {joinStep === 1 ? 'var(--accent)' : 'var(--ok)'}; color: #fff;"
+			>{joinStep === 1 ? '1' : '✓'}</span>
+			<span>Ссылка</span>
+		</div>
+		<div class="flex-1 h-px" style="background: var(--border);"></div>
+		<div class="flex items-center gap-1.5 font-medium" style="color: {joinStep === 2 ? 'var(--accent)' : 'var(--text-muted)'};">
+			<span
+				class="w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold"
+				style={joinStep === 2 ? 'background: var(--accent); color: #fff;' : 'border: 1px solid var(--border);'}
+			>2</span>
+			<span>Настройка</span>
+		</div>
+	</div>
+
+	{#if joinStep === 1 || !decoded}
+		<div class="p-5 flex flex-col gap-3">
+			<div class="flex flex-col gap-1.5">
+				<label for="inviteBox" class="kl-label">Ссылка-приглашение (<code class="mono">klhub://…</code>)</label>
+				<textarea
+					id="inviteBox"
+					class="kl-input mono"
+					rows="3"
+					placeholder="Вставьте ссылку klhub://..."
+					bind:value={inviteInput}
+				></textarea>
+				<span class="kl-hint">Скопируйте ссылку узла, созданного на главном роутере.</span>
 			</div>
-
-			{#if decoded}
-				<div class="kl-section">
-					<div class="kl-section-head">
-						<span class="kl-section-title">Параметры и домашние подсети</span>
-					</div>
-					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-						<div class="p-2.5 rounded-lg border min-w-0" style="border-color: var(--border); background: var(--bg-subpanel);">
-							<div class="text-[12px]" style="color: var(--text-muted);">Хаб</div>
-							<div class="text-[13.5px] font-semibold truncate mt-0.5">{decoded.invite.hubName}</div>
-							<div class="mono text-[12px] truncate" style="color: var(--text-muted);">{decoded.invite.host}:{decoded.invite.port}</div>
-						</div>
-						<div class="p-2.5 rounded-lg border min-w-0" style="border-color: var(--border); background: var(--bg-subpanel);">
-							<div class="text-[12px]" style="color: var(--text-muted);">IP узла в туннеле</div>
-							<div class="mono font-semibold mt-0.5">{decoded.invite.nodeTunIp}</div>
-							<div class="text-[12px]" style="color: var(--text-muted);">
-								{decoded.invite.asc && (decoded.invite.asc.jc || decoded.invite.asc.s1 || decoded.invite.asc.h1) ? 'AmneziaWG' : 'WireGuard'}
+			<div class="flex justify-between items-center pt-2 border-t" style="border-color: var(--border);">
+				<button type="button" class="kl-btn" onclick={() => closeDialog(joinHubDlg)}>Отмена</button>
+				<button type="button" class="kl-btn kl-btn-primary" disabled={busy || !inviteInput.trim()} onclick={handleDecodeInvite}>
+					{busy ? 'Проверка…' : 'Далее →'}
+				</button>
+			</div>
+		</div>
+	{:else}
+		<div class="kl-tablist px-5 !mb-0" role="tablist" aria-label="Разделы подключения к хабу">
+			<button type="button" role="tab" class="kl-tab" aria-selected={joinTab === 'main'} onclick={() => (joinTab = 'main')}>Основные</button>
+			<button type="button" role="tab" class="kl-tab" aria-selected={joinTab === 'net'} onclick={() => (joinTab = 'net')}>Сеть и транспорт</button>
+		</div>
+		<form class="kl-dialog-form" onsubmit={handleConnectSpoke}>
+			<div class="kl-dialog-body">
+				{#if joinTab === 'main'}
+					<div
+						class="px-3.5 py-2.5 rounded-lg border flex flex-col gap-2"
+						style="background: var(--accent-soft); border-color: var(--accent-border);"
+					>
+						<div class="flex items-center justify-between gap-3">
+							<div class="min-w-0">
+								<div class="font-semibold text-[14px] truncate">{decoded.invite.hubName}</div>
+								<div class="mono text-[12px] truncate" style="color: var(--text-muted);">
+									{decoded.invite.host}:{decoded.invite.port} · {decoded.invite.asc && (decoded.invite.asc.jc || decoded.invite.asc.s1 || decoded.invite.asc.h1) ? 'AmneziaWG' : 'WireGuard'}
+								</div>
 							</div>
+							<button type="button" class="kl-btn kl-btn-sm shrink-0" onclick={() => (joinStep = 1)}>Изменить</button>
 						</div>
-						<div class="p-2.5 rounded-lg border min-w-0" style="border-color: var(--border); background: var(--bg-subpanel);">
-							<div class="text-[12px]" style="color: var(--text-muted);">Доступ узла</div>
-							<div class="text-[13.5px] font-semibold mt-0.5">{profileLabels[decoded.invite.profile] ?? decoded.invite.profile}</div>
+						<div class="flex items-center justify-between gap-3 pt-2 border-t text-[12.5px]" style="border-color: var(--accent-border);">
+							<div><span style="color: var(--text-muted);">Мой IP в хабе:</span> <strong class="mono">{decoded.invite.nodeTunIp}</strong></div>
+							<div class="text-right"><span style="color: var(--text-muted);">Режим доступа:</span> <strong>{profileLabels[decoded.invite.profile] ?? decoded.invite.profile}</strong></div>
 						</div>
 					</div>
 
-					<div class="flex flex-col gap-2 pt-2 border-t" style="border-color: var(--border);">
-						<div class="kl-label-row">
-							<label for="spokeRouteModeSel" class="kl-label">Способ подключения</label>
-							<InfoTip text={routeModeTip} />
+					<div class="kl-section">
+						<div class="kl-section-head">
+							<span class="kl-section-title">Домашняя сеть и доступ</span>
 						</div>
-						<select id="spokeRouteModeSel" class="kl-select" bind:value={spokeRouteMode}>
-							<option value="direct">Напрямую</option>
-							<option value="tunnel">Через туннель (VK TURN)</option>
-						</select>
-						{#if spokeRouteMode === 'tunnel'}
-							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-								<div class="flex flex-col gap-1.5">
-									<label for="spokeViaExit" class="kl-label">Клиентский туннель</label>
-									{#if decoded.availableExits && decoded.availableExits.length > 0}
-										<select id="spokeViaExit" class="kl-select" bind:value={spokeViaExitIface} required>
-											{#each decoded.availableExits as ex (ex.ndmsIface)}
-												<option value={ex.ndmsIface}>{ex.name} ({ex.ndmsIface})</option>
-											{/each}
-										</select>
-									{:else}
-										<input
-											id="spokeViaExit"
-											class="kl-input mono"
-											type="text"
-											placeholder="OpkgTun5"
-											bind:value={spokeViaExitIface}
-											required
-										/>
-									{/if}
+
+						{#if decoded.conflictingCidrs && decoded.conflictingCidrs.length > 0}
+							<div
+								class="rounded-lg px-3.5 py-3 flex flex-col gap-2.5"
+								style="background: var(--bg-subpanel); border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border)); border-left: 3px solid var(--warn);"
+							>
+								<div class="flex items-start gap-2 text-[13.5px] leading-snug">
+									<span class="kl-badge kl-badge-warn shrink-0">Совпадают адреса</span>
+									<span style="color: var(--text);">
+										<code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с сетью хаба.
+									</span>
 								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="spokeEpOv" class="kl-label">Внутренний IP Хаба</label>
-										<InfoTip text="IP роутера-Хаба внутри выбранного туннеля (например, его Bridge0 или шлюз VK TURN)." />
+								{#if decoded.suggestedVirtualSubnet}
+									<div class="pt-2 border-t flex flex-col gap-1" style="border-color: var(--border);">
+										<label class="flex items-center justify-between gap-3 cursor-pointer">
+											<span class="text-[13.5px] font-medium">
+												Автоматически развести адреса (<code class="mono">{spokeVirtualSubnet}</code>)
+											</span>
+											<input type="checkbox" switch bind:checked={spokeUseVirtual} />
+										</label>
+										<span class="text-[12.5px] leading-snug" style="color: var(--text-muted);">
+											Устройства этого роутера будут открываться из хаба по адресам <code class="mono">{spokeVirtualSubnet.replace(/\.0\/\d+$/, '.X')}</code>.
+										</span>
 									</div>
-									<input
-										id="spokeEpOv"
-										class="kl-input mono"
-										type="text"
-										placeholder="192.168.10.1"
-										bind:value={spokeEndpointOverride}
-										required
-									/>
-								</div>
+								{/if}
 							</div>
 						{/if}
-					</div>
 
-					{#if decoded.conflictingCidrs && decoded.conflictingCidrs.length > 0}
-						<div
-							class="rounded-lg px-3.5 py-3 flex flex-col gap-2.5"
-							style="background: var(--bg-subpanel); border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border)); border-left: 3px solid var(--warn);"
-						>
-							<div class="flex items-start gap-2 text-[13.5px] leading-snug">
-								<span class="kl-badge kl-badge-warn shrink-0">Совпадение подсетей</span>
-								<span style="color: var(--text);">
-									<code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
-								</span>
+						<div class="flex flex-col gap-2">
+							<div class="kl-label-row">
+								<span class="kl-label">Домашняя сеть этого роутера</span>
+								<InfoTip text="Выбранные сети будут автоматически переданы хабу после подключения." />
 							</div>
-							{#if decoded.suggestedVirtualSubnet}
-								<div class="pt-2 border-t flex flex-col gap-1" style="border-color: var(--border);">
-									<label class="flex items-center justify-between gap-3 cursor-pointer">
-										<span class="text-[13.5px] font-medium">
-											Виртуальная подсеть 1:1 (<code class="mono">{spokeVirtualSubnet}</code>)
-										</span>
-										<input type="checkbox" switch bind:checked={spokeUseVirtual} />
+							<div class="flex flex-wrap gap-2">
+								{#each decoded.localSubnets ?? [] as sub (sub.cidr)}
+									{@const isConflict = decoded.conflictingCidrs?.includes(sub.cidr) ?? false}
+									{@const mappedVirt = isConflict && spokeUseVirtual && spokeVirtualSubnet}
+									<label class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-md border cursor-pointer" style="border-color: var(--border);">
+										<input
+											type="checkbox"
+											disabled={isConflict}
+											checked={mappedVirt ? true : spokeSelectedSubnets.includes(sub.cidr)}
+											onchange={() => (spokeSelectedSubnets = toggleSubnet(spokeSelectedSubnets, sub.cidr))}
+										/>
+										<span>{sub.name}</span>
+										<code class="mono">{sub.cidr}</code>
+										{#if mappedVirt}
+											<span class="kl-badge kl-badge-ok mono">→ {spokeVirtualSubnet}</span>
+										{:else if isConflict}
+											<span class="kl-badge kl-badge-warn">Конфликт</span>
+										{/if}
 									</label>
-									<span class="text-[12.5px] leading-snug" style="color: var(--text-muted);">
-										Устройства этого роутера будут доступны со стороны Хаба по адресам <code class="mono">{spokeVirtualSubnet.replace(/\.0\/\d+$/, '.X')}</code> (последний октет совпадает).
-									</span>
+								{/each}
+							</div>
+						</div>
+
+						<div class="flex items-center justify-between gap-3 pt-2 border-t" style="border-color: var(--border);">
+							<div>
+								<div class="text-[14px] font-medium">Удалённое управление</div>
+								<div class="text-[12px]" style="color: var(--text-muted);">Доступ к keenloom, Keenetic, SSH и Telnet со стороны хаба и других узлов</div>
+							</div>
+							<input type="checkbox" switch bind:checked={spokeAllowAdmin} aria-label="Удалённое управление" />
+						</div>
+					</div>
+				{:else}
+					<div class="kl-section">
+						<div class="kl-section-head">
+							<span class="kl-section-title">Способ подключения</span>
+						</div>
+						<div class="flex flex-col gap-2">
+							<div class="kl-label-row">
+								<label for="spokeRouteModeSel" class="kl-label">Маршрут до хаба</label>
+								<InfoTip text={routeModeTip} />
+							</div>
+							<select id="spokeRouteModeSel" class="kl-select" bind:value={spokeRouteMode}>
+								<option value="direct">Напрямую (по умолчанию)</option>
+								<option value="tunnel">Через туннель (VK TURN)</option>
+							</select>
+							{#if spokeRouteMode === 'tunnel'}
+								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+									<div class="flex flex-col gap-1.5">
+										<label for="spokeViaExit" class="kl-label">Клиентский туннель</label>
+										{#if decoded.availableExits && decoded.availableExits.length > 0}
+											<select id="spokeViaExit" class="kl-select" bind:value={spokeViaExitIface} required>
+												{#each decoded.availableExits as ex (ex.ndmsIface)}
+													<option value={ex.ndmsIface}>{ex.name} ({ex.ndmsIface})</option>
+												{/each}
+											</select>
+										{:else}
+											<input
+												id="spokeViaExit"
+												class="kl-input mono"
+												type="text"
+												placeholder="OpkgTun5"
+												bind:value={spokeViaExitIface}
+												required
+											/>
+										{/if}
+									</div>
+									<div class="flex flex-col gap-1.5">
+										<div class="kl-label-row">
+											<label for="spokeEpOv" class="kl-label">Внутренний IP хаба</label>
+											<InfoTip text="IP роутера-хаба внутри выбранного туннеля (например, его Bridge0 или шлюз VK TURN)." />
+										</div>
+										<input
+											id="spokeEpOv"
+											class="kl-input mono"
+											type="text"
+											placeholder="192.168.10.1"
+											bind:value={spokeEndpointOverride}
+											required
+										/>
+									</div>
 								</div>
 							{/if}
 						</div>
-					{/if}
-
-					<div class="flex flex-col gap-2">
-						<div class="kl-label-row">
-							<span class="kl-label">Домашние подсети этого роутера</span>
-							<InfoTip text="Выбранные подсети будут автоматически переданы Хабу после подключения." />
-						</div>
-						<div class="flex flex-wrap gap-2">
-							{#each decoded.localSubnets ?? [] as sub (sub.cidr)}
-								{@const isConflict = decoded.conflictingCidrs?.includes(sub.cidr) ?? false}
-								{@const mappedVirt = isConflict && spokeUseVirtual && spokeVirtualSubnet}
-								<label class="flex items-center gap-2 text-sm px-3 py-1.5 rounded-md border cursor-pointer" style="border-color: var(--border);">
-									<input
-										type="checkbox"
-										disabled={isConflict}
-										checked={mappedVirt ? true : spokeSelectedSubnets.includes(sub.cidr)}
-										onchange={() => (spokeSelectedSubnets = toggleSubnet(spokeSelectedSubnets, sub.cidr))}
-									/>
-									<span>{sub.name}</span>
-									<code class="mono">{sub.cidr}</code>
-									{#if mappedVirt}
-										<span class="kl-badge kl-badge-ok mono">→ {spokeVirtualSubnet}</span>
-									{:else if isConflict}
-										<span class="kl-badge kl-badge-warn">Конфликт</span>
-									{/if}
-								</label>
-							{/each}
-						</div>
 					</div>
-
-					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
-						<span class="inline-flex items-center gap-1.5 text-[14px]">
-							<span>Удалённое администрирование из Хаба</span>
-							<InfoTip text="Открывает доступ к веб-панелям Keenetic и keenloom этого роутера со стороны Хаба." />
-						</span>
-						<input type="checkbox" switch bind:checked={spokeAllowAdmin} />
-					</label>
-				</div>
-			{/if}
-		</div>
-		<div class="kl-dialog-footer">
-			<button type="button" class="kl-btn" onclick={() => closeDialog(joinHubDlg)}>Отмена</button>
-			<button type="submit" class="kl-btn kl-btn-primary" disabled={busy || !decoded}>
-				{busy ? 'Подключение…' : 'Подключиться'}
-			</button>
-		</div>
-	</form>
+				{/if}
+			</div>
+			<div class="kl-dialog-footer">
+				<button type="button" class="kl-btn" onclick={() => (joinStep = 1)}>← Назад</button>
+				<button type="submit" class="kl-btn kl-btn-primary" disabled={busy}>
+					{busy ? 'Подключение…' : 'Подключиться'}
+				</button>
+			</div>
+		</form>
+	{/if}
 </dialog>
 
 <!-- Модалка: Настройки Хаба -->
@@ -1984,7 +2011,7 @@
 					</div>
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="editHubHost" class="kl-label">Внешний хост (IP или KeenDNS / Netcraze)</label>
+							<label for="editHubHost" class="kl-label">Внешний адрес роутера</label>
 							<InfoTip text="Адрес роутера, который подставляется в ссылки подключения узлов." />
 						</div>
 						<div class="flex gap-2">
@@ -2015,7 +2042,7 @@
 
 				<div class="kl-section">
 					<div class="kl-section-head">
-						<span class="kl-section-title">Домашние подсети и политики</span>
+						<span class="kl-section-title">Домашняя сеть и правила</span>
 					</div>
 					<div class="flex flex-wrap gap-2">
 						{#each status?.localSubnets ?? [] as sub (sub.cidr)}
@@ -2040,8 +2067,8 @@
 						</label>
 						<label class="flex items-center justify-between gap-3 cursor-pointer">
 							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-								<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
+								<span>Общение узлов между собой</span>
+								<InfoTip text="Разрешает подключённым роутерам видеть устройства друг друга через хаб." />
 							</span>
 							<input type="checkbox" switch bind:checked={hubAllowS2S} />
 						</label>
@@ -2059,7 +2086,7 @@
 						</label>
 						<label class="flex items-center justify-between gap-3 pt-1 cursor-pointer">
 							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Обфускация AmneziaWG (ASC)</span>
+								<span>Маскировка трафика AmneziaWG (ASC)</span>
 								<InfoTip text="При выключении параметры ASC сохраняются в конфиге, чтобы повторное включение не меняло ссылку подключения." />
 							</span>
 							<input type="checkbox" switch bind:checked={hubEnableASC} />
@@ -2201,7 +2228,7 @@
 				</div>
 				{#if status?.hub?.allowSpokeToSpoke && newNodeProfile === 'bidirectional'}
 					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
-						<span class="text-[14px]">Маршрутизация между узлами (Spoke-to-Spoke)</span>
+						<span class="text-[14px]">Общение узлов между собой</span>
 						<input type="checkbox" switch bind:checked={newNodeS2S} />
 					</label>
 				{/if}
@@ -2256,7 +2283,7 @@
 				</div>
 				{#if status?.hub?.allowSpokeToSpoke}
 					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
-						<span class="text-[14px]">Маршрутизация между узлами (Spoke-to-Spoke)</span>
+						<span class="text-[14px]">Общение узлов между собой</span>
 						<input type="checkbox" switch bind:checked={editNodeS2S} />
 					</label>
 				{/if}
@@ -2297,7 +2324,7 @@
 			{#if editSpokeTab === 'main'}
 				<div class="kl-section">
 					<div class="kl-section-head">
-						<span class="kl-section-title">Домашние подсети этого роутера</span>
+						<span class="kl-section-title">Домашняя сеть этого роутера</span>
 						<InfoTip text="Выбранные сегменты будут доступны со стороны Хаба. Если подсеть совпадает с Хабом, используется виртуальная подсеть 1:1." />
 					</div>
 					<div class="flex flex-wrap gap-2">
@@ -2345,7 +2372,7 @@
 					</div>
 					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
 						<span class="inline-flex items-center gap-1.5 text-[14px]">
-							<span>Удалённое администрирование из Хаба</span>
+							<span>Удалённое управление</span>
 							<InfoTip text="Открывает доступ к веб-панелям keenloom, Keenetic и SSH этого роутера со стороны Хаба." />
 						</span>
 						<input type="checkbox" switch bind:checked={editSpokeAdmin} />

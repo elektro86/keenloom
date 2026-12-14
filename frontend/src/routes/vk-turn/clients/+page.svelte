@@ -234,7 +234,15 @@
 			const res = await api.decodeLink(val);
 			decoded = res;
 			const sc = res.suggestedClientConf ?? {};
-			cliName = res.name || `${res.engine}-${res.host.split('.')[0]}`;
+			if (res.name) {
+				cliName = res.name;
+			} else {
+				const prefix = `client-${res.engine}`;
+				const existing = new Set(clients.map((c) => c.name.toLowerCase()));
+				let n = 1;
+				while (existing.has(`${prefix}-${n}`)) n++;
+				cliName = `${prefix}-${n}`;
+			}
 			cliHost = String(sc.host ?? res.host ?? '');
 			cliPort = Number(sc.peerPort ?? res.peerPort ?? 56000);
 			cliPass = String(sc.password ?? '');
@@ -891,15 +899,15 @@
 
 					<div class="flex flex-col gap-1.5">
 						<div class="kl-label-row">
-							<label for="cliAuthMode" class="kl-label">Способ авторизации</label>
-							<InfoTip text="Через какой аккаунт клиент подключается к звонкам VK или MAX." />
+							<label for="cliAuthMode" class="kl-label">Вход в звонок VK</label>
+							<InfoTip text={"Туннель работает поверх звонка VK:\n• Без аккаунта — гостевой VK Teams, звонок обновляется сам\n• Через аккаунт — ваш аккаунт VK или MAX"} />
 						</div>
 						<div class="flex gap-2">
 							<select id="cliAuthMode" name="cliAuthMode" class="kl-select flex-1" bind:value={cliAuthMode}>
 								{#if decoded.hasServerBinding}
 									<option value="server_binding">Ключ сервера (без вашего аккаунта)</option>
 								{/if}
-								<option value="vk_teams">VK Teams (анонимно, без аккаунта VK)</option>
+								<option value="vk_teams">Без аккаунта (гостевой VK Teams)</option>
 								<option value="local_account" disabled={accounts.length === 0}>
 									Мой аккаунт VK / MAX{accounts.length === 0 ? ' (нет аккаунтов)' : ''}
 								</option>
@@ -912,7 +920,7 @@
 						</div>
 						{#if cliAuthMode === 'vk_teams'}
 							<span class="kl-hint" style={teamsTestOk === true ? 'color: var(--ok);' : teamsTestOk === false ? 'color: var(--err);' : ''}>
-								{teamsTestMsg || 'Гостевой звонок VK Teams (~8 ч), не требует аккаунта VK.'}
+								{teamsTestMsg || 'Гостевой звонок VK Teams — вход в аккаунт не требуется.'}
 							</span>
 						{/if}
 					</div>
@@ -931,10 +939,7 @@
 
 				<div class="kl-section">
 					<div class="kl-section-head">
-						<span class="kl-section-title flex items-center gap-1.5">
-							Keenetic
-							<InfoTip text="Показывает туннель в «Приоритетах подключений» Keenetic и добавляет его в отмеченные ниже политики. Если выключить — туннель будет скрыт из меню роутера." />
-						</span>
+						<span class="kl-section-title">Для устройств (Keenetic)</span>
 						<input type="checkbox" switch bind:checked={cliExposeInNdms} aria-label="Показывать в Keenetic" />
 					</div>
 					<span class="kl-hint">
@@ -967,8 +972,12 @@
 							<label for="cliPass" class="kl-label">Пароль профиля</label>
 							<div class="flex gap-1.5">
 								<input id="cliPass" class="kl-input mono flex-1 min-w-0" type={cliShowPass ? 'text' : 'password'} bind:value={cliPass} required />
-								<button type="button" class="kl-btn kl-btn-sm" onclick={() => (cliShowPass = !cliShowPass)} title="Показать/скрыть">
-									{cliShowPass ? 'Скрыть' : 'Показать'}
+								<button type="button" class="kl-btn kl-btn-sm kl-btn-icon-only shrink-0" onclick={() => (cliShowPass = !cliShowPass)} title={cliShowPass ? 'Скрыть пароль' : 'Показать пароль'} aria-label={cliShowPass ? 'Скрыть пароль' : 'Показать пароль'}>
+									{#if cliShowPass}
+										<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+									{:else}
+										<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+									{/if}
 								</button>
 							</div>
 						</div>
@@ -1021,24 +1030,6 @@
 					</div>
 					{#if decoded.engine === 'qwdtt'}
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'raw'}>
-								<div class="kl-label-row whitespace-nowrap">
-									{#if cliQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
-									<label for="cliPort" class="kl-label">RAW</label>
-									<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно DTLS + 3)." />
-								</div>
-								<input
-									id="cliPort"
-									class="kl-input mono mt-auto"
-									class:kl-port-active={cliQwdttMode === 'raw'}
-									type="number"
-									min="1"
-									max="65535"
-									bind:value={cliPort}
-									oninput={() => (cliRawPortExplicit = true)}
-									required={cliQwdttMode === 'raw'}
-								/>
-							</div>
 							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'wg' || cliNoTls}>
 								<div class="kl-label-row whitespace-nowrap">
 									{#if cliQwdttMode === 'wg' && !cliNoTls}<span class="kl-active-dot"></span>{/if}
@@ -1071,6 +1062,24 @@
 									max="65535"
 									bind:value={cliDirectPort}
 									required={cliQwdttMode === 'wg' && cliNoTls}
+								/>
+							</div>
+							<div class="flex flex-col gap-1.5" class:kl-field-dim={cliQwdttMode !== 'raw'}>
+								<div class="kl-label-row whitespace-nowrap">
+									{#if cliQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
+									<label for="cliPort" class="kl-label">RAW</label>
+									<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно DTLS + 3)." />
+								</div>
+								<input
+									id="cliPort"
+									class="kl-input mono mt-auto"
+									class:kl-port-active={cliQwdttMode === 'raw'}
+									type="number"
+									min="1"
+									max="65535"
+									bind:value={cliPort}
+									oninput={() => (cliRawPortExplicit = true)}
+									required={cliQwdttMode === 'raw'}
 								/>
 							</div>
 						</div>
@@ -1189,9 +1198,6 @@
 
 			<div class="kl-dialog-footer">
 				<button type="button" class="kl-btn" onclick={() => (addStep = 1)}>← Назад</button>
-				<span class="mono text-[12px]" style="color: var(--text-faint);">
-					{cliWorkers} пот. · {cliTransport.toUpperCase()} · {cliObfs === 'unified' ? 'микс' : cliObfs === 'video' ? 'видео' : 'аудио'}
-				</span>
 				<button type="submit" class="kl-btn kl-btn-primary" disabled={creating}>
 					{creating ? 'Подключение…' : 'Подключить'}
 				</button>
@@ -1286,10 +1292,7 @@
 
 			<div class="kl-section">
 				<div class="kl-section-head">
-					<span class="kl-section-title flex items-center gap-1.5">
-						Интеграция с Keenetic
-						<InfoTip text="Показывает туннель в «Приоритетах подключений» Keenetic и добавляет его в отмеченные ниже политики. Если выключить — туннель будет скрыт из меню роутера." />
-					</span>
+					<span class="kl-section-title">Для устройств (Keenetic)</span>
 					<input type="checkbox" switch bind:checked={editExposeInNdms} aria-label="Показывать в Keenetic" />
 				</div>
 				{#if editExposeInNdms && policies.length > 0}
@@ -1323,8 +1326,12 @@
 						</div>
 						<div class="flex gap-1.5">
 							<input id="editCliPass" class="kl-input mono flex-1 min-w-0" type={editShowPass ? 'text' : 'password'} bind:value={editPass} required />
-							<button type="button" class="kl-btn kl-btn-sm" onclick={() => (editShowPass = !editShowPass)} title={editShowPass ? 'Скрыть' : 'Показать'}>
-								{editShowPass ? 'Скрыть' : 'Показать'}
+							<button type="button" class="kl-btn kl-btn-sm kl-btn-icon-only shrink-0" onclick={() => (editShowPass = !editShowPass)} title={editShowPass ? 'Скрыть пароль' : 'Показать пароль'} aria-label={editShowPass ? 'Скрыть пароль' : 'Показать пароль'}>
+								{#if editShowPass}
+									<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+								{:else}
+									<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+								{/if}
 							</button>
 						</div>
 					</div>
@@ -1379,24 +1386,6 @@
 
 				{#if editEngine === 'qwdtt'}
 					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'raw'}>
-							<div class="kl-label-row whitespace-nowrap">
-								{#if editQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
-								<label for="editCliPort" class="kl-label">RAW</label>
-								<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно DTLS + 3)." />
-							</div>
-							<input
-								id="editCliPort"
-								class="kl-input mono mt-auto"
-								class:kl-port-active={editQwdttMode === 'raw'}
-								type="number"
-								min="1"
-								max="65535"
-								bind:value={editPort}
-								oninput={() => (editRawPortExplicit = true)}
-								required={editQwdttMode === 'raw'}
-							/>
-						</div>
 						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'wg' || editNoTls}>
 							<div class="kl-label-row whitespace-nowrap">
 								{#if editQwdttMode === 'wg' && !editNoTls}<span class="kl-active-dot"></span>{/if}
@@ -1429,6 +1418,24 @@
 								max="65535"
 								bind:value={editDirectPort}
 								required={editQwdttMode === 'wg' && editNoTls}
+							/>
+						</div>
+						<div class="flex flex-col gap-1.5" class:kl-field-dim={editQwdttMode !== 'raw'}>
+							<div class="kl-label-row whitespace-nowrap">
+								{#if editQwdttMode === 'raw'}<span class="kl-active-dot"></span>{/if}
+								<label for="editCliPort" class="kl-label">RAW</label>
+								<InfoTip text="Рабочий UDP-порт RAW-туннеля (обычно DTLS + 3)." />
+							</div>
+							<input
+								id="editCliPort"
+								class="kl-input mono mt-auto"
+								class:kl-port-active={editQwdttMode === 'raw'}
+								type="number"
+								min="1"
+								max="65535"
+								bind:value={editPort}
+								oninput={() => (editRawPortExplicit = true)}
+								required={editQwdttMode === 'raw'}
 							/>
 						</div>
 					</div>
@@ -1574,13 +1581,10 @@
 		</div>
 
 		<div class="kl-dialog-footer">
-			<span class="kl-hint">Запущенный клиент перезапустится после сохранения.</span>
-			<div class="flex gap-2 ml-auto">
-				<button type="button" class="kl-btn" onclick={() => editDlg?.close()}>Отмена</button>
-				<button type="submit" class="kl-btn kl-btn-primary" disabled={savingEdit}>
-					{savingEdit ? 'Сохранение…' : 'Сохранить'}
-				</button>
-			</div>
+			<button type="button" class="kl-btn" onclick={() => editDlg?.close()}>Отмена</button>
+			<button type="submit" class="kl-btn kl-btn-primary" disabled={savingEdit}>
+				{savingEdit ? 'Сохранение…' : 'Сохранить'}
+			</button>
 		</div>
 	</form>
 </dialog>
