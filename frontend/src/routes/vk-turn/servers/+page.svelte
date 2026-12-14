@@ -1085,9 +1085,10 @@
 						</div>
 					{/if}
 					{#if hostInfo?.behindNat}
-						<span class="kl-hint" style="color: var(--warn);">
-							Внимание: на WAN-интерфейсе серый IP ({hostInfo.wanIp}) — возможен CGNAT или двойной NAT.
-						</span>
+						<div class="kl-callout-warn flex items-start gap-2 mt-1">
+							<span class="kl-badge kl-badge-warn shrink-0">Серый IP</span>
+							<span>На WAN-интерфейсе серый IP (<code class="mono">{hostInfo.wanIp}</code>) — возможен CGNAT или двойной NAT.</span>
+						</div>
 					{/if}
 				</div>
 
@@ -1413,9 +1414,10 @@
 						</div>
 					{/if}
 					{#if hostInfo?.behindNat}
-						<span class="kl-hint" style="color: var(--warn);">
-							Внимание: на WAN-интерфейсе серый IP ({hostInfo.wanIp}) — возможен CGNAT или двойной NAT.
-						</span>
+						<div class="kl-callout-warn flex items-start gap-2 mt-1">
+							<span class="kl-badge kl-badge-warn shrink-0">Серый IP</span>
+							<span>На WAN-интерфейсе серый IP (<code class="mono">{hostInfo.wanIp}</code>) — возможен CGNAT или двойной NAT.</span>
+						</div>
 					{/if}
 				</div>
 

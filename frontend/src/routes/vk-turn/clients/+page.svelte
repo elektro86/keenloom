@@ -876,16 +876,16 @@
 			<div class="kl-dialog-body">
 			{#if addTab === 'main'}
 				<div
-					class="px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3 flex-wrap"
+					class="px-3.5 py-2.5 rounded-lg border flex items-center justify-between gap-3"
 					style="background: var(--accent-soft); border-color: var(--accent-border);"
 				>
-					<div>
-						<div class="font-semibold text-[14px] mono">{decoded.engine.toUpperCase()} · {cliHost || decoded.host}:{cliPort}</div>
-						<div class="text-[13px]" style="color: var(--text-muted);">
+					<div class="min-w-0">
+						<div class="font-semibold text-[14px] mono truncate">{decoded.engine.toUpperCase()} · {cliHost || decoded.host}:{cliPort}</div>
+						<div class="text-[12.5px]" style="color: var(--text-muted);">
 							{decoded.hasServerBinding ? 'Поддерживает авторизацию ключом сервера' : 'Поддерживает VK Teams (без аккаунта) или ваш аккаунт VK/MAX'}
 						</div>
 					</div>
-					<button type="button" class="kl-btn kl-btn-sm" onclick={() => (addStep = 1)}>Другая ссылка</button>
+					<button type="button" class="kl-btn kl-btn-sm shrink-0" onclick={() => (addStep = 1)}>Изменить</button>
 				</div>
 
 				<div class="kl-section">
@@ -1140,7 +1140,7 @@
 							</div>
 							<select id="cliObfs" class="kl-select" bind:value={cliObfs}>
 								{#if decoded.engine === 'qwdtt'}
-									<option value="unified">Микс (аудио + видео)</option>
+									<option value="unified">Микс</option>
 								{/if}
 								<option value="audio">Аудио</option>
 								<option value="video">Видео</option>
@@ -1515,7 +1515,7 @@
 						</div>
 						<select id="editCliObfs" class="kl-select" bind:value={editObfs}>
 							{#if editEngine === 'qwdtt'}
-								<option value="unified">Микс (аудио + видео)</option>
+								<option value="unified">Микс</option>
 							{/if}
 							<option value="audio">Аудио</option>
 							<option value="video">Видео</option>
