@@ -63,7 +63,7 @@ flowchart LR
 | `frontend/src/routes/settings/+page.svelte` | 5 вкладок (`activeTab`: `general`, `components`, `updates`, `access`, `system`) + модалки `Live Service Log Modal` (`svcLogDlg`), `Changelog Modal` (`changelogDlg`, парсер секций `parsedChangelog`) и `Component Cores Modal` (`coresDlg`) |
 | `frontend/src/routes/hub/+page.svelte` | Выбор роли, карточка Хаба со свёрнутым по умолчанию аккордеоном «Узлы», карточка Узла с «Отдаём сети» в хедере и аккордеоном «Доступные устройства» (Хаб + Spoke-to-Spoke); 2-табовые модалки создания/редактирования Хаба и Узла, модалки добавления/редактирования узла, выдачи ссылки `klhub://` и живого лога (`logDlg`) |
 | `frontend/src/routes/vk-turn/servers/+page.svelte` | Список серверов с раскрываемым блоком пользователей и presence; модалки `Add Server` (`addDlg`) и `Edit Server` (`editDlg`) по 2 вкладкам (секции: «Общее и доступ», «Адрес и аккаунты/VK-звонок», «Порты и подсеть», «DNS для клиентов»), модалки пользователя (`userDlg`, `editUserDlg`), выдачи ссылки/QR (`linkDlg`), живого лога (`logDlg`) |
-| `frontend/src/routes/vk-turn/clients/+page.svelte` | Список клиентских туннелей, импорт по ссылке (`decode-link`), модалки добавления/редактирования (2 вкладки), живой лог |
+| `frontend/src/routes/vk-turn/clients/+page.svelte` | Список клиентских туннелей, импорт по ссылке (`decode-link`), модалки добавления/редактирования (3 вкладки), живой лог |
 | `frontend/src/routes/vk-turn/accounts/+page.svelte` | Список аккаунтов VK/MAX в `Vault`, ручной импорт токена/кук, мастер QR-авторизации VK |
 | `frontend/src/app.css` | CSS-переменные светлой и тёмной тем (`:root` / `[data-theme="dark"]`), базовые компоненты (`.kl-section`, карточки, бейджи, тултипы, таблицы) и мобильные медиа-запросы |
 
