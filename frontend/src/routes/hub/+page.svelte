@@ -1706,20 +1706,20 @@
 					</div>
 
 					<div class="flex flex-col gap-3 pt-2 border-t" style="border-color: var(--border);">
-						<label class="flex items-center justify-between gap-3 cursor-pointer">
-							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Автоматически принимать подсети от узлов</span>
-								<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
-							</span>
-							<input type="checkbox" switch bind:checked={hubAutoApprove} />
-						</label>
-						<label class="flex items-center justify-between gap-3 cursor-pointer">
-							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Общение узлов между собой</span>
-								<InfoTip text="Разрешает подключённым роутерам видеть устройства друг друга через хаб." />
-							</span>
-							<input type="checkbox" switch bind:checked={hubAllowS2S} />
-						</label>
+						<div class="flex items-center justify-between gap-3">
+							<div>
+								<div class="text-[14px] font-medium">Автоматически принимать сети от узлов</div>
+								<div class="text-[12px]" style="color: var(--text-muted);">Новые узлы сразу смогут делиться своими устройствами</div>
+							</div>
+							<input type="checkbox" switch bind:checked={hubAutoApprove} aria-label="Автоматически принимать сети от узлов" />
+						</div>
+						<div class="flex items-center justify-between gap-3 pt-2 border-t" style="border-color: var(--border);">
+							<div>
+								<div class="text-[14px] font-medium">Общение узлов между собой</div>
+								<div class="text-[12px]" style="color: var(--text-muted);">Разрешить подключённым роутерам видеть устройства друг друга</div>
+							</div>
+							<input type="checkbox" switch bind:checked={hubAllowS2S} aria-label="Общение узлов между собой" />
+						</div>
 					</div>
 				</div>
 			{:else}
@@ -2050,20 +2050,20 @@
 						{/each}
 					</div>
 					<div class="flex flex-col gap-3 pt-2 border-t" style="border-color: var(--border);">
-						<label class="flex items-center justify-between gap-3 cursor-pointer">
-							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Автоматически принимать подсети от узлов</span>
-								<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
-							</span>
-							<input type="checkbox" switch bind:checked={hubAutoApprove} />
-						</label>
-						<label class="flex items-center justify-between gap-3 cursor-pointer">
-							<span class="inline-flex items-center gap-1.5 text-[14px]">
-								<span>Общение узлов между собой</span>
-								<InfoTip text="Разрешает подключённым роутерам видеть устройства друг друга через хаб." />
-							</span>
-							<input type="checkbox" switch bind:checked={hubAllowS2S} />
-						</label>
+						<div class="flex items-center justify-between gap-3">
+							<div>
+								<div class="text-[14px] font-medium">Автоматически принимать сети от узлов</div>
+								<div class="text-[12px]" style="color: var(--text-muted);">Новые узлы сразу смогут делиться своими устройствами</div>
+							</div>
+							<input type="checkbox" switch bind:checked={hubAutoApprove} aria-label="Автоматически принимать сети от узлов" />
+						</div>
+						<div class="flex items-center justify-between gap-3 pt-2 border-t" style="border-color: var(--border);">
+							<div>
+								<div class="text-[14px] font-medium">Общение узлов между собой</div>
+								<div class="text-[12px]" style="color: var(--text-muted);">Разрешить подключённым роутерам видеть устройства друг друга</div>
+							</div>
+							<input type="checkbox" switch bind:checked={hubAllowS2S} aria-label="Общение узлов между собой" />
+						</div>
 					</div>
 				</div>
 			{:else}
@@ -2412,21 +2412,21 @@
 					{/if}
 				</div>
 
-				<div class="kl-section">
-					<div class="kl-section-head">
-						<span class="kl-section-title">Обновить параметры по ссылке</span>
-						<InfoTip text="Позволяет применить новую ссылку с хаба (новый порт, режим WG/AWG или адрес) без удаления узла и сброса выбранных сетей." />
+				<details class="kl-compact-import">
+					<summary>
+						<span>↻ Заменить параметры из новой ссылки</span>
+						<InfoTip text="Применит новую ссылку с хаба (порт, режим WG/AWG или адрес), сохранив домашние сети, разведение адресов и маршрут через туннель." />
+					</summary>
+					<div class="kl-compact-import-body">
+						<input
+							id="editSpokeInviteInput"
+							class="kl-input mono flex-1 min-w-0"
+							type="text"
+							placeholder="klhub://..."
+							bind:value={editSpokeInvite}
+						/>
 					</div>
-					<textarea
-						class="kl-input mono text-[12px]"
-						rows="2"
-						placeholder="Вставьте новую ссылку klhub://... (необязательно)"
-						bind:value={editSpokeInvite}
-					></textarea>
-					<div class="kl-hint">
-						Домашние сети, разведение адресов и маршрут через туннель сохранятся.
-					</div>
-				</div>
+				</details>
 			{/if}
 		</div>
 		<div class="kl-dialog-footer">
