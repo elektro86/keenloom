@@ -18,12 +18,13 @@
 	let errText = $state('');
 
 	const availableSections = $derived(sections.filter((s) => s.hasData));
+	const configSections = $derived(sections.filter((s) => !s.archDependent));
+	const programSections = $derived(sections.filter((s) => s.archDependent));
 	const allSelected = $derived(
 		availableSections.length > 0 && availableSections.every((s) => selectedIds.includes(s.id))
 	);
 	const selectedSections = $derived(sections.filter((s) => selectedIds.includes(s.id) && s.hasData));
 	const selectedTotalBytes = $derived(selectedSections.reduce((acc, s) => acc + s.sizeBytes, 0));
-	const selectedHasSecrets = $derived(selectedSections.some((s) => s.hasSecrets));
 	const missingAccountsHint = $derived.by(() => {
 		const hasAccData = sections.some((s) => s.id === 'vkturn.accounts' && s.hasData);
 		return (
@@ -69,14 +70,6 @@
 		}
 	}
 
-	function formatFileCount(n: number): string {
-		const mod10 = n % 10;
-		const mod100 = n % 100;
-		if (mod10 === 1 && mod100 !== 11) return `${n} файл`;
-		if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} файла`;
-		return `${n} файлов`;
-	}
-
 	async function handleExport() {
 		if (selectedIds.length === 0) return;
 		exporting = true;
@@ -102,13 +95,41 @@
 	}
 </script>
 
+{#snippet sectionRow(sec: BackupSectionInfo)}
+	{@const checked = selectedIds.includes(sec.id) && sec.hasData}
+	<label
+		class="p-3 flex items-start gap-3 transition-colors select-none {sec.hasData
+			? 'cursor-pointer hover:bg-surface-2/60'
+			: 'opacity-50 cursor-not-allowed'}"
+	>
+		<input
+			type="checkbox"
+			class="mt-0.5 flex-none"
+			{checked}
+			disabled={!sec.hasData || exporting}
+			onchange={() => toggleSection(sec.id)}
+		/>
+		<div class="min-w-0 flex-1">
+			<div class="flex items-baseline justify-between gap-3">
+				<span class="text-[13.5px] font-medium">{sec.label}</span>
+				<span class="mono text-[12px] text-faint tabular flex-none">
+					{sec.hasData ? formatBytes(sec.sizeBytes) : 'пусто'}
+				</span>
+			</div>
+			<div class="text-[12px] text-muted mt-0.5">
+				{sec.summary || sec.description}
+			</div>
+		</div>
+	</label>
+{/snippet}
+
 <Modal
 	bind:open
 	title="Создать бэкап"
-	subtitle="Отметьте, что нужно сохранить в файл резервной копии"
-	width="580px"
+	subtitle="Отметьте разделы, которые нужно сохранить"
+	width="540px"
 >
-	<div class="p-5 flex flex-col gap-3.5">
+	<div class="p-5 flex flex-col gap-4">
 		{#if errText}
 			<div class="text-[13px] px-3 py-2 rounded-md bg-err-soft text-err" role="alert">
 				{errText}
@@ -120,11 +141,11 @@
 		{:else if sections.length === 0}
 			<div class="py-6 text-center text-[13px] text-muted">Нет доступных данных для резервного копирования.</div>
 		{:else}
-			<div class="flex items-center justify-between gap-2 flex-wrap">
+			<div class="flex items-center justify-between gap-2">
 				<span class="text-[12.5px] text-muted">
-					Выбрано разделов: <strong class="text-text">{selectedSections.length}</strong> из {availableSections.length}
+					Выбрано: <strong class="text-text">{selectedSections.length} из {availableSections.length}</strong>
 					{#if selectedTotalBytes > 0}
-						<span class="mono text-faint"> · {formatBytes(selectedTotalBytes)}</span>
+						<span class="mono text-faint tabular"> · {formatBytes(selectedTotalBytes)}</span>
 					{/if}
 				</span>
 				<button
@@ -137,56 +158,35 @@
 				</button>
 			</div>
 
-			<div class="flex flex-col gap-2">
-				{#each sections as sec (sec.id)}
-					{@const checked = selectedIds.includes(sec.id)}
-					<label
-						class="flex items-start gap-3 p-3 rounded-lg border transition-colors select-none {sec.hasData
-							? 'cursor-pointer'
-							: 'opacity-55 cursor-not-allowed'} {checked && sec.hasData
-							? 'border-accent bg-surface-2'
-							: 'border-border bg-surface'}"
-					>
-						<input
-							type="checkbox"
-							class="mt-0.5 flex-none"
-							checked={checked && sec.hasData}
-							disabled={!sec.hasData || exporting}
-							onchange={() => toggleSection(sec.id)}
-						/>
-						<div class="min-w-0 flex-1 flex flex-col gap-1">
-							<div class="flex items-center justify-between gap-2 flex-wrap">
-								<div class="flex items-center gap-2 flex-wrap min-w-0">
-									<span class="text-[13.5px] font-medium">{sec.label}</span>
-									{#if sec.hasSecrets}
-										<span class="kl-badge kl-badge-warn">пароли и ключи</span>
-									{/if}
-									{#if sec.archDependent}
-										<span class="kl-badge">файлы программы</span>
-									{/if}
-								</div>
-								<span class="mono text-[12px] text-faint flex-none">
-									{sec.hasData ? `${formatFileCount(sec.fileCount)} · ${formatBytes(sec.sizeBytes)}` : 'пусто'}
-								</span>
-							</div>
-							<p class="text-[12px] text-muted m-0">{sec.description}</p>
-							{#if sec.summary}
-								<div class="mono text-[11.5px] text-faint">{sec.summary}</div>
-							{/if}
-						</div>
-					</label>
-				{/each}
-			</div>
-
-			{#if missingAccountsHint}
-				<div class="text-[12.5px] px-3 py-2 rounded-md border border-border bg-surface-2 text-muted">
-					Вы выбрали подключения VK TURN без раздела «Аккаунты» — при переносе на другой роутер аккаунты VK/MAX придётся добавить заново.
+			{#if configSections.length > 0}
+				<div class="flex flex-col gap-1.5">
+					<div class="text-[11px] font-semibold uppercase tracking-wider text-faint px-1">
+						Настройки и данные
+					</div>
+					<div class="rounded-lg border border-border divide-y divide-border overflow-hidden">
+						{#each configSections as sec (sec.id)}
+							{@render sectionRow(sec)}
+						{/each}
+					</div>
 				</div>
 			{/if}
 
-			{#if selectedHasSecrets}
-				<div class="text-[12.5px] px-3 py-2 rounded-md bg-warn-soft text-warn">
-					Файл бэкапа не защищён паролем и содержит ваши пароли, ключи подключений и токены VK / MAX. Храните его в надёжном месте.
+			{#if programSections.length > 0}
+				<div class="flex flex-col gap-1.5">
+					<div class="text-[11px] font-semibold uppercase tracking-wider text-faint px-1">
+						Файлы программы (только для этого типа роутера)
+					</div>
+					<div class="rounded-lg border border-border divide-y divide-border overflow-hidden">
+						{#each programSections as sec (sec.id)}
+							{@render sectionRow(sec)}
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			{#if missingAccountsHint}
+				<div class="text-[12px] px-3 py-2 rounded-md border border-border bg-surface-2 text-muted">
+					Выбраны подключения VK TURN без раздела «Аккаунты» — при переносе на другой роутер аккаунты VK / MAX придётся добавить заново.
 				</div>
 			{/if}
 		{/if}

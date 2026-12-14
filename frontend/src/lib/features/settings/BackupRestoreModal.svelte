@@ -38,6 +38,8 @@
 	const sections = $derived<BackupSectionInfo[]>(
 		snapshot ? (snapshot.sections ?? []) : (inspectRes?.sections ?? [])
 	);
+	const configSections = $derived(sections.filter((s) => !s.archDependent));
+	const programSections = $derived(sections.filter((s) => s.archDependent));
 	const compatibleSections = $derived(sections.filter((s) => !s.incompatibleReason));
 	const allSelected = $derived(
 		compatibleSections.length > 0 && compatibleSections.every((s) => selectedIds.includes(s.id))
@@ -58,14 +60,6 @@
 			? `Снимок от ${formatDate(snapshot.createdAt)} · выберите, что нужно вернуть`
 			: 'Выберите файл бэкапа и отметьте разделы, которые нужно восстановить'
 	);
-
-	function formatFileCount(n: number): string {
-		const mod10 = n % 10;
-		const mod100 = n % 100;
-		if (mod10 === 1 && mod100 !== 11) return `${n} файл`;
-		if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} файла`;
-		return `${n} файлов`;
-	}
 
 	$effect(() => {
 		if (open) {
@@ -353,63 +347,101 @@
 			{/if}
 
 			<!-- Выбор разделов -->
-			<div class="flex items-center justify-between gap-2 flex-wrap">
+			<div class="flex items-center justify-between gap-2">
 				<span class="text-[12.5px] text-muted">
-					Выбрано для восстановления: <strong class="text-text">{selectedIds.length}</strong> из {sections.length}
+					Выбрано: <strong class="text-text">{selectedIds.length} из {compatibleSections.length}</strong>
 				</span>
 				<button
 					type="button"
 					class="kl-btn kl-btn-sm"
-					disabled={sections.length === 0 || restoring}
+					disabled={compatibleSections.length === 0 || restoring}
 					onclick={toggleAll}
 				>
 					{allSelected ? 'Снять всё' : 'Выбрать всё'}
 				</button>
 			</div>
 
-			<div class="flex flex-col gap-2">
-				{#each sections as sec (sec.id)}
-					{@const disabledSec = Boolean(sec.incompatibleReason)}
-					{@const checked = !disabledSec && selectedIds.includes(sec.id)}
-					<label
-						class="flex items-start gap-3 p-3 rounded-lg border transition-colors select-none {disabledSec
-							? 'opacity-55 cursor-not-allowed'
-							: 'cursor-pointer'} {checked
-							? 'border-accent bg-surface-2'
-							: 'border-border bg-surface'}"
-					>
-						<input
-							type="checkbox"
-							class="mt-0.5 flex-none"
-							{checked}
-							disabled={restoring || disabledSec}
-							onchange={() => toggleSection(sec.id)}
-						/>
-						<div class="min-w-0 flex-1 flex flex-col gap-1">
-							<div class="flex items-center justify-between gap-2 flex-wrap">
-								<div class="flex items-center gap-2 flex-wrap min-w-0">
-									<span class="text-[13.5px] font-medium">{sec.label}</span>
-									{#if sec.archDependent}
-										<span class="kl-badge">файлы программы</span>
+			{#if configSections.length > 0}
+				<div class="flex flex-col gap-1.5">
+					<div class="text-[11px] font-semibold uppercase tracking-wider text-faint px-1">
+						Настройки и данные
+					</div>
+					<div class="rounded-lg border border-border divide-y divide-border overflow-hidden">
+						{#each configSections as sec (sec.id)}
+							{@const disabledSec = Boolean(sec.incompatibleReason)}
+							{@const checked = !disabledSec && selectedIds.includes(sec.id)}
+							<label
+								class="p-3 flex items-start gap-3 transition-colors select-none {disabledSec
+									? 'opacity-50 cursor-not-allowed'
+									: 'cursor-pointer hover:bg-surface-2/60'}"
+							>
+								<input
+									type="checkbox"
+									class="mt-0.5 flex-none"
+									{checked}
+									disabled={restoring || disabledSec}
+									onchange={() => toggleSection(sec.id)}
+								/>
+								<div class="min-w-0 flex-1">
+									<div class="flex items-baseline justify-between gap-3">
+										<span class="text-[13.5px] font-medium">{sec.label}</span>
+										<span class="mono text-[12px] text-faint tabular flex-none">
+											{formatBytes(sec.sizeBytes)}
+										</span>
+									</div>
+									<div class="text-[12px] text-muted mt-0.5">
+										{sec.summary || sec.description}
+									</div>
+									{#if sec.incompatibleReason}
+										<div class="text-[12px] text-warn mt-0.5">{sec.incompatibleReason}</div>
 									{/if}
 								</div>
-								<span class="mono text-[12px] text-faint flex-none">
-									{formatFileCount(sec.fileCount)} · {formatBytes(sec.sizeBytes)}
-								</span>
-							</div>
-							{#if sec.description}
-								<p class="text-[12px] text-muted m-0">{sec.description}</p>
-							{/if}
-							{#if sec.summary}
-								<div class="mono text-[11.5px] text-faint">{sec.summary}</div>
-							{/if}
-							{#if sec.incompatibleReason}
-								<div class="text-[12px] text-warn">{sec.incompatibleReason}</div>
-							{/if}
-						</div>
-					</label>
-				{/each}
-			</div>
+							</label>
+						{/each}
+					</div>
+				</div>
+			{/if}
+
+			{#if programSections.length > 0}
+				<div class="flex flex-col gap-1.5">
+					<div class="text-[11px] font-semibold uppercase tracking-wider text-faint px-1">
+						Файлы программы
+					</div>
+					<div class="rounded-lg border border-border divide-y divide-border overflow-hidden">
+						{#each programSections as sec (sec.id)}
+							{@const disabledSec = Boolean(sec.incompatibleReason)}
+							{@const checked = !disabledSec && selectedIds.includes(sec.id)}
+							<label
+								class="p-3 flex items-start gap-3 transition-colors select-none {disabledSec
+									? 'opacity-50 cursor-not-allowed'
+									: 'cursor-pointer hover:bg-surface-2/60'}"
+							>
+								<input
+									type="checkbox"
+									class="mt-0.5 flex-none"
+									{checked}
+									disabled={restoring || disabledSec}
+									onchange={() => toggleSection(sec.id)}
+								/>
+								<div class="min-w-0 flex-1">
+									<div class="flex items-baseline justify-between gap-3">
+										<span class="text-[13.5px] font-medium">{sec.label}</span>
+										<span class="mono text-[12px] text-faint tabular flex-none">
+											{formatBytes(sec.sizeBytes)}
+										</span>
+									</div>
+									<div class="text-[12px] text-muted mt-0.5">
+										{sec.summary || sec.description}
+									</div>
+									{#if sec.incompatibleReason}
+										<div class="text-[12px] text-warn mt-0.5">{sec.incompatibleReason}</div>
+									{/if}
+								</div>
+							</label>
+						{/each}
+					</div>
+				</div>
+			{/if}
 
 			{#if missingAccountsHint}
 				<div class="text-[12.5px] px-3 py-2 rounded-md bg-warn-soft text-warn">
