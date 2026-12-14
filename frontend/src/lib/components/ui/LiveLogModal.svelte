@@ -98,10 +98,12 @@
 		if (sseInstanceId) {
 			const targetId = sseInstanceId;
 			unsubSSE = app.onSSE('log.line', (raw) => {
-				const d = raw as { id?: string; line?: string } | null;
-				if (!d || d.id !== targetId || typeof d.line !== 'string') return;
+				const d = raw as { instanceId?: string; id?: string; ts?: string; line?: string } | null;
+				const msgId = d?.instanceId ?? d?.id;
+				if (!d || msgId !== targetId || typeof d.line !== 'string') return;
+				const formatted = d.ts ? `${d.ts} ${d.line}` : d.line;
 				const stick = isNearBottom();
-				const next = lines.length >= maxLines ? [...lines.slice(-(maxLines - 1)), d.line] : [...lines, d.line];
+				const next = lines.length >= maxLines ? [...lines.slice(-(maxLines - 1)), formatted] : [...lines, formatted];
 				lines = next;
 				if (stick) {
 					void tick().then(() => {
@@ -159,14 +161,19 @@
 	</div>
 
 	{#snippet footer()}
-		<button type="button" class="kl-btn kl-btn-sm" onclick={() => void refresh(false)} disabled={loading}>
-			{loading ? 'Обновление…' : 'Обновить'}
-		</button>
+		<div class="flex items-center gap-2">
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => void refresh(false)} disabled={loading}>
+				{loading ? 'Обновление…' : 'Обновить'}
+			</button>
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => (lines = [])} disabled={lines.length === 0}>
+				Очистить
+			</button>
+		</div>
 		<div class="flex items-center gap-2">
 			<button type="button" class="kl-btn kl-btn-sm" onclick={() => void handleCopy()} disabled={lines.length === 0}>
 				{copied ? 'Скопировано' : 'Копировать'}
 			</button>
-			<button type="button" class="kl-btn kl-btn-sm" onclick={() => (open = false)}>Закрыть</button>
+			<button type="button" class="kl-btn kl-btn-primary kl-btn-sm" onclick={() => (open = false)}>Закрыть</button>
 		</div>
 	{/snippet}
 </Modal>
