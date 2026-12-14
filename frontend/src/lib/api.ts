@@ -382,6 +382,7 @@ export interface HubPublicView {
 	wgAscEnabled?: boolean;
 	hasSavedAsc?: boolean;
 	wgAsc?: HubWGASC;
+	wgSavedAsc?: HubWGASC;
 	pendingTransport?: HubPendingTransport;
 	nodes: HubNodeView[];
 }
@@ -448,6 +449,7 @@ export interface HubDecodedInvite {
 		nodeTunIp: string;
 		hubSubnets?: string[];
 		profile: string;
+		asc?: HubWGASC;
 	};
 	localSubnets: HubIfaceSubnet[];
 	conflictingCidrs?: string[];

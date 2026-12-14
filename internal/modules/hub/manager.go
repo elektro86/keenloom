@@ -1684,6 +1684,7 @@ type HubPublicView struct {
 	WGASCEnabled       bool               `json:"wgAscEnabled"`
 	HasSavedASC        bool               `json:"hasSavedAsc"`
 	WGASC              *ndms.WireGuardASC `json:"wgAsc,omitempty"`
+	WGSavedASC         *ndms.WireGuardASC `json:"wgSavedAsc,omitempty"`
 	PendingTransport   *PendingTransport  `json:"pendingTransport,omitempty"`
 	Nodes              []NodeRuntimeView  `json:"nodes"`
 }
@@ -1801,6 +1802,7 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			hp.WGASCEnabled = h.WG.IsASCEnabled()
 			hp.HasSavedASC = h.WG.ASC.IsSet()
 			hp.WGASC = h.WG.EffectiveASC()
+			hp.WGSavedASC = h.WG.ASC
 			hp.PendingTransport = h.WG.Pending
 		}
 		view.Hub = hp

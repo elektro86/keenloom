@@ -5,7 +5,8 @@
 		APIError,
 		type ExitDescriptor,
 		type HubDecodedInvite,
-		type HubNodeView
+		type HubNodeView,
+		type HubWGASC
 	} from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { hubStore } from '$lib/hub.svelte';
@@ -46,7 +47,7 @@
 	let hubSubnet = $state('10.100.0.1/24');
 	let hubWGPort = $state(51820);
 	let hubEnableASC = $state(true);
-	let hubRegenerateASC = $state(false);
+	let hubDraftASC = $state<HubWGASC | null>(null);
 	let hubStageTransport = $state(true);
 	let hubCtrlPort = $state(9443);
 	let hubAutoApprove = $state(true);
@@ -78,12 +79,12 @@
 	let editNodeName = $state('');
 	let editNodeProfile = $state<'admin_only' | 'hub_to_spoke' | 'bidirectional'>('bidirectional');
 	let editNodeS2S = $state(false);
-	let editNodeEnabled = $state(true);
 	let editNodeVirtualSubnet = $state('');
 
 	// Редактирование Узла (Spoke)
 	let editSpokeSubnets = $state<string[]>([]);
 	let editSpokeAdmin = $state(true);
+	let editSpokeUseVirtual = $state(false);
 	let editSpokeVirtual = $state('');
 	let editSpokeRouteMode = $state<'direct' | 'tunnel'>('direct');
 	let editSpokeViaExit = $state('');
@@ -95,8 +96,34 @@
 		const h = status?.hub;
 		if (!h || !h.wgEnabled) return false;
 		const curAsc = Boolean(h.wgAscEnabled ?? (h.wgAsc && (h.wgAsc.jc || h.wgAsc.s1 || h.wgAsc.h1)));
-		return Number(hubWGPort) !== (h.wgListenPort ?? 51820) || hubEnableASC !== curAsc || hubRegenerateASC;
+		return Number(hubWGPort) !== (h.wgListenPort ?? 51820) || hubEnableASC !== curAsc || (hubEnableASC && hubDraftASC !== null);
 	});
+
+	function randIntRange(min: number, max: number): number {
+		const span = max - min + 1;
+		const buf = new Uint32Array(1);
+		crypto.getRandomValues(buf);
+		return min + (buf[0] % span);
+	}
+
+	function generateClientASC(): HubWGASC {
+		const jc = randIntRange(3, 6);
+		const jmin = randIntRange(40, 55);
+		const jmax = randIntRange(70, 110);
+		const s1 = randIntRange(15, 120);
+		let s2 = randIntRange(15, 120);
+		while (s1 + 56 === s2) {
+			s2 = randIntRange(15, 120);
+		}
+		const used = new Set<number>();
+		const nextH = () => {
+			let h = randIntRange(5, 2147483647);
+			while (used.has(h)) h = randIntRange(5, 2147483647);
+			used.add(h);
+			return h;
+		};
+		return { jc, jmin, jmax, s1, s2, h1: nextH(), h2: nextH(), h3: nextH(), h4: nextH() };
+	}
 
 	function formatSubnetBadge(cidr: string, names?: Record<string, string>): string {
 		const br = names?.[cidr];
@@ -262,7 +289,7 @@
 	function openEditHubModal() {
 		editTab = 'main';
 		syncFormFromStore();
-		hubRegenerateASC = false;
+		hubDraftASC = null;
 		hubStageTransport = true;
 		openDialog(editHubDlg);
 		if (!hostInfo) void detectExternalHost(true);
@@ -330,7 +357,7 @@
 				allowSpokeToSpoke: hubAllowS2S,
 				wgListenPort: Number(hubWGPort),
 				enableAsc: hubEnableASC,
-				regenerateAsc: hubRegenerateASC,
+				...(hubEnableASC && hubDraftASC ? { wgAsc: hubDraftASC } : {}),
 				stageTransport: useStaged
 			});
 			hubStore.setStatus(next);
@@ -442,7 +469,6 @@
 		editNodeName = node.name;
 		editNodeProfile = (node.profile as 'admin_only' | 'hub_to_spoke' | 'bidirectional') || 'admin_only';
 		editNodeS2S = node.allowSpokeToSpoke;
-		editNodeEnabled = node.enabled;
 		editNodeVirtualSubnet = node.virtualSubnet || '';
 		openDialog(editNodeDlg);
 	}
@@ -456,7 +482,6 @@
 				name: editNodeName.trim(),
 				profile: editNodeProfile,
 				allowSpokeToSpoke: editNodeS2S,
-				enabled: editNodeEnabled,
 				virtualSubnet: editNodeVirtualSubnet.trim()
 			});
 			closeDialog(editNodeDlg);
@@ -552,6 +577,7 @@
 		editSpokeSubnets = [...(sp.localSubnets ?? [])];
 		editSpokeAdmin = sp.allowRemoteAdmin;
 		editSpokeVirtual = sp.virtualSubnet || '';
+		editSpokeUseVirtual = Boolean(sp.virtualSubnet);
 		editSpokeRouteMode = sp.viaExitIface ? 'tunnel' : 'direct';
 		editSpokeViaExit = sp.viaExitIface || '';
 		editSpokeEndpointOverride = sp.endpointOverride || '';
@@ -610,7 +636,7 @@
 				localSubnets: editSpokeSubnets,
 				hasLocalSubnets: true,
 				allowRemoteAdmin: editSpokeAdmin,
-				virtualSubnet: editSpokeVirtual.trim(),
+				virtualSubnet: editSpokeUseVirtual ? editSpokeVirtual.trim() : '',
 				viaExitIface: editSpokeRouteMode === 'tunnel' ? editSpokeViaExit : '',
 				viaExitName: editSpokeRouteMode === 'tunnel' ? (selectedExit?.name ?? '') : '',
 				endpointOverride: editSpokeRouteMode === 'tunnel' ? editSpokeEndpointOverride.trim() : ''
@@ -1542,16 +1568,20 @@
 						</div>
 					</div>
 
-					<div class="flex flex-col gap-2.5 pt-1">
-						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<input type="checkbox" bind:checked={hubAutoApprove} />
-							<span>Автоматически принимать подсети от узлов</span>
-							<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
+					<div class="flex flex-col gap-3 pt-2 border-t" style="border-color: var(--border);">
+						<label class="flex items-center justify-between gap-3 cursor-pointer">
+							<span class="inline-flex items-center gap-1.5 text-[14px]">
+								<span>Автоматически принимать подсети от узлов</span>
+								<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
+							</span>
+							<input type="checkbox" switch bind:checked={hubAutoApprove} />
 						</label>
-						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<input type="checkbox" bind:checked={hubAllowS2S} />
-							<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-							<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
+						<label class="flex items-center justify-between gap-3 cursor-pointer">
+							<span class="inline-flex items-center gap-1.5 text-[14px]">
+								<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
+								<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
+							</span>
+							<input type="checkbox" switch bind:checked={hubAllowS2S} />
 						</label>
 					</div>
 				</div>
@@ -1586,10 +1616,12 @@
 						</div>
 						<input id="createHubSubnet" class="kl-input mono" type="text" bind:value={hubSubnet} required />
 					</div>
-					<label class="flex items-center gap-2 text-sm cursor-pointer pt-1">
-						<input type="checkbox" bind:checked={hubEnableASC} />
-						<span>Обфускация AmneziaWG (ASC)</span>
-						<InfoTip text="Включает встроенную обфускацию AmneziaWG в ядерном WireGuard KeeneticOS. Параметры ASC автоматически передаются узлам в ссылке подключения." />
+					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
+						<span class="inline-flex items-center gap-1.5 text-[14px]">
+							<span>Обфускация AmneziaWG (ASC)</span>
+							<InfoTip text="Включает встроенную обфускацию AmneziaWG в ядерном WireGuard KeeneticOS. Параметры ASC автоматически передаются узлам в ссылке подключения." />
+						</span>
+						<input type="checkbox" switch bind:checked={hubEnableASC} />
 					</label>
 				</div>
 			{/if}
@@ -1652,10 +1684,23 @@
 					<div class="kl-section-head">
 						<span class="kl-section-title">Параметры и домашние подсети</span>
 					</div>
-					<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-						<div><span class="kl-hint">Хаб:</span> <strong>{decoded.invite.hubName}</strong> (<code class="mono">{decoded.invite.host}:{decoded.invite.port}</code>)</div>
-						<div><span class="kl-hint">IP узла:</span> <code class="mono">{decoded.invite.nodeTunIp}</code></div>
-						<div class="sm:col-span-2"><span class="kl-hint">Доступ узла:</span> <strong>{profileLabels[decoded.invite.profile] ?? decoded.invite.profile}</strong></div>
+					<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+						<div class="p-2.5 rounded-lg border min-w-0" style="border-color: var(--border); background: var(--bg-subpanel);">
+							<div class="text-[12px]" style="color: var(--text-muted);">Хаб</div>
+							<div class="text-[13.5px] font-semibold truncate mt-0.5">{decoded.invite.hubName}</div>
+							<div class="mono text-[12px] truncate" style="color: var(--text-muted);">{decoded.invite.host}:{decoded.invite.port}</div>
+						</div>
+						<div class="p-2.5 rounded-lg border min-w-0" style="border-color: var(--border); background: var(--bg-subpanel);">
+							<div class="text-[12px]" style="color: var(--text-muted);">IP узла в туннеле</div>
+							<div class="mono font-semibold mt-0.5">{decoded.invite.nodeTunIp}</div>
+							<div class="text-[12px]" style="color: var(--text-muted);">
+								{decoded.invite.asc && (decoded.invite.asc.jc || decoded.invite.asc.s1 || decoded.invite.asc.h1) ? 'AmneziaWG' : 'WireGuard'}
+							</div>
+						</div>
+						<div class="p-2.5 rounded-lg border min-w-0" style="border-color: var(--border); background: var(--bg-subpanel);">
+							<div class="text-[12px]" style="color: var(--text-muted);">Доступ узла</div>
+							<div class="text-[13.5px] font-semibold mt-0.5">{profileLabels[decoded.invite.profile] ?? decoded.invite.profile}</div>
+						</div>
 					</div>
 
 					<div class="flex flex-col gap-2 pt-2 border-t" style="border-color: var(--border);">
@@ -1707,18 +1752,28 @@
 					</div>
 
 					{#if decoded.conflictingCidrs && decoded.conflictingCidrs.length > 0}
-						<div class="text-sm px-3 py-2.5 rounded-md flex flex-col gap-2" style="background: var(--warn-soft); color: var(--warn);">
-							<div>
-								<strong>Совпадение подсетей:</strong> <code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
+						<div
+							class="rounded-lg px-3.5 py-3 flex flex-col gap-2.5"
+							style="background: var(--bg-subpanel); border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--border)); border-left: 3px solid var(--warn);"
+						>
+							<div class="flex items-start gap-2 text-[13.5px] leading-snug">
+								<span class="kl-badge kl-badge-warn shrink-0">Совпадение подсетей</span>
+								<span style="color: var(--text);">
+									<code class="mono">{decoded.conflictingCidrs.join(', ')}</code> совпадает с подсетью Хаба.
+								</span>
 							</div>
 							{#if decoded.suggestedVirtualSubnet}
-								<label class="flex items-center gap-2 text-sm cursor-pointer" style="color: var(--text);">
-									<input type="checkbox" bind:checked={spokeUseVirtual} />
-									<span>Включить виртуальную подсеть 1:1 (<code class="mono">{spokeVirtualSubnet}</code>)</span>
-								</label>
-								<span class="kl-hint">
-									Устройства этого роутера будут доступны со стороны Хаба по адресам <code class="mono">{spokeVirtualSubnet.replace(/\.0\/\d+$/, '.X')}</code> (последний октет совпадает).
-								</span>
+								<div class="pt-2 border-t flex flex-col gap-1" style="border-color: var(--border);">
+									<label class="flex items-center justify-between gap-3 cursor-pointer">
+										<span class="text-[13.5px] font-medium">
+											Виртуальная подсеть 1:1 (<code class="mono">{spokeVirtualSubnet}</code>)
+										</span>
+										<input type="checkbox" switch bind:checked={spokeUseVirtual} />
+									</label>
+									<span class="text-[12.5px] leading-snug" style="color: var(--text-muted);">
+										Устройства этого роутера будут доступны со стороны Хаба по адресам <code class="mono">{spokeVirtualSubnet.replace(/\.0\/\d+$/, '.X')}</code> (последний октет совпадает).
+									</span>
+								</div>
 							{/if}
 						</div>
 					{/if}
@@ -1751,10 +1806,12 @@
 						</div>
 					</div>
 
-					<label class="flex items-center gap-2 text-sm cursor-pointer">
-						<input type="checkbox" bind:checked={spokeAllowAdmin} />
-						<span>Удалённое администрирование из Хаба</span>
-						<InfoTip text="Открывает доступ к веб-панелям Keenetic и keenloom этого роутера со стороны Хаба." />
+					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
+						<span class="inline-flex items-center gap-1.5 text-[14px]">
+							<span>Удалённое администрирование из Хаба</span>
+							<InfoTip text="Открывает доступ к веб-панелям Keenetic и keenloom этого роутера со стороны Хаба." />
+						</span>
+						<input type="checkbox" switch bind:checked={spokeAllowAdmin} />
 					</label>
 				</div>
 			{/if}
@@ -1843,16 +1900,20 @@
 							</label>
 						{/each}
 					</div>
-					<div class="flex flex-col gap-2.5 pt-1">
-						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<input type="checkbox" bind:checked={hubAutoApprove} />
-							<span>Автоматически принимать подсети от узлов</span>
-							<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
+					<div class="flex flex-col gap-3 pt-2 border-t" style="border-color: var(--border);">
+						<label class="flex items-center justify-between gap-3 cursor-pointer">
+							<span class="inline-flex items-center gap-1.5 text-[14px]">
+								<span>Автоматически принимать подсети от узлов</span>
+								<InfoTip text="Если выключено, новые подсети узла потребуют ручного подтверждения на Хабе." />
+							</span>
+							<input type="checkbox" switch bind:checked={hubAutoApprove} />
 						</label>
-						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<input type="checkbox" bind:checked={hubAllowS2S} />
-							<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-							<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
+						<label class="flex items-center justify-between gap-3 cursor-pointer">
+							<span class="inline-flex items-center gap-1.5 text-[14px]">
+								<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
+								<InfoTip text="Разрешает обмен трафиком между подсетями разных узлов через Хаб." />
+							</span>
+							<input type="checkbox" switch bind:checked={hubAllowS2S} />
 						</label>
 					</div>
 				</div>
@@ -1866,22 +1927,77 @@
 							UDP-порт WireGuard (KeeneticOS)
 							<input class="kl-input mono" type="number" min="1024" max="65535" bind:value={hubWGPort} required />
 						</label>
-						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<input type="checkbox" bind:checked={hubEnableASC} />
-							<span>Обфускация AmneziaWG (ASC)</span>
-							<InfoTip text="При выключении параметры ASC сохраняются в конфиге, чтобы повторное включение не меняло ссылку подключения." />
+						<label class="flex items-center justify-between gap-3 pt-1 cursor-pointer">
+							<span class="inline-flex items-center gap-1.5 text-[14px]">
+								<span>Обфускация AmneziaWG (ASC)</span>
+								<InfoTip text="При выключении параметры ASC сохраняются в конфиге, чтобы повторное включение не меняло ссылку подключения." />
+							</span>
+							<input type="checkbox" switch bind:checked={hubEnableASC} />
 						</label>
-						{#if hubEnableASC && status.hub.hasSavedAsc && !status.hub.wgAscEnabled && !hubRegenerateASC}
+						{#if hubEnableASC && status.hub.hasSavedAsc && !status.hub.wgAscEnabled && !hubDraftASC}
 							<div class="kl-hint">
 								Будут восстановлены ранее сохранённые параметры ASC — ранее подключённые AWG-узлы не потребуют новой ссылки.
 							</div>
 						{/if}
-						{#if hubEnableASC && status.hub.hasSavedAsc}
-							<label class="flex items-center gap-2 text-sm cursor-pointer">
-								<input type="checkbox" bind:checked={hubRegenerateASC} />
-								<span>Перегенерировать параметры ASC</span>
-								<InfoTip text="Создаст новый случайный набор параметров обфускации AmneziaWG. Всем AWG-узлам потребуются новые параметры." />
-							</label>
+						{#if hubEnableASC}
+							{@const shownAsc = hubDraftASC ?? status.hub.wgSavedAsc ?? status.hub.wgAsc ?? null}
+							<details class="rounded-lg border overflow-hidden" style="border-color: var(--border); background: var(--bg-subpanel);">
+								<summary class="px-3 py-2 text-[13px] font-medium flex items-center justify-between gap-2 cursor-pointer select-none">
+									<span class="flex items-center gap-2 min-w-0 flex-wrap">
+										<span>Параметры ASC</span>
+										{#if shownAsc}
+											<span class="kl-badge mono">Jc={shownAsc.jc} · S1={shownAsc.s1} · S2={shownAsc.s2}</span>
+										{:else}
+											<span class="kl-badge">Сгенерируются автоматически</span>
+										{/if}
+										{#if hubDraftASC}
+											<span class="kl-badge kl-badge-warn">Новый набор</span>
+										{/if}
+									</span>
+									<span class="text-[12px] shrink-0" style="color: var(--text-muted);">Показать ▾</span>
+								</summary>
+								<div class="px-3 pb-3 pt-2.5 border-t flex flex-col gap-2.5" style="border-color: var(--border);">
+									{#if shownAsc}
+										<div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5 mono text-[12px]">
+											{#each [
+												['Jc', shownAsc.jc],
+												['Jmin', shownAsc.jmin],
+												['Jmax', shownAsc.jmax],
+												['S1', shownAsc.s1],
+												['S2', shownAsc.s2],
+												['H1', shownAsc.h1],
+												['H2', shownAsc.h2],
+												['H3', shownAsc.h3],
+												['H4', shownAsc.h4]
+											] as [k, v] (k)}
+												<div class="px-2 py-1 rounded border" style="border-color: var(--border); background: var(--surface);">
+													<div class="text-[11px]" style="color: var(--text-muted);">{k}</div>
+													<div class="truncate">{v}</div>
+												</div>
+											{/each}
+										</div>
+									{:else}
+										<div class="kl-hint">
+											Параметры обфускации будут сгенерированы автоматически при сохранении, либо нажмите «Новый набор», чтобы просмотреть их заранее.
+										</div>
+									{/if}
+									<div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+										<span class="text-[12px]" style="color: var(--text-muted);">
+											{hubDraftASC ? 'Новый набор применится после сохранения' : 'Текущий сохранённый набор'}
+										</span>
+										<div class="flex items-center gap-1.5">
+											{#if hubDraftASC}
+												<button type="button" class="kl-btn kl-btn-sm" onclick={() => (hubDraftASC = null)}>
+													Вернуть прежний
+												</button>
+											{/if}
+											<button type="button" class="kl-btn kl-btn-sm" onclick={() => (hubDraftASC = generateClientASC())}>
+												↻ Новый набор (ротация)
+											</button>
+										</div>
+									</div>
+								</div>
+							</details>
 						{/if}
 						{#if editHubTransportChanged && status.hub.nodes.length > 0}
 							<div class="p-3 rounded-lg border flex flex-col gap-2 text-[13px]" style="border-color: var(--border); background: var(--bg-subpanel);">
@@ -1950,9 +2066,9 @@
 					</select>
 				</div>
 				{#if status?.hub?.allowSpokeToSpoke && newNodeProfile === 'bidirectional'}
-					<label class="flex items-center gap-2 text-sm cursor-pointer">
-						<input type="checkbox" bind:checked={newNodeS2S} />
-						<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
+					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
+						<span class="text-[14px]">Маршрутизация между узлами (Spoke-to-Spoke)</span>
+						<input type="checkbox" switch bind:checked={newNodeS2S} />
 					</label>
 				{/if}
 			</div>
@@ -2004,18 +2120,12 @@
 					</div>
 					<input id="editNodeVS" class="kl-input mono" type="text" placeholder="10.100.2.0/24" bind:value={editNodeVirtualSubnet} />
 				</div>
-				<div class="flex flex-col gap-2.5 pt-1">
-					<label class="flex items-center gap-2 text-sm cursor-pointer">
-						<input type="checkbox" bind:checked={editNodeEnabled} />
-						<span>Узел активен</span>
+				{#if status?.hub?.allowSpokeToSpoke}
+					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
+						<span class="text-[14px]">Маршрутизация между узлами (Spoke-to-Spoke)</span>
+						<input type="checkbox" switch bind:checked={editNodeS2S} />
 					</label>
-					{#if status?.hub?.allowSpokeToSpoke}
-						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<input type="checkbox" bind:checked={editNodeS2S} />
-							<span>Маршрутизация между узлами (Spoke-to-Spoke)</span>
-						</label>
-					{/if}
-				</div>
+				{/if}
 			</div>
 		</div>
 		<div class="kl-dialog-footer">
@@ -2077,16 +2187,34 @@
 							</label>
 						{/each}
 					</div>
-					<div class="flex flex-col gap-1.5 pt-1">
-						<div class="kl-label-row">
-							<label for="editSpokeVirt" class="kl-label">Виртуальная подсеть 1:1 (опционально)</label>
-							<InfoTip text="Заполняется автоматически при совпадении подсети с Хабом (например 10.100.2.0/24). Оставьте пустым, чтобы отключить 1:1." />
-						</div>
-						<input id="editSpokeVirt" class="kl-input mono" type="text" placeholder="10.100.2.0/24" bind:value={editSpokeVirtual} />
+					<div class="flex flex-col gap-2.5 pt-2 border-t" style="border-color: var(--border);">
+						<label class="flex items-center justify-between gap-3 cursor-pointer">
+							<span class="inline-flex items-center gap-1.5 text-[14px]">
+								<span>Виртуальная подсеть 1:1</span>
+								<InfoTip text="Включается при совпадении локальной подсети с Хабом (например 10.100.2.0/24): последний октет устройств сохраняется 1-в-1." />
+							</span>
+							<input
+								type="checkbox"
+								switch
+								checked={editSpokeUseVirtual}
+								onchange={(e) => {
+									editSpokeUseVirtual = (e.currentTarget as HTMLInputElement).checked;
+									if (editSpokeUseVirtual && !editSpokeVirtual.trim()) {
+										editSpokeVirtual = '10.100.2.0/24';
+									}
+								}}
+							/>
+						</label>
+						{#if editSpokeUseVirtual}
+							<input id="editSpokeVirt" class="kl-input mono" type="text" placeholder="10.100.2.0/24" bind:value={editSpokeVirtual} />
+						{/if}
 					</div>
-					<label class="flex items-center gap-2 text-sm cursor-pointer pt-1">
-						<input type="checkbox" bind:checked={editSpokeAdmin} />
-						<span>Удалённое администрирование из Хаба (keenloom, Keenetic, SSH)</span>
+					<label class="flex items-center justify-between gap-3 pt-2 border-t cursor-pointer" style="border-color: var(--border);">
+						<span class="inline-flex items-center gap-1.5 text-[14px]">
+							<span>Удалённое администрирование из Хаба</span>
+							<InfoTip text="Открывает доступ к веб-панелям keenloom, Keenetic и SSH этого роутера со стороны Хаба." />
+						</span>
+						<input type="checkbox" switch bind:checked={editSpokeAdmin} />
 					</label>
 				</div>
 			{:else}
