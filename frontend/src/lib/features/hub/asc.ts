@@ -17,17 +17,44 @@ export const PROFILE_TIP =
 export const ROUTE_MODE_TIP =
 	'• Напрямую — подключение к внешнему хосту Хаба.\n• Через туннель — подключение поверх активного клиентского туннеля (например, VK TURN).';
 
-/** Описание полей параметров обфускации AmneziaWG 1.0 (ASC) с допустимыми диапазонами. */
-export const ASC_FIELDS: ReadonlyArray<{ key: keyof HubWGASC; label: string; min: number; max: number }> = [
-	{ key: 'jc', label: 'Jc', min: 1, max: 128 },
-	{ key: 'jmin', label: 'Jmin', min: 1, max: 1280 },
-	{ key: 'jmax', label: 'Jmax', min: 1, max: 1280 },
-	{ key: 's1', label: 'S1', min: 0, max: 1132 },
-	{ key: 's2', label: 'S2', min: 0, max: 1188 },
-	{ key: 'h1', label: 'H1', min: 5, max: 2147483647 },
-	{ key: 'h2', label: 'H2', min: 5, max: 2147483647 },
-	{ key: 'h3', label: 'H3', min: 5, max: 2147483647 },
-	{ key: 'h4', label: 'H4', min: 5, max: 2147483647 }
+export interface AscFieldDef {
+	key: keyof HubWGASC;
+	label: string;
+	min: number;
+	max: number;
+}
+
+/**
+ * Поля параметров обфускации AmneziaWG 1.0 (ASC), сгруппированные по 3 логическим строкам:
+ * 1) Jc, Jmin, Jmax (3 в ряд)
+ * 2) S1, S2 (2 в ряд)
+ * 3) H1..H4 (4 в ряд на десктопе, сетка 2×2 на мобильных)
+ */
+export const ASC_FIELD_ROWS: ReadonlyArray<{ gridClass: string; fields: ReadonlyArray<AscFieldDef> }> = [
+	{
+		gridClass: 'grid-cols-3',
+		fields: [
+			{ key: 'jc', label: 'Jc', min: 1, max: 128 },
+			{ key: 'jmin', label: 'Jmin', min: 1, max: 1280 },
+			{ key: 'jmax', label: 'Jmax', min: 1, max: 1280 }
+		]
+	},
+	{
+		gridClass: 'grid-cols-2',
+		fields: [
+			{ key: 's1', label: 'S1', min: 0, max: 1132 },
+			{ key: 's2', label: 'S2', min: 0, max: 1188 }
+		]
+	},
+	{
+		gridClass: 'grid-cols-2 sm:grid-cols-4',
+		fields: [
+			{ key: 'h1', label: 'H1', min: 5, max: 2147483647 },
+			{ key: 'h2', label: 'H2', min: 5, max: 2147483647 },
+			{ key: 'h3', label: 'H3', min: 5, max: 2147483647 },
+			{ key: 'h4', label: 'H4', min: 5, max: 2147483647 }
+		]
+	}
 ];
 
 /** Проверяет, задан ли непустой набор параметров обфускации AmneziaWG (ASC). */

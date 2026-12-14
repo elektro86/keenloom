@@ -6,7 +6,7 @@
 	import InfoTip from '$lib/components/InfoTip.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
-	import { ASC_FIELDS, generateClientASC, isAscActive, toggleSubnet, validateASC } from './asc';
+	import { ASC_FIELD_ROWS, generateClientASC, isAscActive, toggleSubnet, validateASC } from './asc';
 
 	/**
 	 * Единая 2-табовая модалка создания (`mode='create'`) и редактирования (`mode='edit'`) Хаба.
@@ -398,19 +398,23 @@
 										</summary>
 										<div class="px-3 pb-3 pt-2.5 border-t border-border flex flex-col gap-2.5">
 											{#if shownAsc}
-												<div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-													{#each ASC_FIELDS as f (f.key)}
-														<label class="px-2 py-1 rounded border border-border bg-surface flex flex-col gap-0.5 cursor-text">
-															<span class="text-[11px] leading-none text-muted">{f.label}</span>
-															<input
-																type="number"
-																class="mono text-[12px] w-full bg-transparent border-0 outline-none p-0 leading-tight text-text"
-																min={f.min}
-																max={f.max}
-																value={shownAsc[f.key] ?? 0}
-																oninput={(e) => updateDraftASCField(f.key, e.currentTarget.value)}
-															/>
-														</label>
+												<div class="flex flex-col gap-1.5">
+													{#each ASC_FIELD_ROWS as row, ri (ri)}
+														<div class="grid {row.gridClass} gap-1.5">
+															{#each row.fields as f (f.key)}
+																<label class="px-2 py-1 rounded border border-border bg-surface flex flex-col gap-0.5 cursor-text min-w-0">
+																	<span class="text-[11px] leading-none text-muted">{f.label}</span>
+																	<input
+																		type="number"
+																		class="mono text-[12px] w-full bg-transparent border-0 outline-none p-0 leading-tight text-text"
+																		min={f.min}
+																		max={f.max}
+																		value={shownAsc[f.key] ?? 0}
+																		oninput={(e) => updateDraftASCField(f.key, e.currentTarget.value)}
+																	/>
+																</label>
+															{/each}
+														</div>
 													{/each}
 												</div>
 											{:else}

@@ -431,10 +431,10 @@
 					</div>
 				{/if}
 
-				<div class="flex items-center justify-between border-t border-border bg-transparent md:bg-transparent">
+				<div class="kl-acc-wrap">
 					<button
 						type="button"
-						class="kl-acc-bar !border-t-0 flex-1"
+						class="kl-acc-bar"
 						aria-expanded={exp}
 						onclick={() => (expandedServers[s.id] = !expandedServers[s.id])}
 					>
