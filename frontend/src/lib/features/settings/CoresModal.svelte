@@ -161,7 +161,7 @@
 										</button>
 									{/if}
 									<label class="kl-more-menu-item">
-										Загрузить .tar.gz…
+										Загрузить .tar.gz
 										<input
 											type="file"
 											accept=".tar.gz,.tgz"

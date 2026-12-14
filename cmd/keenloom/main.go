@@ -349,7 +349,7 @@ func runPreUpdateSnapshot(paths config.Paths) {
 			cores:    coreMgr,
 		},
 	})
-	includeBinaries := true
+	includeBinaries := false
 	if settings != nil {
 		includeBinaries = settings.Get().AutoSnapshotBinariesEnabled()
 	}

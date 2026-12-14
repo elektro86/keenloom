@@ -38,7 +38,7 @@ func (s Settings) AutoSnapshotEnabled() bool {
 	return s.AutoSnapshotOnUpdate
 }
 
-// AutoSnapshotBinariesEnabled возвращает true, если в авто-снапшот нужно включать программу и ядра (по умолчанию true).
+// AutoSnapshotBinariesEnabled возвращает true, если в авто-снапшот нужно включать программу и ядра (по умолчанию false).
 func (s Settings) AutoSnapshotBinariesEnabled() bool {
 	return s.AutoSnapshotIncludeBinaries
 }
@@ -51,7 +51,7 @@ func DefaultSettings() Settings {
 		UpdateBranch:                "",
 		GitHubRepo:                  DefaultGitHubRepo,
 		AutoSnapshotOnUpdate:        true,
-		AutoSnapshotIncludeBinaries: true,
+		AutoSnapshotIncludeBinaries: false,
 	}
 }
 
