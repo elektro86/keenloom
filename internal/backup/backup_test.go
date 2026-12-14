@@ -208,7 +208,7 @@ func TestArchMismatchBlocksBinarySectionsAndLowDiskFallback(t *testing.T) {
 		BinaryPath: binPath,
 		DiskFreeFn: func(string) (uint64, bool) { return 10 << 20, true },
 	})
-	snap, err := lowDiskMgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.2.0"})
+	snap, err := lowDiskMgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.2.0"}, true)
 	if err != nil {
 		t.Fatalf("low-disk CreateAutoSnapshot: %v", err)
 	}
@@ -218,20 +218,29 @@ func TestArchMismatchBlocksBinarySectionsAndLowDiskFallback(t *testing.T) {
 	if snap.Note == "" {
 		t.Fatal("expected explanatory Note on low disk")
 	}
+
+	// 4. При includeBinaries=false создаётся снимок только с настройками без предупреждения о месте.
+	snapCfgOnly, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.2.1"}, false)
+	if err != nil {
+		t.Fatalf("config-only CreateAutoSnapshot: %v", err)
+	}
+	if snapCfgOnly.IncludesBinaries || snapCfgOnly.Note != "" {
+		t.Fatalf("expected config-only snapshot without note, got %+v", snapCfgOnly)
+	}
 }
 
 func TestAutoSnapshotRetentionTwoAndDedupe(t *testing.T) {
 	paths, _, _, mgr, now := setupTestEnv(t)
 
 	// Создаём 3 снапшота с интервалом в 5 минут.
-	s1, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.1.6", TargetBranch: "main"})
+	s1, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.1.6", TargetBranch: "main"}, true)
 	if err != nil {
 		t.Fatalf("snap 1: %v", err)
 	}
 
 	// CLI-вызов через 30 секунд должен дедуплицироваться и вернуть s1.
 	*now = now.Add(30 * time.Second)
-	sDup, err := mgr.CreateAutoSnapshot(KindPreUpdateCLI, nil)
+	sDup, err := mgr.CreateAutoSnapshot(KindPreUpdateCLI, nil, true)
 	if err != nil {
 		t.Fatalf("snap cli dedupe: %v", err)
 	}
@@ -240,13 +249,13 @@ func TestAutoSnapshotRetentionTwoAndDedupe(t *testing.T) {
 	}
 
 	*now = now.Add(5 * time.Minute)
-	s2, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.1.7", TargetBranch: "main"})
+	s2, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.1.7", TargetBranch: "main"}, true)
 	if err != nil {
 		t.Fatalf("snap 2: %v", err)
 	}
 
 	*now = now.Add(5 * time.Minute)
-	s3, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.1.8", TargetBranch: "dev"})
+	s3, err := mgr.CreateAutoSnapshot(KindPreUpdate, &UpdateMeta{TargetVersion: "0.1.8", TargetBranch: "dev"}, true)
 	if err != nil {
 		t.Fatalf("snap 3: %v", err)
 	}

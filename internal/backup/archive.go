@@ -383,7 +383,7 @@ func (m *Manager) inspectArchiveFile(archivePath string) (Manifest, []string, er
 		curArch := strings.TrimSpace(m.env.AppMeta().Arch)
 		bakArch := strings.TrimSpace(manifest.App.Arch)
 		if curArch != "" && bakArch != "" && curArch != bakArch {
-			archMismatchReason = fmt.Sprintf("Другая архитектура CPU (%s ≠ %s)", bakArch, curArch)
+			archMismatchReason = fmt.Sprintf("Создан на роутере с другим процессором (%s ≠ %s) — файлы программы не подойдут, но настройки можно восстановить", bakArch, curArch)
 		}
 	}
 
@@ -442,13 +442,13 @@ func (m *Manager) buildInspectWarnings(manifest Manifest) []string {
 	cur := m.env.AppMeta()
 	if cur.Arch != "" && manifest.App.Arch != "" && cur.Arch != manifest.App.Arch {
 		warnings = append(warnings, fmt.Sprintf(
-			"Бэкап создан на другой архитектуре (%s → текущая %s): конфигурации совместимы, но протокольные ядра потребуется установить под текущий роутер.",
+			"Бэкап создан на роутере с другим процессором (%s → текущий %s): настройки полностью совместимы, а ядра протоколов нужно будет установить заново под текущий роутер.",
 			manifest.App.Arch, cur.Arch,
 		))
 	}
 	if cur.RouterModel != "" && manifest.App.RouterModel != "" && cur.RouterModel != manifest.App.RouterModel {
 		warnings = append(warnings, fmt.Sprintf(
-			"Бэкап создан на другом роутере (%s → текущий %s). Проверьте сетевые интерфейсы и порты после восстановления.",
+			"Бэкап создан на другой модели роутера (%s → текущий %s). После восстановления проверьте настройки сети и портов.",
 			manifest.App.RouterModel, cur.RouterModel,
 		))
 	}

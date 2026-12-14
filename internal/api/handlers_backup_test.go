@@ -105,7 +105,7 @@ func TestBackupHTTPHandlersEndToEnd(t *testing.T) {
 	}
 
 	// 5. Snapshots: create + list + download + delete
-	snap, err := bmgr.CreateAutoSnapshot(backup.KindPreUpdate, &backup.UpdateMeta{TargetVersion: "0.2.0", TargetBranch: "main"})
+	snap, err := bmgr.CreateAutoSnapshot(backup.KindPreUpdate, &backup.UpdateMeta{TargetVersion: "0.2.0", TargetBranch: "main"}, true)
 	if err != nil {
 		t.Fatalf("CreateAutoSnapshot: %v", err)
 	}

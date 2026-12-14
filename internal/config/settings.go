@@ -24,12 +24,13 @@ var DefaultCoresPublicKey = ""
 
 // Settings — персистентные настройки keenloom (settings.json).
 type Settings struct {
-	ListenPort           int    `json:"listenPort"`
-	FeedURL              string `json:"feedUrl"`
-	CoresManifestURL     string `json:"coresManifestUrl"`
-	UpdateBranch         string `json:"updateBranch,omitempty"` // "" или "main" = стабильный feed, иначе ветка GitHub
-	GitHubRepo           string `json:"githubRepo,omitempty"`   // "owner/repo" для списка веток и сборок
-	AutoSnapshotOnUpdate bool   `json:"autoSnapshotOnUpdate"`
+	ListenPort                  int    `json:"listenPort"`
+	FeedURL                     string `json:"feedUrl"`
+	CoresManifestURL            string `json:"coresManifestUrl"`
+	UpdateBranch                string `json:"updateBranch,omitempty"` // "" или "main" = стабильный feed, иначе ветка GitHub
+	GitHubRepo                  string `json:"githubRepo,omitempty"`   // "owner/repo" для списка веток и сборок
+	AutoSnapshotOnUpdate        bool   `json:"autoSnapshotOnUpdate"`
+	AutoSnapshotIncludeBinaries bool   `json:"autoSnapshotIncludeBinaries"`
 }
 
 // AutoSnapshotEnabled возвращает true, если авто-снапшоты перед обновлением включены (по умолчанию true).
@@ -37,14 +38,20 @@ func (s Settings) AutoSnapshotEnabled() bool {
 	return s.AutoSnapshotOnUpdate
 }
 
+// AutoSnapshotBinariesEnabled возвращает true, если в авто-снапшот нужно включать программу и ядра (по умолчанию true).
+func (s Settings) AutoSnapshotBinariesEnabled() bool {
+	return s.AutoSnapshotIncludeBinaries
+}
+
 func DefaultSettings() Settings {
 	return Settings{
-		ListenPort:           DefaultListenPort,
-		FeedURL:              DefaultFeedURL,
-		CoresManifestURL:     DefaultCoresManifestURL,
-		UpdateBranch:         "",
-		GitHubRepo:           DefaultGitHubRepo,
-		AutoSnapshotOnUpdate: true,
+		ListenPort:                  DefaultListenPort,
+		FeedURL:                     DefaultFeedURL,
+		CoresManifestURL:            DefaultCoresManifestURL,
+		UpdateBranch:                "",
+		GitHubRepo:                  DefaultGitHubRepo,
+		AutoSnapshotOnUpdate:        true,
+		AutoSnapshotIncludeBinaries: true,
 	}
 }
 

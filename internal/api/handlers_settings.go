@@ -13,12 +13,13 @@ func (h *SystemHandlers) GetSettings(w http.ResponseWriter, _ *http.Request) {
 
 func (h *SystemHandlers) PatchSettings(w http.ResponseWriter, r *http.Request) {
 	var patch struct {
-		ListenPort           *int    `json:"listenPort"`
-		FeedURL              *string `json:"feedUrl"`
-		CoresManifestURL     *string `json:"coresManifestUrl"`
-		UpdateBranch         *string `json:"updateBranch"`
-		GitHubRepo           *string `json:"githubRepo"`
-		AutoSnapshotOnUpdate *bool   `json:"autoSnapshotOnUpdate"`
+		ListenPort                  *int    `json:"listenPort"`
+		FeedURL                     *string `json:"feedUrl"`
+		CoresManifestURL            *string `json:"coresManifestUrl"`
+		UpdateBranch                *string `json:"updateBranch"`
+		GitHubRepo                  *string `json:"githubRepo"`
+		AutoSnapshotOnUpdate        *bool   `json:"autoSnapshotOnUpdate"`
+		AutoSnapshotIncludeBinaries *bool   `json:"autoSnapshotIncludeBinaries"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&patch); err != nil {
 		writeError(w, http.StatusBadRequest, "некорректный JSON настроек", "BAD_REQUEST")
@@ -44,6 +45,9 @@ func (h *SystemHandlers) PatchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if patch.AutoSnapshotOnUpdate != nil {
 			s.AutoSnapshotOnUpdate = *patch.AutoSnapshotOnUpdate
+		}
+		if patch.AutoSnapshotIncludeBinaries != nil {
+			s.AutoSnapshotIncludeBinaries = *patch.AutoSnapshotIncludeBinaries
 		}
 	})
 	if err != nil {

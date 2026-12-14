@@ -51,13 +51,21 @@
 		);
 	});
 	const modalTitle = $derived(
-		snapshot ? 'Восстановить из снапшота' : 'Восстановить из бэкапа'
+		snapshot ? 'Восстановить из снимка' : 'Восстановить из бэкапа'
 	);
 	const modalSubtitle = $derived(
 		snapshot
-			? `Авто-снапшот от ${formatDate(snapshot.createdAt)} · выберите разделы для отката`
-			: 'Загрузите архив .tar.gz и выберите разделы конфигурации для восстановления'
+			? `Снимок от ${formatDate(snapshot.createdAt)} · выберите, что нужно вернуть`
+			: 'Выберите файл бэкапа и отметьте разделы, которые нужно восстановить'
 	);
+
+	function formatFileCount(n: number): string {
+		const mod10 = n % 10;
+		const mod100 = n % 100;
+		if (mod10 === 1 && mod100 !== 11) return `${n} файл`;
+		if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} файла`;
+		return `${n} файлов`;
+	}
 
 	$effect(() => {
 		if (open) {
@@ -279,10 +287,10 @@
 				ondrop={handleDrop}
 			>
 				<div class="text-[14px] font-medium">
-					{inspecting ? 'Проверка целостности и SHA-256 архива…' : 'Выберите или перетащите файл бэкапа (.tar.gz)'}
+					{inspecting ? 'Проверка целостности файла…' : 'Выберите или перетащите файл бэкапа (.tar.gz)'}
 				</div>
 				<div class="text-[12px] text-muted">
-					Сначала архив будет проверен без изменения текущих настроек, затем вы выберете нужные разделы.
+					Сначала файл будет проверен без изменения текущих настроек, затем вы сможете выбрать нужные разделы.
 				</div>
 			</div>
 		{:else}
@@ -291,7 +299,7 @@
 				{#if snapshot}
 					<div class="flex items-center justify-between gap-2 flex-wrap">
 						<span class="font-semibold">
-							Снапшот перед обновлением
+							Снимок перед обновлением
 							<span class="mono font-normal text-muted">
 								{snapshot.fromVersion}{snapshot.targetVersion ? ` → ${snapshot.targetVersion}` : ''}
 							</span>
@@ -382,11 +390,11 @@
 								<div class="flex items-center gap-2 flex-wrap min-w-0">
 									<span class="text-[13.5px] font-medium">{sec.label}</span>
 									{#if sec.archDependent}
-										<span class="kl-badge">бинарники</span>
+										<span class="kl-badge">файлы программы</span>
 									{/if}
 								</div>
 								<span class="mono text-[12px] text-faint flex-none">
-									{sec.fileCount} ф. · {formatBytes(sec.sizeBytes)}
+									{formatFileCount(sec.fileCount)} · {formatBytes(sec.sizeBytes)}
 								</span>
 							</div>
 							{#if sec.description}
@@ -405,12 +413,12 @@
 
 			{#if missingAccountsHint}
 				<div class="text-[12.5px] px-3 py-2 rounded-md bg-warn-soft text-warn">
-					Выбраны инстансы VK TURN без раздела аккаунтов — убедитесь, что нужные аккаунты уже есть на этом роутере.
+					Вы выбрали подключения VK TURN без раздела «Аккаунты» — убедитесь, что нужные аккаунты VK / MAX уже добавлены на этом роутере.
 				</div>
 			{/if}
 
 			<div class="text-[12px] text-muted">
-				Выбранные разделы заменят текущие конфиги на роутере, после чего служба <span class="mono">keenloom</span> автоматически перезапустится.
+				Выбранные разделы заменят текущие настройки на роутере, после чего панель <span class="mono">keenloom</span> автоматически перезапустится (связь прервётся на пару секунд).
 			</div>
 		{/if}
 

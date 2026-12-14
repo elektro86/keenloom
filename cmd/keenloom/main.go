@@ -349,7 +349,11 @@ func runPreUpdateSnapshot(paths config.Paths) {
 			cores:    coreMgr,
 		},
 	})
-	if snap, err := mgr.CreateAutoSnapshot(backup.KindPreUpdateCLI, nil); err != nil {
+	includeBinaries := true
+	if settings != nil {
+		includeBinaries = settings.Get().AutoSnapshotBinariesEnabled()
+	}
+	if snap, err := mgr.CreateAutoSnapshot(backup.KindPreUpdateCLI, nil, includeBinaries); err != nil {
 		log.Printf("[keenloom] pre-update snapshot skipped: %v", err)
 	} else {
 		log.Printf("[keenloom] pre-update snapshot ready: %s (binaries=%v)", snap.ID, snap.IncludesBinaries)

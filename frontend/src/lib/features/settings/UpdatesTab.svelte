@@ -291,13 +291,15 @@
 	<div class="pt-3.5 border-t border-border flex items-center justify-between gap-2 flex-wrap">
 		<div class="text-[12px] text-muted">
 			{#if app.settings?.autoSnapshotOnUpdate === false}
-				Авто-снапшот перед обновлением отключён.
+				Автосохранение снимка перед обновлением отключено.
+			{:else if app.settings?.autoSnapshotIncludeBinaries === false}
+				Перед обновлением сохранится снимок настроек (хранятся 2 последних).
 			{:else}
-				Перед обновлением автоматически сохраняется снапшот (2 последних).
+				Перед обновлением сохранится полный снимок с версией программы (хранятся 2 последних).
 			{/if}
 			{#if onOpenBackups}
 				<button type="button" class="underline text-accent bg-transparent border-0 p-0 cursor-pointer text-[12px]" onclick={onOpenBackups}>
-					Открыть бэкапы
+					Настроить в «Бэкапах»
 				</button>
 			{/if}
 		</div>

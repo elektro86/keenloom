@@ -18,9 +18,10 @@ var ErrSnapshotNotFound = errors.New("снапшот не найден")
 
 const snapshotIndexFile = "index.json"
 
-// CreateAutoSnapshot создаёт полный автоматический снапшот перед обновлением и
-// применяет политику ротации (хранятся ровно 2 последних снапшота, Write-Before-Prune).
-func (m *Manager) CreateAutoSnapshot(kind string, updateMeta *UpdateMeta) (SnapshotMeta, error) {
+// CreateAutoSnapshot создаёт автоматический снимок перед обновлением и
+// применяет политику ротации (хранятся ровно 2 последних снимка, Write-Before-Prune).
+// Если includeBinaries == true и на диске свободно ≥ 40 МБ, в снимок включаются также программа keenloom и ядра компонентов.
+func (m *Manager) CreateAutoSnapshot(kind string, updateMeta *UpdateMeta, includeBinaries bool) (SnapshotMeta, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
@@ -35,7 +36,7 @@ func (m *Manager) CreateAutoSnapshot(kind string, updateMeta *UpdateMeta) (Snaps
 
 	existing := m.loadSnapshotsLocked()
 
-	// Дедупликация для CLI-хука prerm: если Web UI уже создал снапшот менее 2 минут назад, не дублируем.
+	// Дедупликация для CLI-хука prerm: если Web UI уже создал снимок менее 2 минут назад, не дублируем.
 	if kind == KindPreUpdateCLI && len(existing) > 0 {
 		newest := existing[0]
 		if newest.Kind == KindPreUpdate && m.now().Sub(newest.CreatedAt) < CLIDedupeWindow {
@@ -43,15 +44,15 @@ func (m *Manager) CreateAutoSnapshot(kind string, updateMeta *UpdateMeta) (Snaps
 		}
 	}
 
-	// Проверяем свободное место на разделе хранения снапшотов:
-	// если свободно ≥ 40 МБ (или платформа не поддерживает Statfs), включаем всё (конфиги + ядра + бинарник keenloom);
-	// иначе сохраняем только конфиги, чтобы не переполнить flash роутера.
+	// Определяем набор секций с учётом настройки пользователя и свободного места на накопителе.
 	var sectionIDs []string
 	var snapNote string
-	if freeBytes, ok := m.diskFreeFn(snapDir); ok && freeBytes < MinFreeBytesForBinaries {
+	if !includeBinaries {
 		sectionIDs = configOnlySectionIDs()
-		snapNote = fmt.Sprintf("На накопителе свободно %d МБ (< %d МБ) — сохранены только конфигурации без копии бинарников",
-			freeBytes>>20, MinFreeBytesForBinaries>>20)
+	} else if freeBytes, ok := m.diskFreeFn(snapDir); ok && freeBytes < MinFreeBytesForBinaries {
+		sectionIDs = configOnlySectionIDs()
+		snapNote = fmt.Sprintf("На накопителе меньше %d МБ свободного места (доступно %d МБ) — сохранены только настройки, без копии программы и ядер",
+			MinFreeBytesForBinaries>>20, freeBytes>>20)
 	}
 
 	now := m.now()

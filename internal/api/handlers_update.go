@@ -188,7 +188,7 @@ func (h *SystemHandlers) ApplyUpdate(w http.ResponseWriter, r *http.Request) {
 			TargetVersion: info.LatestVersion,
 			TargetBranch:  info.Branch,
 			Source:        info.Source,
-		})
+		}, h.settings.Get().AutoSnapshotBinariesEnabled())
 		if serr != nil {
 			log.Printf("[updater] pre-update snapshot warning: %v", serr)
 			snapshotWarn = serr.Error()

@@ -250,6 +250,7 @@ export interface Settings {
 	updateBranch?: string;
 	githubRepo?: string;
 	autoSnapshotOnUpdate?: boolean;
+	autoSnapshotIncludeBinaries?: boolean;
 }
 
 export interface ExternalHostCandidate {

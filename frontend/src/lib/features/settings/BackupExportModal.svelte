@@ -69,6 +69,14 @@
 		}
 	}
 
+	function formatFileCount(n: number): string {
+		const mod10 = n % 10;
+		const mod100 = n % 100;
+		if (mod10 === 1 && mod100 !== 11) return `${n} файл`;
+		if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} файла`;
+		return `${n} файлов`;
+	}
+
 	async function handleExport() {
 		if (selectedIds.length === 0) return;
 		exporting = true;
@@ -97,7 +105,7 @@
 <Modal
 	bind:open
 	title="Создать бэкап"
-	subtitle="Выберите разделы конфигурации, которые нужно включить в архив .tar.gz"
+	subtitle="Отметьте, что нужно сохранить в файл резервной копии"
 	width="580px"
 >
 	<div class="p-5 flex flex-col gap-3.5">
@@ -151,14 +159,14 @@
 								<div class="flex items-center gap-2 flex-wrap min-w-0">
 									<span class="text-[13.5px] font-medium">{sec.label}</span>
 									{#if sec.hasSecrets}
-										<span class="kl-badge kl-badge-warn">секреты</span>
+										<span class="kl-badge kl-badge-warn">пароли и ключи</span>
 									{/if}
 									{#if sec.archDependent}
-										<span class="kl-badge">бинарники</span>
+										<span class="kl-badge">файлы программы</span>
 									{/if}
 								</div>
 								<span class="mono text-[12px] text-faint flex-none">
-									{sec.hasData ? `${sec.fileCount} ф. · ${formatBytes(sec.sizeBytes)}` : 'нет данных'}
+									{sec.hasData ? `${formatFileCount(sec.fileCount)} · ${formatBytes(sec.sizeBytes)}` : 'пусто'}
 								</span>
 							</div>
 							<p class="text-[12px] text-muted m-0">{sec.description}</p>
@@ -172,13 +180,13 @@
 
 			{#if missingAccountsHint}
 				<div class="text-[12.5px] px-3 py-2 rounded-md border border-border bg-surface-2 text-muted">
-					Выбраны инстансы VK TURN без раздела аккаунтов — на другом роутере инстансы с локальными аккаунтами VK/MAX потребуют повторной привязки.
+					Вы выбрали подключения VK TURN без раздела «Аккаунты» — при переносе на другой роутер аккаунты VK/MAX придётся добавить заново.
 				</div>
 			{/if}
 
 			{#if selectedHasSecrets}
 				<div class="text-[12.5px] px-3 py-2 rounded-md bg-warn-soft text-warn">
-					Архив бэкапа не шифруется и содержит чувствительные данные (токены аккаунтов, ключ vault.key, ключи WireGuard и пароли пользователей). Храните файл в надёжном месте.
+					Файл бэкапа не защищён паролем и содержит ваши пароли, ключи подключений и токены VK / MAX. Храните его в надёжном месте.
 				</div>
 			{/if}
 		{/if}
