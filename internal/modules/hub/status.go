@@ -50,7 +50,9 @@ type SpokePublicView struct {
 	HubNDMSHTTPPort   int                `json:"hubNdmsHttpPort,omitempty"`
 	ViaExitIface      string             `json:"viaExitIface,omitempty"`
 	ViaExitName       string             `json:"viaExitName,omitempty"`
+	ViaMode           string             `json:"viaMode,omitempty"`
 	EndpointOverride  string             `json:"endpointOverride,omitempty"`
+	EffectiveEndpoint string             `json:"effectiveEndpoint,omitempty"`
 	Transport         string             `json:"transport"`
 	Port              int                `json:"port"`
 	HubTunIP          string             `json:"hubTunIp"`
@@ -175,6 +177,24 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 				}
 			}
 		}
+		effHost := sp.HubHost
+		viaMode := sp.EffectiveViaMode()
+		if sp.ViaExitIface != "" && viaMode != ViaModeTransit {
+			if viaMode == ViaModeGateway {
+				if ex, ok := m.findExitByNDMSIface(sp.ViaExitIface); ok {
+					if gw := deriveExitGateway(ex); gw != "" {
+						effHost = gw
+					}
+				}
+			}
+			if effHost == sp.HubHost && sp.EndpointOverride != "" {
+				effHost = sp.EndpointOverride
+			}
+		}
+		effEndpoint := ""
+		if effHost != "" && sp.Port > 0 {
+			effEndpoint = fmt.Sprintf("%s:%d", effHost, sp.Port)
+		}
 		view.Spoke = &SpokePublicView{
 			Enabled:           enabled,
 			HubName:           sp.HubName,
@@ -185,7 +205,9 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 			HubNDMSHTTPPort:   sp.HubNDMSHTTPPort,
 			ViaExitIface:      sp.ViaExitIface,
 			ViaExitName:       sp.ViaExitName,
+			ViaMode:           viaMode,
 			EndpointOverride:  sp.EndpointOverride,
+			EffectiveEndpoint: effEndpoint,
 			Transport:         sp.Transport,
 			Port:              sp.Port,
 			HubTunIP:          sp.HubTunIP,

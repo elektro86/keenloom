@@ -3,6 +3,8 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"strings"
 	"time"
 
@@ -69,9 +71,10 @@ type ConnectSpokeRequest struct {
 	LocalSubnets     []string `json:"localSubnets,omitempty"`
 	AllowRemoteAdmin *bool    `json:"allowRemoteAdmin,omitempty"`
 	VirtualSubnet    string   `json:"virtualSubnet,omitempty"`
-	ViaExitIface     string   `json:"viaExitIface,omitempty"`     // опционально: имя OpkgTunN из VK TURN
+	ViaExitIface     string   `json:"viaExitIface,omitempty"`     // опционально: имя OpkgTunN из exitreg
 	ViaExitName      string   `json:"viaExitName,omitempty"`      // опционально: имя выбранного туннеля
-	EndpointOverride string   `json:"endpointOverride,omitempty"` // опционально: внутренний IP Хаба (10.77.66.1 или 192.168.10.1)
+	ViaMode          string   `json:"viaMode,omitempty"`          // "gateway" | "transit" | "custom"
+	EndpointOverride string   `json:"endpointOverride,omitempty"` // опционально: ручной IP Хаба (для viaMode="custom")
 }
 
 func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) error {
@@ -90,13 +93,9 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 
 	viaIface := strings.TrimSpace(req.ViaExitIface)
 	viaName := strings.TrimSpace(req.ViaExitName)
-	epOverride := strings.TrimSpace(req.EndpointOverride)
-	if viaIface != "" && epOverride == "" {
-		if inv.HubLanIP != "" {
-			epOverride = inv.HubLanIP
-		} else {
-			return errors.New("укажите внутренний IP Хаба внутри туннеля (например, 10.77.66.1 или 192.168.10.1)")
-		}
+	viaMode, epOverride, err := m.resolveViaTunnelConfig(ctx, viaIface, req.ViaMode, req.EndpointOverride, "")
+	if err != nil {
+		return err
 	}
 
 	m.PurgeAll(ctx)
@@ -126,6 +125,7 @@ func (m *Manager) ConnectSpoke(ctx context.Context, req ConnectSpokeRequest) err
 			HubLanIP:         inv.HubLanIP,
 			ViaExitIface:     viaIface,
 			ViaExitName:      viaName,
+			ViaMode:          viaMode,
 			EndpointOverride: epOverride,
 			Transport:        TransportNDMSWG,
 			Port:             inv.Port,
@@ -164,6 +164,7 @@ type UpdateSpokeRequest struct {
 	VirtualSubnet    *string  `json:"virtualSubnet,omitempty"`
 	ViaExitIface     *string  `json:"viaExitIface,omitempty"`
 	ViaExitName      *string  `json:"viaExitName,omitempty"`
+	ViaMode          *string  `json:"viaMode,omitempty"`
 	EndpointOverride *string  `json:"endpointOverride,omitempty"`
 }
 
@@ -215,29 +216,49 @@ func (m *Manager) UpdateSpoke(ctx context.Context, req UpdateSpokeRequest) error
 			sp.VirtualSubnet = canon
 		}
 	}
-	if req.ViaExitIface != nil {
-		viaIface := strings.TrimSpace(*req.ViaExitIface)
-		if viaIface != sp.ViaExitIface && sp.ViaEndpointRoute != "" && sp.ViaExitIface != "" && m.pctx.OpkgTun != nil {
-			_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
-			sp.ViaEndpointRoute = ""
+	if req.ViaExitIface != nil || req.ViaMode != nil || req.EndpointOverride != nil {
+		prevIface := sp.ViaExitIface
+		nextIface := sp.ViaExitIface
+		if req.ViaExitIface != nil {
+			nextIface = strings.TrimSpace(*req.ViaExitIface)
 		}
-		sp.ViaExitIface = viaIface
-		if viaIface == "" {
+		if nextIface == "" {
+			if sp.ViaEndpointRoute != "" && prevIface != "" && m.pctx.OpkgTun != nil {
+				_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, prevIface)
+				sp.ViaEndpointRoute = ""
+			}
+			sp.ViaExitIface = ""
 			sp.ViaExitName = ""
+			sp.ViaMode = ""
 			sp.EndpointOverride = ""
 		} else {
+			reqMode := sp.ViaMode
+			if req.ViaMode != nil {
+				reqMode = strings.TrimSpace(*req.ViaMode)
+			}
+			reqEP := sp.EndpointOverride
+			if req.EndpointOverride != nil {
+				reqEP = strings.TrimSpace(*req.EndpointOverride)
+			}
+			prevEP := ""
+			if nextIface == prevIface {
+				prevEP = sp.EndpointOverride
+			}
+			viaMode, epOverride, err := m.resolveViaTunnelConfig(ctx, nextIface, reqMode, reqEP, prevEP)
+			if err != nil {
+				return err
+			}
+			if nextIface != prevIface && sp.ViaEndpointRoute != "" && prevIface != "" && m.pctx.OpkgTun != nil {
+				_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, prevIface)
+				sp.ViaEndpointRoute = ""
+			}
+			sp.ViaExitIface = nextIface
 			if req.ViaExitName != nil {
 				sp.ViaExitName = strings.TrimSpace(*req.ViaExitName)
 			}
-			if req.EndpointOverride != nil {
-				sp.EndpointOverride = strings.TrimSpace(*req.EndpointOverride)
-			}
-			if sp.EndpointOverride == "" && sp.HubLanIP != "" {
-				sp.EndpointOverride = sp.HubLanIP
-			}
+			sp.ViaMode = viaMode
+			sp.EndpointOverride = epOverride
 		}
-	} else if req.EndpointOverride != nil && sp.ViaExitIface != "" {
-		sp.EndpointOverride = strings.TrimSpace(*req.EndpointOverride)
 	}
 	if err := m.store.Save(cfg); err != nil {
 		return err
@@ -298,5 +319,98 @@ func (m *Manager) DisconnectSpoke(ctx context.Context) error {
 	}
 	m.PurgeAll(ctx)
 	m.publish("hub.updated", map[string]any{"role": RoleNone})
+	return nil
+}
+
+// findExitByNDMSIface ищет активный клиентский выход в реестре по имени NDMS-интерфейса.
+func (m *Manager) findExitByNDMSIface(ndmsIface string) (exitreg.ExitDescriptor, bool) {
+	if m.pctx.Exits == nil || ndmsIface == "" {
+		return exitreg.ExitDescriptor{}, false
+	}
+	for _, ex := range m.pctx.Exits.List() {
+		if ex.NDMSIface == ndmsIface {
+			return ex, true
+		}
+	}
+	return exitreg.ExitDescriptor{}, false
+}
+
+// deriveExitGateway возвращает IP шлюза туннеля (GatewayIP или .1 из LocalAddr).
+func deriveExitGateway(ex exitreg.ExitDescriptor) string {
+	if gw := strings.TrimSpace(ex.GatewayIP); gw != "" {
+		return gw
+	}
+	raw := strings.Split(strings.TrimSpace(ex.LocalAddr), "/")[0]
+	v4 := net.ParseIP(raw).To4()
+	if v4 == nil {
+		return ""
+	}
+	gw := make(net.IP, 4)
+	copy(gw, v4)
+	gw[3] = 1
+	return gw.String()
+}
+
+// resolveViaTunnelConfig валидирует и нормализует параметры подключения Узла через туннель.
+func (m *Manager) resolveViaTunnelConfig(ctx context.Context, viaIface, requestedMode, requestedEndpoint, prevEndpoint string) (mode, endpoint string, err error) {
+	viaIface = strings.TrimSpace(viaIface)
+	if viaIface == "" {
+		return "", "", nil
+	}
+	reqMode := strings.ToLower(strings.TrimSpace(requestedMode))
+	reqEP := strings.TrimSpace(requestedEndpoint)
+	if reqMode == "" {
+		if reqEP != "" {
+			reqMode = ViaModeCustom
+		} else {
+			reqMode = ViaModeGateway
+		}
+	}
+
+	switch reqMode {
+	case ViaModeGateway:
+		if ex, ok := m.findExitByNDMSIface(viaIface); ok {
+			if gw := deriveExitGateway(ex); gw != "" {
+				return ViaModeGateway, gw, nil
+			}
+		}
+		if prev := strings.TrimSpace(prevEndpoint); prev != "" {
+			return ViaModeGateway, prev, nil
+		}
+		return "", "", errors.New("не удалось определить адрес роутера-хаба в выбранном туннеле — дождитесь подключения туннеля или выберите другой вариант")
+
+	case ViaModeTransit:
+		return ViaModeTransit, "", nil
+
+	case ViaModeCustom:
+		if reqEP == "" {
+			return "", "", errors.New("укажите IP-адрес хаба в выбранном туннеле (например, 10.77.66.1 или 192.168.10.1)")
+		}
+		if err := m.validateNotLocalLAN(ctx, reqEP); err != nil {
+			return "", "", err
+		}
+		return ViaModeCustom, reqEP, nil
+
+	default:
+		return "", "", fmt.Errorf("неизвестный режим маршрутизации через туннель: %q", requestedMode)
+	}
+}
+
+// validateNotLocalLAN защищает от указания IP из собственной локальной сети узла
+// (например 192.168.1.1 при совпадающих Bridge0): такой трафик никогда не уйдёт в туннель.
+func (m *Manager) validateNotLocalLAN(ctx context.Context, host string) error {
+	ip := net.ParseIP(strings.TrimSpace(host)).To4()
+	if ip == nil {
+		return nil
+	}
+	for _, s := range m.cachedLAN(ctx) {
+		_, ipNet, err := net.ParseCIDR(s.CIDR)
+		if err != nil {
+			continue
+		}
+		if ipNet.Contains(ip) {
+			return fmt.Errorf("адрес %s принадлежит локальной сети этого роутера (%s) — трафик не пойдёт в туннель; выберите «На роутер-хаб» или укажите шлюз туннеля", ip.String(), s.CIDR)
+		}
+	}
 	return nil
 }

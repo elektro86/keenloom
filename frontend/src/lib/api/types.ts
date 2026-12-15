@@ -33,6 +33,8 @@ export interface ExitDescriptor {
 	kernelIface: string;
 	ndmsIface: string;
 	localAddr: string;
+	gatewayIp?: string;
+	remoteHost?: string;
 	mtu: number;
 	state: string;
 }
@@ -490,6 +492,8 @@ export interface HubPublicView {
 	nodes: HubNodeView[];
 }
 
+export type HubViaMode = 'gateway' | 'transit' | 'custom';
+
 export interface HubSpokeView {
 	enabled: boolean;
 	hubName: string;
@@ -500,7 +504,9 @@ export interface HubSpokeView {
 	hubNdmsHttpPort?: number;
 	viaExitIface?: string;
 	viaExitName?: string;
+	viaMode?: HubViaMode | string;
 	endpointOverride?: string;
+	effectiveEndpoint?: string;
 	transport: string;
 	port: number;
 	hubTunIp: string;

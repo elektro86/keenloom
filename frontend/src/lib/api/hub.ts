@@ -59,6 +59,7 @@ export const hubApi = {
 		virtualSubnet?: string;
 		viaExitIface?: string;
 		viaExitName?: string;
+		viaMode?: string;
 		endpointOverride?: string;
 	}) =>
 		request<HubStatusView>('/api/modules/hub/spoke/connect', {

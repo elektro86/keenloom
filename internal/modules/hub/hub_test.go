@@ -9,9 +9,13 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/nikpsov/keenloom/internal/components"
+	"github.com/nikpsov/keenloom/internal/exitreg"
+	"github.com/nikpsov/keenloom/internal/ndms"
 )
 
 func TestGenerateWGKeyPairAndInvite(t *testing.T) {
@@ -530,5 +534,100 @@ func TestSpokeInPlaceInviteUpdateAndPendingRollback(t *testing.T) {
 	}
 	if sp.ViaExitIface != "OpkgTun5" || sp.EndpointOverride != "192.168.10.1" || sp.VirtualSubnet != "10.188.2.0/24" || !sp.AllowRemoteAdmin || len(sp.LocalSubnets) != 1 {
 		t.Fatalf("expected local spoke settings to be preserved, got %+v", sp)
+	}
+}
+
+func TestSpokeViaTunnelModesAndValidation(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exits := exitreg.NewRegistry(nil)
+	exits.Upsert(exitreg.ExitDescriptor{
+		InstanceID:  "qwdtt-c1",
+		Name:        "VK TURN Дом",
+		Engine:      "qwdtt",
+		Kind:        "tun",
+		KernelIface: "opkgtun5",
+		NDMSIface:   "OpkgTun5",
+		LocalAddr:   "10.77.66.3/32",
+		GatewayIP:   "10.77.66.1",
+		RemoteHost:  "109.106.138.237",
+		MTU:         1300,
+		State:       "up",
+	})
+	mgr := NewManager(components.PlatformContext{Exits: exits}, store, filepath.Join(dir, "state"))
+	defer mgr.Stop(context.Background())
+	// Имитируем кэш локальной подсети роутера 192.168.1.0/24 (совпадает с HubLanIP).
+	mgr.cachedLANSubnets = []ndms.IfaceSubnet{{Name: "Bridge0", CIDR: "192.168.1.0/24"}}
+	mgr.cachedLANAt = time.Now()
+
+	priv, pub, err := GenerateWGKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := EncodeInvite(InvitePayload{
+		HubName:      "Дом",
+		NodeName:     "Дача",
+		Host:         "hub.example.com",
+		HubLanIP:     "192.168.1.1",
+		Transport:    TransportNDMSWG,
+		Port:         51823,
+		HubTunIP:     "10.100.0.1",
+		NodeTunIP:    "10.100.0.3/32",
+		CtrlPort:     9443,
+		CtrlPin:      "pin",
+		NodeToken:    "tok",
+		HubSubnets:   []string{"192.168.1.0/24"},
+		Profile:      ProfileHubToSpoke,
+		WGPrivateKey: priv,
+		WGHubPubKey:  pub,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+
+	// 1. Режим gateway автоматически берёт шлюз 10.77.66.1 из exitreg (и НЕ подставляет 192.168.1.1).
+	if err := mgr.ConnectSpoke(ctx, ConnectSpokeRequest{
+		Invite:       inv,
+		ViaExitIface: "OpkgTun5",
+		ViaExitName:  "VK TURN Дом",
+		ViaMode:      ViaModeGateway,
+	}); err != nil {
+		t.Fatalf("ConnectSpoke gateway: %v", err)
+	}
+	st := mgr.GetStatus(ctx)
+	if st.Spoke == nil || st.Spoke.ViaMode != ViaModeGateway || st.Spoke.EndpointOverride != "10.77.66.1" || st.Spoke.EffectiveEndpoint != "10.77.66.1:51823" {
+		t.Fatalf("unexpected gateway spoke status: %+v", st.Spoke)
+	}
+
+	// 2. Переключение в режим transit (через VPS) очищает EndpointOverride и ведёт на внешний HubHost.
+	transit := ViaModeTransit
+	if err := mgr.UpdateSpoke(ctx, UpdateSpokeRequest{ViaMode: &transit}); err != nil {
+		t.Fatalf("UpdateSpoke transit: %v", err)
+	}
+	st = mgr.GetStatus(ctx)
+	if st.Spoke.ViaMode != ViaModeTransit || st.Spoke.EndpointOverride != "" || st.Spoke.EffectiveEndpoint != "hub.example.com:51823" {
+		t.Fatalf("unexpected transit spoke status: %+v", st.Spoke)
+	}
+
+	// 3. Режим custom с адресом из локальной сети самого узла (192.168.1.1) отклоняется.
+	custom := ViaModeCustom
+	badIP := "192.168.1.1"
+	if err := mgr.UpdateSpoke(ctx, UpdateSpokeRequest{ViaMode: &custom, EndpointOverride: &badIP}); err == nil || !strings.Contains(err.Error(), "локальной сети") {
+		t.Fatalf("expected local LAN rejection error, got: %v", err)
+	}
+
+	// 4. Режим custom с валидным неконфликтующим IP применяется.
+	okIP := "192.168.10.1"
+	if err := mgr.UpdateSpoke(ctx, UpdateSpokeRequest{ViaMode: &custom, EndpointOverride: &okIP}); err != nil {
+		t.Fatalf("UpdateSpoke custom valid IP: %v", err)
+	}
+	st = mgr.GetStatus(ctx)
+	if st.Spoke.ViaMode != ViaModeCustom || st.Spoke.EndpointOverride != "192.168.10.1" || st.Spoke.EffectiveEndpoint != "192.168.10.1:51823" {
+		t.Fatalf("unexpected custom spoke status: %+v", st.Spoke)
 	}
 }

@@ -14,8 +14,10 @@ type ExitDescriptor struct {
 	KernelIface string `json:"kernelIface"` // "opkgtun2"
 	NDMSIface   string `json:"ndmsIface"`   // "OpkgTun2"
 	LocalAddr   string `json:"localAddr"`   // "10.75.0.14/32"
-	MTU         int    `json:"mtu"`         // 1300
-	State       string `json:"state"`       // "up" | "connecting" | "degraded" | "down"
+	GatewayIP   string `json:"gatewayIp,omitempty"`
+	RemoteHost  string `json:"remoteHost,omitempty"`
+	MTU         int    `json:"mtu"`   // 1300
+	State       string `json:"state"` // "up" | "connecting" | "degraded" | "down"
 }
 
 type Registry struct {

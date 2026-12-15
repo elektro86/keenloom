@@ -2,10 +2,12 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -247,6 +249,8 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 					KernelIface: inst.KernelIface,
 					NDMSIface:   inst.NDMSIface,
 					LocalAddr:   ip + "/32",
+					GatewayIP:   deriveTunnelGateway(ip),
+					RemoteHost:  parseClientRemoteHost(inst.Config),
 					MTU:         mtu,
 					State:       "up",
 				})
@@ -474,4 +478,31 @@ func (m *Manager) PurgeAll(ctx context.Context) {
 			_ = m.opkgTun.SafeDelete(ctx, inst.NDMSIface)
 		}
 	}
+}
+
+// deriveTunnelGateway вычисляет IP шлюза сервера VK TURN (первый адрес .1 в /24 подсети клиента).
+func deriveTunnelGateway(ipStr string) string {
+	raw := strings.Split(strings.TrimSpace(ipStr), "/")[0]
+	v4 := net.ParseIP(raw).To4()
+	if v4 == nil {
+		return ""
+	}
+	gw := make(net.IP, 4)
+	copy(gw, v4)
+	gw[3] = 1
+	return gw.String()
+}
+
+// parseClientRemoteHost извлекает поле host из JSON-конфига клиентского инстанса.
+func parseClientRemoteHost(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var cfg struct {
+		Host string `json:"host"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.Host)
 }

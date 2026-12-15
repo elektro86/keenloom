@@ -194,21 +194,16 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 	desiredRoutes = normalizeCIDRList(desiredRoutes)
 
 	if m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
-		endpointHost := sp.HubHost
-		mtu := 1360
-		if sp.ViaExitIface != "" && sp.EndpointOverride != "" {
-			endpointHost = sp.EndpointOverride
-			mtu = 1200 // безопасный MTU поверх VK TURN (1280/1300) без фрагментации
-			if parsed := net.ParseIP(sp.EndpointOverride).To4(); parsed != nil {
-				hostCIDR := parsed.String() + "/32"
-				if sp.ViaEndpointRoute != "" && sp.ViaEndpointRoute != hostCIDR {
-					_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
-				}
-				if err := m.pctx.OpkgTun.EnsureRoute(ctx, hostCIDR, sp.ViaExitIface); err != nil {
-					log.Printf("[hub] EnsureRoute via %s (%s): %v", sp.ViaExitIface, hostCIDR, err)
-				} else {
-					sp.ViaEndpointRoute = hostCIDR
-				}
+		endpointHost, routeTargetIP, mtu := m.resolveSpokeEndpoint(ctx, sp)
+		if sp.ViaExitIface != "" && routeTargetIP != "" {
+			hostCIDR := routeTargetIP + "/32"
+			if sp.ViaEndpointRoute != "" && sp.ViaEndpointRoute != hostCIDR {
+				_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
+			}
+			if err := m.pctx.OpkgTun.EnsureRoute(ctx, hostCIDR, sp.ViaExitIface); err != nil {
+				log.Printf("[hub] EnsureRoute via %s (%s): %v", sp.ViaExitIface, hostCIDR, err)
+			} else {
+				sp.ViaEndpointRoute = hostCIDR
 			}
 		}
 		allowed := append([]string(nil), desiredRoutes...)
@@ -322,6 +317,98 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 }
 
 // --- Вспомогательные функции ---
+
+// resolveSpokeEndpoint определяет итоговый хост WG-подключения, целевой IPv4 для host-маршрута
+// через выбранный туннель (если включён режим «Через туннель») и безопасный MTU.
+func (m *Manager) resolveSpokeEndpoint(ctx context.Context, sp *SpokeConfig) (endpointHost, routeTargetIP string, mtu int) {
+	if sp == nil {
+		return "", "", 1360
+	}
+	if sp.ViaExitIface == "" {
+		return sp.HubHost, "", 1360
+	}
+	mtu = 1200 // безопасный MTU поверх внешнего туннеля (VK TURN / VLESS) без фрагментации
+	switch sp.EffectiveViaMode() {
+	case ViaModeGateway:
+		gw := ""
+		if ex, ok := m.findExitByNDMSIface(sp.ViaExitIface); ok {
+			gw = deriveExitGateway(ex)
+		}
+		if gw != "" {
+			sp.EndpointOverride = gw
+		} else {
+			gw = strings.TrimSpace(sp.EndpointOverride)
+		}
+		if gw == "" {
+			return sp.HubHost, "", mtu
+		}
+		return gw, resolveHostIPv4(ctx, gw), mtu
+
+	case ViaModeTransit:
+		return sp.HubHost, resolveHostIPv4(ctx, sp.HubHost), mtu
+
+	default: // ViaModeCustom
+		ep := strings.TrimSpace(sp.EndpointOverride)
+		if ep == "" {
+			return sp.HubHost, "", mtu
+		}
+		return ep, resolveHostIPv4(ctx, ep), mtu
+	}
+}
+
+// resolveHostIPv4 возвращает IPv4-адрес для IP-литерала или доменного имени (с коротким таймаутом).
+func resolveHostIPv4(ctx context.Context, host string) string {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return ""
+	}
+	if ip := net.ParseIP(h).To4(); ip != nil {
+		return ip.String()
+	}
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(rctx, h)
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		if v4 := a.IP.To4(); v4 != nil {
+			return v4.String()
+		}
+	}
+	return ""
+}
+
+// refreshTransitRouteIfChanged обновляет host-маршрут в режиме «На другой сервер / VPS»,
+// если домен Хаба (например KeenDNS) сменил внешний IPv4.
+func (m *Manager) refreshTransitRouteIfChanged(ctx context.Context) {
+	cfg := m.store.Get()
+	if cfg.Role != RoleSpoke || cfg.Spoke == nil || m.pctx.OpkgTun == nil {
+		return
+	}
+	sp := cfg.Spoke
+	if sp.ViaExitIface == "" || sp.EffectiveViaMode() != ViaModeTransit || sp.HubHost == "" {
+		return
+	}
+	ip := resolveHostIPv4(ctx, sp.HubHost)
+	if ip == "" {
+		return
+	}
+	hostCIDR := ip + "/32"
+	if hostCIDR == sp.ViaEndpointRoute {
+		return
+	}
+	if sp.ViaEndpointRoute != "" {
+		_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
+	}
+	if err := m.pctx.OpkgTun.EnsureRoute(ctx, hostCIDR, sp.ViaExitIface); err != nil {
+		m.logf("Обновление маршрута %s -> %s: %v", hostCIDR, sp.ViaExitIface, err)
+		return
+	}
+	sp.ViaEndpointRoute = hostCIDR
+	_ = m.store.Save(cfg)
+	m.logf("IP хаба %s обновился — маршрут %s -> %s применён", sp.HubHost, hostCIDR, sp.ViaExitIface)
+}
 
 // ensureWGUp поднимает WireguardN; если сохранённый номер занят сторонним пакетом (описание без префикса keenloom),
 // выделяет новый свободный слот, обновляет *iface (сохраняется вызывающим) и повторяет попытку.

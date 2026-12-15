@@ -24,6 +24,10 @@ const (
 	ProfileHubToSpoke    = "hub_to_spoke"
 	ProfileBidirectional = "bidirectional"
 
+	ViaModeGateway = "gateway" // туннель ведёт прямо на роутер-хаб (endpoint = шлюз туннеля, например 10.77.66.1)
+	ViaModeTransit = "transit" // туннель ведёт на VPS / другой сервер (endpoint = внешний HubHost, маршрут через туннель)
+	ViaModeCustom  = "custom"  // ручной внутренний IP хаба (EndpointOverride)
+
 	InviteScheme = "klhub://"
 
 	DefaultHubSubnet   = "10.100.0.1/24"
@@ -145,8 +149,9 @@ type SpokeConfig struct {
 	HubLanIP          string             `json:"hubLanIp,omitempty"`         // подсказка LAN IP Хаба (например 192.168.10.1) для режима «Через туннель»
 	ViaExitIface      string             `json:"viaExitIface,omitempty"`     // имя NDMS-интерфейса существующего туннеля (например "OpkgTun5")
 	ViaExitName       string             `json:"viaExitName,omitempty"`      // человекочитаемое имя выбранного туннеля
-	EndpointOverride  string             `json:"endpointOverride,omitempty"` // внутренний IP Хаба внутри туннеля (например 10.77.66.1 или 192.168.10.1)
-	ViaEndpointRoute  string             `json:"viaEndpointRoute,omitempty"` // применённый host-маршрут EndpointOverride/32 -> ViaExitIface
+	ViaMode           string             `json:"viaMode,omitempty"`          // "gateway" | "transit" | "custom" (пусто при прямом подключении)
+	EndpointOverride  string             `json:"endpointOverride,omitempty"` // внутренний IP Хаба (для gateway кэшируется шлюз туннеля, для custom — ручной IP)
+	ViaEndpointRoute  string             `json:"viaEndpointRoute,omitempty"` // применённый host-маршрут <IP>/32 -> ViaExitIface
 	Transport         string             `json:"transport"`                  // "ndms-wg"
 	Port              int                `json:"port"`
 	HubTunIP          string             `json:"hubTunIp"`  // "10.100.0.1"
@@ -184,6 +189,27 @@ func (s *SpokeConfig) IsEnabled() bool {
 		return false
 	}
 	return s.Enabled == nil || *s.Enabled
+}
+
+// EffectiveViaMode возвращает нормализованный режим подключения через туннель
+// (с обратной совместимостью для конфигов без поля viaMode).
+func (s *SpokeConfig) EffectiveViaMode() string {
+	if s == nil || strings.TrimSpace(s.ViaExitIface) == "" {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(s.ViaMode)) {
+	case ViaModeGateway:
+		return ViaModeGateway
+	case ViaModeTransit:
+		return ViaModeTransit
+	case ViaModeCustom:
+		return ViaModeCustom
+	default:
+		if strings.TrimSpace(s.EndpointOverride) != "" {
+			return ViaModeCustom
+		}
+		return ViaModeGateway
+	}
 }
 
 // InvitePayload — полезная нагрузка ссылки-приглашения `klhub://<base64url(json)>`.

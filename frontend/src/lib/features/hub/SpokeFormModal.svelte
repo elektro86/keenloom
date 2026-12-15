@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { api, type ExitDescriptor, type HubDecodedInvite, type HubStatusView } from '$lib/api';
+	import { api, type ExitDescriptor, type HubDecodedInvite, type HubStatusView, type HubViaMode } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { hubStore } from '$lib/hub.svelte';
 	import InfoTip from '$lib/components/InfoTip.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
-	import { isAscActive, profileLabel, ROUTE_MODE_TIP, toggleSubnet } from './asc';
+	import { isAscActive, profileLabel, ROUTE_MODE_TIP, toggleSubnet, VIA_TARGET_TIP } from './asc';
 
 	/**
 	 * Единая модалка подключения к Хабу (`mode='join'`, 2 шага) и редактирования подключения Узла (`mode='edit'`, 2 таба).
@@ -37,6 +37,7 @@
 	let virtualSubnet = $state('');
 	let routeMode = $state<'direct' | 'tunnel'>('direct');
 	let viaExitIface = $state('');
+	let viaMode = $state<HubViaMode>('gateway');
 	let endpointOverride = $state('');
 	let exits = $state<ExitDescriptor[]>([]);
 
@@ -45,6 +46,53 @@
 	const localSubnets = $derived(isEdit ? (status?.localSubnets ?? []) : (decoded?.localSubnets ?? []));
 	const conflictCidrs = $derived(isEdit ? (spoke?.hubSubnets ?? []) : (decoded?.conflictingCidrs ?? []));
 	const availableExits = $derived(isEdit ? exits : (decoded?.availableExits ?? []));
+	const hubHost = $derived(isEdit ? (spoke?.hubHost ?? '') : (decoded?.invite.host ?? ''));
+	const selectedExit = $derived(availableExits.find((x) => x.ndmsIface === viaExitIface) ?? null);
+	const selectedExitGateway = $derived(
+		selectedExit?.gatewayIp ||
+			deriveGatewayFromLocal(selectedExit?.localAddr) ||
+			(isEdit && spoke?.viaExitIface === viaExitIface && spoke?.viaMode === 'gateway' ? (spoke.endpointOverride ?? '') : '')
+	);
+
+	function deriveGatewayFromLocal(localAddr?: string): string {
+		if (!localAddr) return '';
+		const ip = localAddr.split('/')[0].trim();
+		const parts = ip.split('.');
+		if (parts.length !== 4 || parts.some((p) => !/^\d+$/.test(p))) return '';
+		return `${parts[0]}.${parts[1]}.${parts[2]}.1`;
+	}
+
+	function normalizeViaMode(raw?: string, hasCustomEP = false): HubViaMode {
+		if (raw === 'gateway' || raw === 'transit' || raw === 'custom') return raw;
+		return hasCustomEP ? 'custom' : 'gateway';
+	}
+
+	function defaultViaModeForExit(ex: ExitDescriptor | null): HubViaMode {
+		if (!ex) return 'transit';
+		const gw = ex.gatewayIp || deriveGatewayFromLocal(ex.localAddr);
+		return gw ? 'gateway' : 'transit';
+	}
+
+	function handleRouteModeChange() {
+		if (routeMode !== 'tunnel') return;
+		if (!viaExitIface && availableExits.length > 0) {
+			viaExitIface = availableExits[0].ndmsIface;
+		}
+		const ex = availableExits.find((x) => x.ndmsIface === viaExitIface) ?? null;
+		if (viaMode === 'gateway' && !ex?.gatewayIp && !deriveGatewayFromLocal(ex?.localAddr)) {
+			viaMode = 'transit';
+		}
+	}
+
+	function handleExitChange() {
+		const ex = availableExits.find((x) => x.ndmsIface === viaExitIface) ?? null;
+		const gw = ex?.gatewayIp || deriveGatewayFromLocal(ex?.localAddr);
+		if (viaMode === 'gateway' && !gw) {
+			viaMode = 'transit';
+		} else if (viaMode === 'transit' && gw && (!ex?.remoteHost || ex.remoteHost === hubHost)) {
+			viaMode = 'gateway';
+		}
+	}
 
 	async function loadExitsForEdit() {
 		const cached = app.systemInfo?.exits ?? [];
@@ -58,8 +106,11 @@
 				// ignore
 			}
 		}
-		if (routeMode === 'tunnel' && !viaExitIface && exits.length > 0) {
+		if (!viaExitIface && exits.length > 0) {
 			viaExitIface = exits[0].ndmsIface;
+		}
+		if (routeMode === 'tunnel' && viaMode === 'gateway' && !selectedExitGateway) {
+			viaMode = 'transit';
 		}
 	}
 
@@ -78,7 +129,10 @@
 			useVirtual = Boolean(spoke.virtualSubnet);
 			routeMode = spoke.viaExitIface ? 'tunnel' : 'direct';
 			viaExitIface = spoke.viaExitIface || '';
-			endpointOverride = spoke.endpointOverride || '';
+			viaMode = spoke.viaExitIface
+				? normalizeViaMode(spoke.viaMode, Boolean(spoke.endpointOverride))
+				: 'gateway';
+			endpointOverride = viaMode === 'custom' ? (spoke.endpointOverride || '') : '';
 		} else {
 			step = 1;
 			selectedSubnets = [];
@@ -87,6 +141,7 @@
 			virtualSubnet = '';
 			routeMode = 'direct';
 			viaExitIface = '';
+			viaMode = 'gateway';
 			endpointOverride = '';
 		}
 	}
@@ -114,9 +169,12 @@
 			selectedSubnets = [...(res.suggestedSubnets ?? [])];
 			virtualSubnet = res.suggestedVirtualSubnet || '';
 			useVirtual = Boolean(res.conflictingCidrs?.length && res.suggestedVirtualSubnet);
-			endpointOverride = res.invite.hubLanIp || '';
+			endpointOverride = '';
 			if (res.availableExits && res.availableExits.length > 0 && !viaExitIface) {
 				viaExitIface = res.availableExits[0].ndmsIface;
+				viaMode = defaultViaModeForExit(res.availableExits[0]);
+			} else {
+				viaMode = 'gateway';
 			}
 			tab = 'main';
 			step = 2;
@@ -143,7 +201,8 @@
 					virtualSubnet: useVirtual ? virtualSubnet.trim() : '',
 					viaExitIface: routeMode === 'tunnel' ? viaExitIface : '',
 					viaExitName: routeMode === 'tunnel' ? (selectedExit?.name ?? '') : '',
-					endpointOverride: routeMode === 'tunnel' ? endpointOverride.trim() : ''
+					viaMode: routeMode === 'tunnel' ? viaMode : '',
+					endpointOverride: routeMode === 'tunnel' && viaMode === 'custom' ? endpointOverride.trim() : ''
 				});
 				hubStore.setStatus(next);
 				open = false;
@@ -156,7 +215,8 @@
 					virtualSubnet: useVirtual && virtualSubnet.trim() ? virtualSubnet.trim() : undefined,
 					viaExitIface: routeMode === 'tunnel' ? viaExitIface : undefined,
 					viaExitName: routeMode === 'tunnel' ? selectedExit?.name : undefined,
-					endpointOverride: routeMode === 'tunnel' ? endpointOverride.trim() : undefined
+					viaMode: routeMode === 'tunnel' ? viaMode : undefined,
+					endpointOverride: routeMode === 'tunnel' && viaMode === 'custom' ? endpointOverride.trim() : undefined
 				});
 				hubStore.setStatus(next);
 				open = false;
@@ -366,21 +426,21 @@
 								<InfoTip text={ROUTE_MODE_TIP} />
 							</div>
 
-							<select class="kl-select" bind:value={routeMode}>
+							<select class="kl-select" bind:value={routeMode} onchange={handleRouteModeChange}>
 								<option value="direct">
 									{isEdit && spoke ? `Напрямую (${spoke.hubHost}:${spoke.port})` : 'Напрямую (по умолчанию)'}
 								</option>
 								<option value="tunnel" disabled={isEdit && availableExits.length === 0}>
-									Через туннель (VK TURN){isEdit && availableExits.length === 0 ? ' — нет активных туннелей' : ''}
+									Через туннель{isEdit && availableExits.length === 0 ? ' — нет активных туннелей' : ''}
 								</option>
 							</select>
 
 							{#if routeMode === 'tunnel'}
 								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
 									<div class="flex flex-col gap-1.5">
-										<label for="spokeViaExit" class="kl-label">Клиентский туннель</label>
+										<label for="spokeViaExit" class="kl-label">Туннель</label>
 										{#if availableExits.length > 0}
-											<select id="spokeViaExit" class="kl-select" bind:value={viaExitIface} required>
+											<select id="spokeViaExit" class="kl-select" bind:value={viaExitIface} onchange={handleExitChange} required>
 												{#each availableExits as ex (ex.ndmsIface)}
 													<option value={ex.ndmsIface}>{ex.name} ({ex.ndmsIface})</option>
 												{/each}
@@ -391,19 +451,35 @@
 									</div>
 									<div class="flex flex-col gap-1.5">
 										<div class="kl-label-row">
-											<label for="spokeEpOv" class="kl-label">Внутренний IP хаба</label>
-											<InfoTip text="IP роутера-хаба внутри выбранного туннеля (например, его Bridge0 или шлюз VK TURN)." />
+											<label for="spokeViaMode" class="kl-label">Куда ведёт туннель</label>
+											<InfoTip text={VIA_TARGET_TIP} />
 										</div>
+										<select id="spokeViaMode" class="kl-select" bind:value={viaMode}>
+											<option value="gateway" disabled={!selectedExitGateway}>
+												На роутер-хаб{selectedExitGateway ? ` (${selectedExitGateway})` : ''}
+											</option>
+											<option value="transit">
+												На другой сервер / VPS{hubHost ? ` (${hubHost})` : ''}
+											</option>
+											<option value="custom">Другой IP (вручную)…</option>
+										</select>
+									</div>
+								</div>
+
+								{#if viaMode === 'custom'}
+									<div class="flex flex-col gap-1.5 pt-1">
+										<label for="spokeEpOv" class="kl-label">IP-адрес хаба в туннеле</label>
 										<input
 											id="spokeEpOv"
 											class="kl-input mono"
 											type="text"
 											placeholder="192.168.10.1"
 											bind:value={endpointOverride}
-											required={!isEdit}
+											required
 										/>
+										<span class="kl-hint">Укажите IP, доступный через выбранный туннель (не должен совпадать с локальной сетью этого роутера).</span>
 									</div>
-								</div>
+								{/if}
 							{/if}
 
 							{#if isEdit && spoke}

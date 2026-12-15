@@ -648,7 +648,7 @@
 			{@const onlineAvailCount = (sp.online ? 1 : 0) + remotePeers.filter((p) => sp.online && p.online).length}
 			{@const conflictBr = conflictLocalBridge(sp.hubSubnets ?? [])}
 			{@const localCidrs = (status.localSubnets ?? []).map((ls) => ls.cidr)}
-			{@const spokeEndpoint = sp.viaExitIface && sp.endpointOverride ? `${sp.endpointOverride}:${sp.port}` : `${sp.hubHost}:${sp.port}`}
+			{@const spokeEndpoint = sp.effectiveEndpoint || (sp.viaExitIface && sp.endpointOverride ? `${sp.endpointOverride}:${sp.port}` : `${sp.hubHost}:${sp.port}`)}
 			{@const spokeTransport = `${sp.viaExitIface ? `Через ${sp.viaExitName || sp.viaExitIface}` : 'Напрямую'} · ${spAscActive ? 'AWG' : 'WG'}`}
 
 			<div class="kl-toolbar-c kl-summary-strip">

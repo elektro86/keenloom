@@ -181,6 +181,7 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		m.lastSpokeErr = err.Error()
 		m.mu.Unlock()
 		m.logf("check-in -> %s:%d error: %v", sp.HubTunIP, sp.CtrlPort, err)
+		m.refreshTransitRouteIfChanged(ctx)
 		if prevErr != err.Error() {
 			m.publish("hub.updated", map[string]any{"role": RoleSpoke})
 		}
