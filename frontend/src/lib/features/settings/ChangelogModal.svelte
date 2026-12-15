@@ -3,7 +3,7 @@
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
 	import { app } from '$lib/app.svelte';
-	import { filterChangelogForUser, parseChangelog, type MdToken } from './changelog';
+	import { displayHeading, filterChangelogForUser, parseChangelog, type MdToken } from './changelog';
 
 	/**
 	 * Модалка просмотра истории изменений (`CHANGELOG.md`) для выбранной ветки.
@@ -103,7 +103,7 @@
 			{#each sections as sec, si (`${si}:${sec.heading}`)}
 				<section class="flex flex-col gap-2.5 pb-4 border-b border-border last:border-b-0 last:pb-0">
 					<h3 class="text-[15px] font-bold m-0 flex items-center gap-2">
-						<span>{sec.heading}</span>
+						<span>{displayHeading(sec.heading)}</span>
 					</h3>
 					{#each sec.paragraphs as para, pi (pi)}
 						<p class="m-0 text-muted">{@render renderTokens(para)}</p>

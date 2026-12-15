@@ -92,6 +92,15 @@ export function parseChangelog(markdown: string): ChangelogSection[] {
 
 type Semver = [number, number, number];
 
+export function isUnreleasedHeading(heading: string): boolean {
+	return /^\[?unreleased\]?/i.test(heading.trim());
+}
+
+/** Заголовок секции для UI: `[Unreleased]` — это изменения dev-ветки, ещё не вошедшие в релиз. */
+export function displayHeading(heading: string): string {
+	return isUnreleasedHeading(heading) ? 'В разработке (dev)' : heading;
+}
+
 /** Достаёт `X.Y.Z` из строки вида `[0.2.4] — 2026-12-15`, `0.2.4-dev.3` или `v0.2.4`; иначе `null`. */
 export function parseSemver(input: string): Semver | null {
 	const m = /^\s*\[?v?(\d+)\.(\d+)\.(\d+)/.exec(input);
@@ -128,10 +137,13 @@ export function filterChangelogForUser(
 	let picked: ChangelogSection[];
 	if (updateAvailable) {
 		picked = sections.filter((s) => {
-			if (/^\[?unreleased\]?/i.test(s.heading)) return true;
+			if (isUnreleasedHeading(s.heading)) return true;
 			const v = parseSemver(s.heading);
 			return v !== null && cmpSemver(v, current) > 0 && cmpSemver(v, latest) <= 0;
 		});
+	} else if (/-/.test(currentVersion) && sections.some((s) => isUnreleasedHeading(s.heading))) {
+		// dev-сборка: изменения ещё не вошли в релиз и лежат в [Unreleased].
+		picked = sections.filter((s) => isUnreleasedHeading(s.heading));
 	} else {
 		const installed = versioned.filter((x) => cmpSemver(x.v, current) <= 0).sort((a, b) => cmpSemver(b.v, a.v))[0];
 		picked = installed ? [installed.s] : [];
