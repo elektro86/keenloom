@@ -3,7 +3,13 @@
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
 	import { app } from '$lib/app.svelte';
-	import { displayHeading, filterChangelogForUser, parseChangelog, type MdToken } from './changelog';
+	import {
+		displayHeading,
+		filterChangelogForUser,
+		parseChangelog,
+		type ChangelogItem,
+		type MdToken
+	} from './changelog';
 
 	/**
 	 * Модалка просмотра истории изменений (`CHANGELOG.md`) для выбранной ветки.
@@ -74,15 +80,32 @@
 {#snippet renderTokens(tokens: MdToken[])}
 	{#each tokens as tok, i (i)}
 		{#if tok.kind === 'bold'}
-			<strong class="text-text">{tok.text}</strong>
+			<strong class="text-text">{@render renderTokens(tok.children ?? [{ kind: 'text', text: tok.text }])}</strong>
 		{:else if tok.kind === 'code'}
 			<code class="mono px-1 py-0.5 rounded text-[12px] bg-surface-2 text-text">{tok.text}</code>
 		{:else if tok.kind === 'link' && tok.href}
-			<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline text-accent">{tok.text}</a>
+			<a href={tok.href} target="_blank" rel="noopener noreferrer" class="underline text-accent">{@render renderTokens(tok.children ?? [{ kind: 'text', text: tok.text }])}</a>
 		{:else}
 			{tok.text}
 		{/if}
 	{/each}
+{/snippet}
+
+{#snippet renderItems(items: ChangelogItem[])}
+	<ul class="m-0 pl-5 flex flex-col gap-1.5 text-muted list-disc marker:text-muted">
+		{#each items as item, ii (ii)}
+			<li>
+				{@render renderTokens(item.tokens)}
+				{#if item.sub.length > 0}
+					<ul class="mt-1.5 pl-5 flex flex-col gap-1 list-[circle] marker:text-muted">
+						{#each item.sub as sub, si (si)}
+							<li>{@render renderTokens(sub)}</li>
+						{/each}
+					</ul>
+				{/if}
+			</li>
+		{/each}
+	</ul>
 {/snippet}
 
 <Modal bind:open title="Список изменений" width="720px">
@@ -109,11 +132,7 @@
 						<p class="m-0 text-muted">{@render renderTokens(para)}</p>
 					{/each}
 					{#if sec.items.length > 0}
-						<ul class="m-0 pl-4 flex flex-col gap-1.5 text-muted">
-							{#each sec.items as item, ii (ii)}
-								<li>{@render renderTokens(item)}</li>
-							{/each}
-						</ul>
+						{@render renderItems(sec.items)}
 					{/if}
 					{#each sec.groups as grp, gi (`${gi}:${grp.title}`)}
 						<div class="flex flex-col gap-1.5">
@@ -122,11 +141,7 @@
 								<p class="m-0 text-muted">{@render renderTokens(para)}</p>
 							{/each}
 							{#if grp.items.length > 0}
-								<ul class="m-0 pl-4 flex flex-col gap-1.5 text-muted">
-									{#each grp.items as item, ii (ii)}
-										<li>{@render renderTokens(item)}</li>
-									{/each}
-								</ul>
+							{@render renderItems(grp.items)}
 							{/if}
 						</div>
 					{/each}

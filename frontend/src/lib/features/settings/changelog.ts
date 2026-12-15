@@ -2,27 +2,38 @@ export type MdToken = {
 	kind: 'text' | 'bold' | 'code' | 'link';
 	text: string;
 	href?: string;
+	/** Вложенные токены для `bold` и `link` (например, `**[ссылка](url)**` или `**текст с `кодом`**`). */
+	children?: MdToken[];
 };
+
+/** Пункт списка; `sub` — вложенные (с отступом) пункты. */
+export interface ChangelogItem {
+	tokens: MdToken[];
+	sub: MdToken[][];
+}
 
 export interface ChangelogGroup {
 	title: string;
 	paragraphs: MdToken[][];
-	items: MdToken[][];
+	items: ChangelogItem[];
 }
 
 export interface ChangelogSection {
 	heading: string;
 	paragraphs: MdToken[][];
 	groups: ChangelogGroup[];
-	items: MdToken[][];
+	items: ChangelogItem[];
 }
 
+const INLINE_RE = /(`[^`]+`|\*\*.+?\*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+
 /**
- * Разбирает inline-разметку Markdown (`**bold**`, `` `code` ``, `[text](https://...)`) в массив токенов.
+ * Разбирает inline-разметку Markdown (`**bold**`, `` `code` ``, `[text](https://...)`) в дерево токенов.
+ * `bold` и `link` могут содержать друг друга и `code`; внутри `code` разметка не разбирается.
  */
 export function tokenizeMdInline(input: string): MdToken[] {
 	const out: MdToken[] = [];
-	const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+	const re = new RegExp(INLINE_RE.source, 'g');
 	let last = 0;
 	let m: RegExpExecArray | null;
 	while ((m = re.exec(input)) !== null) {
@@ -30,17 +41,20 @@ export function tokenizeMdInline(input: string): MdToken[] {
 			out.push({ kind: 'text', text: input.slice(last, m.index) });
 		}
 		const tok = m[0];
-		if (tok.startsWith('**') && tok.endsWith('**')) {
-			out.push({ kind: 'bold', text: tok.slice(2, -2) });
-		} else if (tok.startsWith('`') && tok.endsWith('`')) {
+		if (tok.startsWith('**')) {
+			const inner = tok.slice(2, -2);
+			out.push({ kind: 'bold', text: inner, children: tokenizeMdInline(inner) });
+		} else if (tok.startsWith('`')) {
 			out.push({ kind: 'code', text: tok.slice(1, -1) });
-		} else if (tok.startsWith('[')) {
-			const sep = tok.indexOf('](');
-			if (sep > 1) {
-				out.push({ kind: 'link', text: tok.slice(1, sep), href: tok.slice(sep + 2, -1) });
-			} else {
-				out.push({ kind: 'text', text: tok });
-			}
+		} else {
+			const sep = tok.lastIndexOf('](');
+			const label = tok.slice(1, sep);
+			out.push({
+				kind: 'link',
+				text: label,
+				href: tok.slice(sep + 2, -1),
+				children: tokenizeMdInline(label)
+			});
 		}
 		last = re.lastIndex;
 	}
@@ -53,6 +67,7 @@ export function tokenizeMdInline(input: string): MdToken[] {
 /**
  * Парсит `CHANGELOG.md` в структурированные секции с заранее токенизированными строками,
  * чтобы шаблон не выполнял повторный regex-парсинг при каждом ре-рендере.
+ * Пункты с отступом (2+ пробела) становятся вложенными в предыдущий пункт.
  */
 export function parseChangelog(markdown: string): ChangelogSection[] {
 	if (!markdown) return [];
@@ -63,6 +78,7 @@ export function parseChangelog(markdown: string): ChangelogSection[] {
 	for (const rawLine of markdown.split(/\r?\n/)) {
 		const line = rawLine.trim();
 		if (!line) continue;
+		const indented = /^(\t| {2,})/.test(rawLine);
 		if (line.startsWith('## ')) {
 			curSec = { heading: line.slice(3).trim(), paragraphs: [], groups: [], items: [] };
 			curGroup = null;
@@ -70,10 +86,14 @@ export function parseChangelog(markdown: string): ChangelogSection[] {
 		} else if (line.startsWith('### ') && curSec) {
 			curGroup = { title: line.slice(4).trim(), paragraphs: [], items: [] };
 			curSec.groups.push(curGroup);
-		} else if (line.startsWith('- ') && curSec) {
+		} else if (/^[-*+] /.test(line) && curSec) {
 			const tokens = tokenizeMdInline(line.slice(2).trim());
-			if (curGroup) curGroup.items.push(tokens);
-			else curSec.items.push(tokens);
+			const target = curGroup ? curGroup.items : curSec.items;
+			if (indented && target.length > 0) {
+				target[target.length - 1].sub.push(tokens);
+			} else {
+				target.push({ tokens, sub: [] });
+			}
 		} else if (curSec && !line.startsWith('#')) {
 			const tokens = tokenizeMdInline(line);
 			if (curGroup) curGroup.paragraphs.push(tokens);
