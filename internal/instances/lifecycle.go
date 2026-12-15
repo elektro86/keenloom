@@ -19,6 +19,41 @@ import (
 	"github.com/nikpsov/keenloom/internal/runtime"
 )
 
+// ifaceDescription возвращает описание OpkgTun-интерфейса инстанса (kl-tc — клиент, kl-ts — сервер).
+func ifaceDescription(inst engines.Instance) string {
+	if inst.Role == engines.RoleServer {
+		return ndms.Desc(ndms.DescTunServer, inst.Name)
+	}
+	return ndms.Desc(ndms.DescTunClient, inst.Name)
+}
+
+// ensureOwnedIface защищает чужие интерфейсы: если сохранённый OpkgTunN занят сторонним пакетом
+// (например, после восстановления из бэкапа), инстанс переезжает на новый свободный слот.
+func (m *Manager) ensureOwnedIface(ctx context.Context, inst *engines.Instance, ringLog interface{ Append(string) }) {
+	if inst.NDMSIface == "" || m.opkgTun == nil {
+		return
+	}
+	foreign, err := m.opkgTun.IsForeignInterface(ctx, inst.NDMSIface)
+	if err != nil || !foreign {
+		return
+	}
+	newName, err := m.opkgTun.AllocateFree(ctx, m.cores.Arch(), m.store.ReservedIfaces())
+	if err != nil {
+		msg := fmt.Sprintf("[keenloom] %s занят сторонним пакетом, свободный слот не найден: %v", inst.NDMSIface, err)
+		log.Print(msg)
+		ringLog.Append(msg)
+		return
+	}
+	msg := fmt.Sprintf("[keenloom] %s занят сторонним пакетом — инстанс %s переведён на %s", inst.NDMSIface, inst.ID, newName)
+	log.Print(msg)
+	ringLog.Append(msg)
+	inst.NDMSIface = newName
+	inst.KernelIface = ndms.OpkgTunKernelName(newName)
+	if saved, serr := m.store.Save(*inst); serr == nil {
+		*inst = saved
+	}
+}
+
 func (m *Manager) Start(ctx context.Context, id string) error {
 	return m.startWithBackoff(ctx, id, nil)
 }
@@ -75,11 +110,13 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		buildErr         error
 	)
 
+	m.ensureOwnedIface(ctx, &inst, ringLog)
+
 	if inst.Role == engines.RoleClient {
 		// Сначала создаём OpkgTunN в NDMS (чтобы ядро создало opkgtunN от имени NDM),
 		// иначе OpenTUN создаст интерфейс первым и NDMS вернёт system failed [0xcffd009f].
 		if inst.NDMSIface != "" && m.opkgTun != nil {
-			if err := m.opkgTun.EnsureCreated(ctx, inst.NDMSIface); err != nil {
+			if err := m.opkgTun.EnsureCreated(ctx, inst.NDMSIface, ifaceDescription(inst)); err != nil {
 				msg := fmt.Sprintf("[keenloom] OpkgTun EnsureCreated(%s): %v", inst.NDMSIface, err)
 				log.Print(msg)
 				ringLog.Append(msg)
@@ -152,7 +189,7 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 					}
 					_ = m.opkgTun.EnsureUp(ctx, ndms.OpkgTunSpec{
 						Name:          inst.NDMSIface,
-						Description:   "kl // " + inst.Name,
+						Description:   ifaceDescription(inst),
 						IP:            ip,
 						Mask:          mask,
 						MTU:           srvMTU,
@@ -186,7 +223,7 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 				}
 				if err := m.opkgTun.EnsureUp(lineCtx, ndms.OpkgTunSpec{
 					Name:        inst.NDMSIface,
-					Description: "kl // " + inst.Name,
+					Description: ifaceDescription(inst),
 					IP:          ip,
 					Mask:        "255.255.255.255",
 					MTU:         mtu,

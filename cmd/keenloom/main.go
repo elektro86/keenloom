@@ -237,7 +237,7 @@ func runCleanup(paths config.Paths) {
 	if ifaces, err := opkgMgr.ListInterfaces(ctx); err == nil {
 		for name, item := range ifaces {
 			desc, _ := item["description"].(string)
-			isKL := strings.HasPrefix(desc, "kl // ") || strings.HasPrefix(desc, "kl-hub // ")
+			isKL := ndms.IsOwnedDescription(desc)
 			if !isKL {
 				continue
 			}

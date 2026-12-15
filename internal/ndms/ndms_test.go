@@ -76,6 +76,10 @@ func TestOpkgTunAllocateAndLifecycle(t *testing.T) {
 					m, _ := cfg.(map[string]any)
 					if no, _ := m["no"].(bool); no {
 						delete(ifaces, name)
+					} else if cur, ok := ifaces[name]; ok {
+						for k, v := range m {
+							cur[k] = v
+						}
 					} else {
 						ifaces[name] = m
 					}
@@ -100,7 +104,7 @@ func TestOpkgTunAllocateAndLifecycle(t *testing.T) {
 		t.Fatalf("expected OpkgTun5, got %s", free)
 	}
 
-	if err := mgr.EnsureCreated(context.Background(), free); err != nil {
+	if err := mgr.EnsureCreated(context.Background(), free, "kl-tc // test"); err != nil {
 		t.Fatalf("EnsureCreated: %v", err)
 	}
 	if _, ok := ifaces["OpkgTun5"]; !ok {

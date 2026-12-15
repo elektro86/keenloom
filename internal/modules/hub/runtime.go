@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -49,9 +50,9 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 	if hubCfg.WG != nil && hubCfg.WG.Enabled {
 		peers := buildWGHubPeers(hubCfg)
 		if m.pctx.OpkgTun != nil && hubCfg.WG.NDMSIface != "" {
-			if err := m.pctx.OpkgTun.EnsureWireGuardUp(ctx, ndms.WireGuardSpec{
+			if err := m.ensureWGUp(ctx, &hubCfg.WG.NDMSIface, ndms.WireGuardSpec{
 				Name:        hubCfg.WG.NDMSIface,
-				Description: "kl-hub // " + hubCfg.Name,
+				Description: ndms.Desc(ndms.DescHub, hubCfg.Name),
 				PrivateKey:  hubCfg.WG.PrivateKey,
 				ListenPort:  hubCfg.WG.ListenPort,
 				IP:          hubTunIP,
@@ -211,9 +212,9 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 			}
 		}
 		allowed := append([]string(nil), desiredRoutes...)
-		if err := m.pctx.OpkgTun.EnsureWireGuardUp(ctx, ndms.WireGuardSpec{
+		if err := m.ensureWGUp(ctx, &sp.NDMSIface, ndms.WireGuardSpec{
 			Name:        sp.NDMSIface,
-			Description: "kl-hub // " + sp.HubName,
+			Description: ndms.Desc(ndms.DescNode, sp.HubName),
 			PrivateKey:  sp.WGPrivateKey,
 			IP:          nodeIP,
 			Mask:        "255.255.255.255",
@@ -321,6 +322,23 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 }
 
 // --- Вспомогательные функции ---
+
+// ensureWGUp поднимает WireguardN; если сохранённый номер занят сторонним пакетом (описание без префикса keenloom),
+// выделяет новый свободный слот, обновляет *iface (сохраняется вызывающим) и повторяет попытку.
+func (m *Manager) ensureWGUp(ctx context.Context, iface *string, spec ndms.WireGuardSpec) error {
+	err := m.pctx.OpkgTun.EnsureWireGuardUp(ctx, spec)
+	if !errors.Is(err, ndms.ErrForeignInterface) {
+		return err
+	}
+	newName, aerr := m.pctx.OpkgTun.AllocateFreeWireGuard(ctx, nil)
+	if aerr != nil {
+		return aerr
+	}
+	m.logf("%s занят сторонним пакетом — переносим на %s", spec.Name, newName)
+	*iface = newName
+	spec.Name = newName
+	return m.pctx.OpkgTun.EnsureWireGuardUp(ctx, spec)
+}
 
 func buildWGHubPeers(h *HubConfig) []ndms.WireGuardPeerSpec {
 	var peers []ndms.WireGuardPeerSpec

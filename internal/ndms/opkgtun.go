@@ -119,16 +119,22 @@ func (m *OpkgTunManager) AllocateFree(ctx context.Context, arch string, extraRes
 
 // EnsureCreated гарантирует существование интерфейса OpkgTunN в NDMS
 // (создаёт kernel TUN opkgtunN силами NDMS) до открытия /dev/net/tun процессом.
-func (m *OpkgTunManager) EnsureCreated(ctx context.Context, name string) error {
-	ifaces, err := m.ListInterfaces(ctx)
+//
+// Новый интерфейс сразу создаётся с описанием desc (маркер владения keenloom). Если интерфейс с таким
+// именем уже есть, но его описание не содержит префикса keenloom — возвращается ErrForeignInterface.
+func (m *OpkgTunManager) EnsureCreated(ctx context.Context, name, desc string) error {
+	exists, owned, err := m.ifaceOwnership(ctx, name)
 	if err != nil {
 		return err
 	}
-	if _, exists := ifaces[name]; exists {
+	if exists {
+		if !owned {
+			return fmt.Errorf("%s: %w", name, ErrForeignInterface)
+		}
 		return nil
 	}
 	if err := m.rci.Post(ctx, map[string]any{
-		"interface": map[string]any{name: map[string]any{}},
+		"interface": map[string]any{name: map[string]any{"description": truncateUTF8(desc, 256)}},
 	}, nil); err != nil {
 		return fmt.Errorf("create %s: %w", name, err)
 	}
@@ -137,7 +143,7 @@ func (m *OpkgTunManager) EnsureCreated(ctx context.Context, name string) error {
 
 // EnsureUp создаёт (если отсутствует) и настраивает OpkgTunN через RCI.
 func (m *OpkgTunManager) EnsureUp(ctx context.Context, spec OpkgTunSpec) error {
-	if err := m.EnsureCreated(ctx, spec.Name); err != nil {
+	if err := m.EnsureCreated(ctx, spec.Name, spec.Description); err != nil {
 		return err
 	}
 
@@ -279,6 +285,9 @@ func (m *OpkgTunManager) SetDown(ctx context.Context, name string) error {
 	if name == "" {
 		return nil
 	}
+	if ok, err := m.mutableOwned(ctx, name); err != nil || !ok {
+		return err
+	}
 	err := m.rci.Post(ctx, map[string]any{
 		"interface": map[string]any{name: map[string]any{"up": false}},
 	}, nil)
@@ -349,7 +358,18 @@ func (m *OpkgTunManager) ClearHotspotPolicy(ctx context.Context, ifaceName strin
 }
 
 // SafeDelete выполняет безопасное удаление OpkgTun без C-ошибок в журнале NDM.
+// Чужие интерфейсы (описание без префикса keenloom) и отсутствующие не затрагиваются.
 func (m *OpkgTunManager) SafeDelete(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	if ok, err := m.mutableOwned(ctx, name); err != nil || !ok {
+		if err == nil {
+			log.Printf("[ndms] SafeDelete(%s): интерфейс отсутствует или не принадлежит keenloom — пропуск", name)
+		}
+		return err
+	}
 	// 1. Admin down & clear hotspot policy
 	_ = m.rci.Post(ctx, map[string]any{
 		"interface": map[string]any{name: map[string]any{"up": false}},

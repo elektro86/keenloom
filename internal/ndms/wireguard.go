@@ -3,6 +3,7 @@ package ndms
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"runtime"
 	"strconv"
@@ -196,7 +197,7 @@ func (m *OpkgTunManager) EnsureWireGuardUp(ctx context.Context, spec WireGuardSp
 	if strings.TrimSpace(spec.Name) == "" {
 		return fmt.Errorf("не указано имя интерфейса Wireguard")
 	}
-	if err := m.EnsureCreated(ctx, spec.Name); err != nil {
+	if err := m.EnsureCreated(ctx, spec.Name, spec.Description); err != nil {
 		return err
 	}
 	desc := truncateUTF8(strings.ReplaceAll(spec.Description, "\"", "'"), 256)
@@ -336,6 +337,9 @@ func (m *OpkgTunManager) SetWireGuardDown(ctx context.Context, name string) erro
 	if name == "" {
 		return nil
 	}
+	if ok, err := m.mutableOwned(ctx, name); err != nil || !ok {
+		return err
+	}
 	return m.rci.Post(ctx, map[string]any{
 		"interface": map[string]any{name: map[string]any{"up": false}},
 	}, nil)
@@ -346,6 +350,12 @@ func (m *OpkgTunManager) SafeDeleteWireGuard(ctx context.Context, name string) e
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil
+	}
+	if ok, err := m.mutableOwned(ctx, name); err != nil || !ok {
+		if err == nil {
+			log.Printf("[ndms] SafeDeleteWireGuard(%s): интерфейс отсутствует или не принадлежит keenloom — пропуск", name)
+		}
+		return err
 	}
 	_ = m.rci.Post(ctx, map[string]any{
 		"interface": map[string]any{name: map[string]any{"up": false}},
