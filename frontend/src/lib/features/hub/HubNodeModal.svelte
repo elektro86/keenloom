@@ -50,7 +50,7 @@
 				} else {
 					name = '';
 					profile = 'bidirectional';
-					allowS2S = false;
+					allowS2S = allowSpokeToSpoke;
 					virtualSubnet = '';
 				}
 			});
@@ -122,10 +122,13 @@
 						<input id="hubNodeVS" class="kl-input mono" type="text" placeholder="10.100.2.0/24" bind:value={virtualSubnet} />
 					</div>
 				{/if}
-				{#if allowSpokeToSpoke && (isEdit || profile === 'bidirectional')}
+				{#if allowSpokeToSpoke && profile === 'bidirectional'}
 					<label class="flex items-center justify-between gap-3 pt-2 border-t border-border cursor-pointer">
-						<span class="text-[14px]">Общение узлов между собой</span>
-						<input type="checkbox" switch bind:checked={allowS2S} />
+						<div>
+							<div class="text-[14px] font-medium">Видеть другие узлы</div>
+							<div class="text-[12px] text-muted">Разрешить обмен сетями с другими узлами хаба</div>
+						</div>
+						<input type="checkbox" switch bind:checked={allowS2S} aria-label="Видеть другие узлы" />
 					</label>
 				{/if}
 			</div>

@@ -331,10 +331,10 @@
 			<article class="kl-card">
 				<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
 					<div class="space-y-1 min-w-0">
-						<div class="flex flex-wrap items-center gap-2">
-							<span class="kl-status-dot up" title="Хаб активен"></span>
-							<h2 class="text-[15px] font-semibold m-0 truncate">{hub.name}</h2>
-							<span class="kl-badge kl-badge-ok">Активен</span>
+						<div class="flex items-center gap-2 min-w-0">
+							<span class="kl-status-dot up shrink-0" title="Хаб активен"></span>
+							<h2 class="text-[15px] font-semibold m-0 truncate min-w-0" title={hub.name}>{hub.name}</h2>
+							<span class="kl-badge kl-badge-ok shrink-0">Активен</span>
 						</div>
 						<div class="pl-4 flex flex-col md:flex-row md:flex-wrap md:items-center gap-y-0.5 gap-x-2 text-[12px] text-faint">
 							<span>
@@ -466,19 +466,20 @@
 						{#each hub.nodes as node (node.id)}
 							{@const origConflict = (hub.localSubnets ?? [])[0] || node.virtualSourceBridge || 'Лок. сеть'}
 							{@const hasTraffic = (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
+							{@const s2sActive = Boolean(hub.allowSpokeToSpoke && node.allowSpokeToSpoke && node.profile === 'bidirectional')}
 
 							<div class="kl-entity-row kl-cols-hub-nodes">
 								<!-- Устройство (+ mobile switch) -->
 								<div class="flex items-start justify-between gap-2 min-w-0">
-									<div class="space-y-0.5 min-w-0">
-										<div class="flex items-center gap-2 flex-wrap">
-											<span class="kl-status-dot" class:up={node.online} title={node.online ? 'В сети' : 'Не в сети'}></span>
-											<strong class="text-[14px] font-semibold truncate">{node.name}</strong>
-											<span class="kl-hub-only-mobile text-[12px] {node.online ? 'text-ok' : 'text-faint'}">
+									<div class="space-y-0.5 min-w-0 flex-1">
+										<div class="flex items-center gap-2 min-w-0">
+											<span class="kl-status-dot shrink-0" class:up={node.online} title={node.online ? 'В сети' : 'Не в сети'}></span>
+											<strong class="text-[14px] font-semibold truncate min-w-0" title={node.name}>{node.name}</strong>
+											<span class="kl-hub-only-mobile shrink-0 whitespace-nowrap text-[12px] {node.online ? 'text-ok' : 'text-faint'}">
 												{node.online ? 'В сети' : 'Не в сети'}
 											</span>
 											{#if hub.pendingTransport}
-												<span class="kl-badge {node.transportReady ? 'kl-badge-ok' : 'kl-badge-warn'}">
+												<span class="kl-badge shrink-0 {node.transportReady ? 'kl-badge-ok' : 'kl-badge-warn'}">
 													{node.transportReady ? '✓ Готов' : 'Sync'}
 												</span>
 											{/if}
@@ -487,12 +488,21 @@
 											<CopyButton value={node.tunnelIp} />
 											<span class="kl-hub-only-mobile text-faint">·</span>
 											<span class="kl-hub-only-mobile text-muted">{profileLabel(node.profile)}</span>
+											{#if s2sActive}
+												<span
+													class="kl-hub-only-mobile inline-flex items-center text-accent shrink-0"
+													title="Видит другие узлы хаба"
+													aria-label="Видит другие узлы хаба"
+												>
+													<Icon name="network" size={13} />
+												</span>
+											{/if}
 										</div>
 									</div>
 									<input
 										type="checkbox"
 										switch
-										class="kl-hub-only-mobile"
+										class="kl-hub-only-mobile shrink-0"
 										checked={node.enabled}
 										disabled={busy}
 										aria-label="Переключить узел {node.name}"
@@ -501,8 +511,17 @@
 								</div>
 
 								<!-- Режим доступа (desktop) -->
-								<div class="kl-hub-only-desktop">
+								<div class="kl-hub-only-desktop flex items-center gap-1.5 min-w-0">
 									<span class="kl-badge">{profileLabel(node.profile)}</span>
+									{#if s2sActive}
+										<span
+											class="inline-flex items-center text-accent shrink-0"
+											title="Видит другие узлы хаба"
+											aria-label="Видит другие узлы хаба"
+										>
+											<Icon name="network" size={14} />
+										</span>
+									{/if}
 								</div>
 
 								<!-- Доступные сети -->
@@ -657,22 +676,22 @@
 			<article class="kl-card">
 				<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
 					<div class="space-y-1 min-w-0">
-						<div class="flex items-center justify-between gap-2">
-							<div class="flex flex-wrap items-center gap-2 min-w-0">
-								<span class="kl-status-dot" class:up={sp.enabled && sp.online} class:warn={sp.enabled && !sp.online}></span>
-								<h2 class="text-[15px] font-semibold m-0 truncate">{sp.hubName}</h2>
+						<div class="flex items-center justify-between gap-2 min-w-0">
+							<div class="flex items-center gap-2 min-w-0 flex-1">
+								<span class="kl-status-dot shrink-0" class:up={sp.enabled && sp.online} class:warn={sp.enabled && !sp.online}></span>
+								<h2 class="text-[15px] font-semibold m-0 truncate min-w-0" title={sp.hubName}>{sp.hubName}</h2>
 								{#if !sp.enabled}
-									<span class="kl-badge kl-badge-warn">Выключен</span>
+									<span class="kl-badge kl-badge-warn shrink-0">Выключен</span>
 								{:else if sp.online}
-									<span class="kl-badge kl-badge-ok">Подключено</span>
+									<span class="kl-badge kl-badge-ok shrink-0">Подключено</span>
 								{:else}
-									<span class="kl-badge kl-badge-warn">Ожидание</span>
+									<span class="kl-badge kl-badge-warn shrink-0">Ожидание</span>
 								{/if}
 							</div>
 							<input
 								type="checkbox"
 								switch
-								class="kl-hub-only-mobile"
+								class="kl-hub-only-mobile shrink-0"
 								checked={sp.enabled}
 								disabled={busy}
 								aria-label="Переключить подключение к Хабу"
@@ -822,10 +841,10 @@
 					{@const hubOnline = sp.enabled && sp.online}
 					<div class="kl-entity-row kl-cols-node-peers">
 						<div class="space-y-0.5 min-w-0">
-							<div class="flex items-center gap-2">
-								<span class="kl-status-dot" class:up={hubOnline}></span>
-								<strong class="text-[14px] font-semibold truncate">{sp.hubName}</strong>
-								<span class="kl-hub-only-mobile text-[12px] {hubOnline ? 'text-ok' : 'text-faint'}">
+							<div class="flex items-center gap-2 min-w-0">
+								<span class="kl-status-dot shrink-0" class:up={hubOnline}></span>
+								<strong class="text-[14px] font-semibold truncate min-w-0" title={sp.hubName}>{sp.hubName}</strong>
+								<span class="kl-hub-only-mobile shrink-0 whitespace-nowrap text-[12px] {hubOnline ? 'text-ok' : 'text-faint'}">
 									{hubOnline ? 'В сети' : 'Не в сети'}
 								</span>
 							</div>
@@ -883,10 +902,10 @@
 
 						<div class="kl-entity-row kl-cols-node-peers">
 							<div class="space-y-0.5 min-w-0">
-								<div class="flex items-center gap-2">
-									<span class="kl-status-dot" class:up={rpOnline}></span>
-									<strong class="text-[14px] font-semibold truncate">{rp.name}</strong>
-									<span class="kl-hub-only-mobile text-[12px] {rpOnline ? 'text-ok' : 'text-faint'}">
+								<div class="flex items-center gap-2 min-w-0">
+									<span class="kl-status-dot shrink-0" class:up={rpOnline}></span>
+									<strong class="text-[14px] font-semibold truncate min-w-0" title={rp.name}>{rp.name}</strong>
+									<span class="kl-hub-only-mobile shrink-0 whitespace-nowrap text-[12px] {rpOnline ? 'text-ok' : 'text-faint'}">
 										{rpOnline ? 'В сети' : 'Не в сети'}
 									</span>
 								</div>
