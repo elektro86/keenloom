@@ -122,6 +122,10 @@ opkg remove keenloom && rm -rf /opt/etc/keenloom /opt/lib/keenloom /opt/etc/opkg
 - Руководство разработчика (сборка, тесты, релизы и архитектура): [DEVELOPMENT.md](DEVELOPMENT.md)
 - Правила участия и оформления PR: [CONTRIBUTING.md](CONTRIBUTING.md)
 
+## Поддержка проекта
+
+Если проект оказался полезен, поддержать разработку, оплату подписок для ИИ и ночной кофе можно через **[ЮMoney (YooMoney)](https://yoomoney.ru/to/4100119711183057)**.
+
 ## Лицензия
 
 Проект распространяется под лицензией **GNU General Public License v3.0** — см. [LICENSE](LICENSE).

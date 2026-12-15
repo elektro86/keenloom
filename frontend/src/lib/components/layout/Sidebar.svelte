@@ -9,7 +9,13 @@
 	 * Левый сайдбар с server-driven навигацией по активным компонентам и мобильным drawer.
 	 * В свёрнутом состоянии сохраняет доступность через `aria-label`, а мобильный drawer закрывается по `Escape`.
 	 */
-	let { mobileOpen = $bindable(false) }: { mobileOpen: boolean } = $props();
+	let {
+		mobileOpen = $bindable(false),
+		onOpenSupport
+	}: {
+		mobileOpen: boolean;
+		onOpenSupport?: () => void;
+	} = $props();
 
 	function isNavActive(comp: ComponentInfo, pathname: string): boolean {
 		const prefixes = comp.nav?.matchPrefixes ?? [];
@@ -164,6 +170,19 @@
 	</nav>
 
 	<div class="kl-sidebar-gh">
+		<button
+			type="button"
+			class="kl-footer-link kl-support-btn"
+			aria-label="Улучшить проект"
+			title="Улучшить проект"
+			onclick={() => {
+				mobileOpen = false;
+				onOpenSupport?.();
+			}}
+		>
+			<span class="kl-footer-emoji" aria-hidden="true">🚀</span>
+			<span>Улучшить проект</span>
+		</button>
 		<a
 			href="https://github.com/nikpsov/keenloom"
 			target="_blank"
@@ -313,6 +332,27 @@
 
 	.kl-sidebar-gh {
 		padding: 6px 12px 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.kl-support-btn {
+		border: 0;
+		background: transparent;
+		text-align: left;
+		cursor: pointer;
+		color: var(--accent-nav);
+	}
+	.kl-support-btn:hover {
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+	.kl-footer-emoji {
+		width: 17px;
+		text-align: center;
+		line-height: 1;
+		flex: none;
 	}
 
 	.kl-sidebar-footer {
@@ -375,7 +415,7 @@
 		.kl-sidebar.is-collapsed .kl-nav-group-label span,
 		.kl-sidebar.is-collapsed .kl-nav-label,
 		.kl-sidebar.is-collapsed .kl-nav-pill,
-		.kl-sidebar.is-collapsed .kl-footer-link span,
+		.kl-sidebar.is-collapsed .kl-footer-link span:not(.kl-footer-emoji),
 		.kl-sidebar.is-collapsed .kl-collapse-btn span {
 			display: none;
 		}

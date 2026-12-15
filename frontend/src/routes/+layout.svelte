@@ -10,11 +10,13 @@
 	import Sidebar from '$lib/components/layout/Sidebar.svelte';
 	import ToastHost from '$lib/components/layout/ToastHost.svelte';
 	import Topbar from '$lib/components/layout/Topbar.svelte';
+	import SupportModal from '$lib/components/layout/SupportModal.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
 	let { children } = $props();
 
 	let mobileOpen = $state(false);
+	let supportOpen = $state(false);
 
 	const pageMeta = $derived.by(() => {
 		switch (page.url.pathname) {
@@ -106,7 +108,7 @@
 			headerShort={routerMeta.headerShort}
 			loginLabel={routerMeta.loginLabel}
 		/>
-		<Sidebar bind:mobileOpen />
+		<Sidebar bind:mobileOpen onOpenSupport={() => (supportOpen = true)} />
 
 		<main class="kl-main">
 			<div class="kl-container">
@@ -121,6 +123,7 @@
 
 	<ToastHost />
 	<ConfirmDialog />
+	<SupportModal bind:open={supportOpen} />
 {/if}
 
 <style>

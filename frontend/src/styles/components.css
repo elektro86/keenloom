@@ -579,7 +579,7 @@
 			max-height: calc(100dvh - 24px);
 		}
 	}
-	dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll) {
+	dialog.kl-dialog > :not(.kl-dialog-form):not(.kl-dialog-scroll):not(.kl-dialog-body) {
 		flex-shrink: 0;
 	}
 	.kl-dialog-form {
