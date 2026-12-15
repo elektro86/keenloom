@@ -89,3 +89,52 @@ export function parseChangelog(markdown: string): ChangelogSection[] {
 		}))
 		.filter((s) => s.items.length > 0 || s.paragraphs.length > 0 || s.groups.length > 0);
 }
+
+type Semver = [number, number, number];
+
+/** Достаёт `X.Y.Z` из строки вида `[0.2.4] — 2026-12-15`, `0.2.4-dev.3` или `v0.2.4`; иначе `null`. */
+export function parseSemver(input: string): Semver | null {
+	const m = /^\s*\[?v?(\d+)\.(\d+)\.(\d+)/.exec(input);
+	return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function cmpSemver(a: Semver, b: Semver): number {
+	for (let i = 0; i < 3; i++) {
+		if (a[i] !== b[i]) return a[i] - b[i];
+	}
+	return 0;
+}
+
+/**
+ * Оставляет только актуальные для пользователя секции:
+ * - есть обновление: версии `current < v <= latest` (+ `[Unreleased]` для dev-ветки);
+ * - обновления нет: только секция установленной версии (самая свежая `v <= current`).
+ * Если версии не удалось разобрать или фильтр ничего не оставил — возвращает все секции.
+ */
+export function filterChangelogForUser(
+	sections: ChangelogSection[],
+	currentVersion: string,
+	latestVersion: string,
+	updateAvailable: boolean
+): ChangelogSection[] {
+	const current = parseSemver(currentVersion);
+	if (!current) return sections;
+	const latest = parseSemver(latestVersion) ?? current;
+
+	const versioned = sections
+		.map((s) => ({ s, v: parseSemver(s.heading) }))
+		.filter((x): x is { s: ChangelogSection; v: Semver } => x.v !== null);
+
+	let picked: ChangelogSection[];
+	if (updateAvailable) {
+		picked = sections.filter((s) => {
+			if (/^\[?unreleased\]?/i.test(s.heading)) return true;
+			const v = parseSemver(s.heading);
+			return v !== null && cmpSemver(v, current) > 0 && cmpSemver(v, latest) <= 0;
+		});
+	} else {
+		const installed = versioned.filter((x) => cmpSemver(x.v, current) <= 0).sort((a, b) => cmpSemver(b.v, a.v))[0];
+		picked = installed ? [installed.s] : [];
+	}
+	return picked.length > 0 ? picked : sections;
+}

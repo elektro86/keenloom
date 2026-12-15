@@ -2,7 +2,8 @@
 	import { api, type UpdateInfo } from '$lib/api';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
-	import { parseChangelog, type MdToken } from './changelog';
+	import { app } from '$lib/app.svelte';
+	import { filterChangelogForUser, parseChangelog, type MdToken } from './changelog';
 
 	/**
 	 * Модалка просмотра истории изменений (`CHANGELOG.md`) для выбранной ветки.
@@ -27,10 +28,28 @@
 	let loadedBranch = $state('');
 	let markdown = $state('');
 
-	const sections = $derived(parseChangelog(markdown));
+	let showAll = $state(false);
+
+	const allSections = $derived(parseChangelog(markdown));
+	// Актуальные пользователю версии: при обновлении — от установленной (не включая) до целевой, иначе — только установленная.
+	const relevantSections = $derived.by(() => {
+		const sameBranch = updInfo !== null && updInfo.branch === branch;
+		const current = (sameBranch ? updInfo?.currentVersion : '') || app.systemInfo?.version || '';
+		return filterChangelogForUser(
+			allSections,
+			current,
+			sameBranch ? (updInfo?.latestVersion ?? '') : '',
+			sameBranch && updInfo?.updateAvailable === true
+		);
+	});
+	const sections = $derived(showAll ? allSections : relevantSections);
+	const canToggle = $derived(allSections.length > relevantSections.length);
 
 	$effect(() => {
-		if (!open) return;
+		if (!open) {
+			showAll = false;
+			return;
+		}
 		const targetBranch = branch;
 		loadedBranch = targetBranch;
 		err = '';
@@ -117,7 +136,12 @@
 	</div>
 
 	{#snippet footer()}
-		<div>
+		<div class="flex items-center gap-2">
+			{#if canToggle || showAll}
+				<button type="button" class="kl-btn kl-btn-sm" onclick={() => (showAll = !showAll)}>
+					{showAll ? 'Только актуальные' : 'Вся история'}
+				</button>
+			{/if}
 			{#if updInfo?.updateAvailable && updInfo.branch === branch}
 				<button
 					type="button"
