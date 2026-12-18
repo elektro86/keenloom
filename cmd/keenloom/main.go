@@ -23,11 +23,13 @@ import (
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/cores"
 	"github.com/nikpsov/keenloom/internal/exitreg"
+	"github.com/nikpsov/keenloom/internal/integrations/awgmanager"
 	"github.com/nikpsov/keenloom/internal/modules/hub"
 	"github.com/nikpsov/keenloom/internal/modules/vkturn"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
 	klruntime "github.com/nikpsov/keenloom/internal/runtime"
+	"github.com/nikpsov/keenloom/internal/updateproxy"
 	"github.com/nikpsov/keenloom/internal/updater"
 	"github.com/nikpsov/keenloom/internal/version"
 )
@@ -120,7 +122,8 @@ func main() {
 	if runtime.GOOS != "linux" {
 		coreDir = filepath.Join(paths.DataDir, "cores")
 	}
-	updateTransport := netctrl.UpdateTransport{Settings: settings, Exits: exits}
+	proxies := updateproxy.Registry{awgmanager.Provider{}}
+	updateTransport := netctrl.UpdateTransport{Proxies: proxies, Settings: settings, Exits: exits}
 	coreMgr := cores.NewManager(coreDir, "", config.DefaultCoresPublicKey, &http.Client{
 		Transport: updateTransport, Timeout: 5 * time.Minute,
 	})
@@ -167,6 +170,7 @@ func main() {
 	}
 
 	apiSrv := api.NewServer(api.ServerConfig{
+		UpdateProxies:     proxies,
 		Settings:          settings,
 		Authenticator:     auth.NewKeeneticClient(opkgMgr.GetHTTPPort),
 		RouterLimiterFile: paths.RouterLimiterFile(),

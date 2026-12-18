@@ -7,11 +7,14 @@ import (
 	"runtime"
 	"sort"
 	"time"
+
+	"github.com/nikpsov/keenloom/internal/ndms"
 )
 
 type updateConnectionOption struct {
 	ID        string `json:"id"`
 	Label     string `json:"label"`
+	Group     string `json:"group"`
 	Available bool   `json:"available"`
 }
 
@@ -26,7 +29,6 @@ func (h *SystemHandlers) ListUpdateConnections(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusServiceUnavailable, "не удалось получить сетевые интерфейсы", "INTERFACES_UNAVAILABLE")
 		return
 	}
-	sort.Slice(ifaces, func(i, j int) bool { return ifaces[i].Name < ifaces[j].Name })
 	up := make(map[string]bool, len(ifaces))
 	for _, iface := range ifaces {
 		up[iface.Name] = iface.Flags&net.FlagUp != 0
@@ -39,7 +41,7 @@ func (h *SystemHandlers) ListUpdateConnections(w http.ResponseWriter, r *http.Re
 		for _, exit := range exits {
 			managed[exit.KernelIface] = true
 			options = append(options, updateConnectionOption{
-				ID: "exit:" + exit.InstanceID, Label: "Keenloom · " + exit.Name,
+				Group: "Keenloom", ID: "exit:" + exit.InstanceID, Label: "Keenloom · " + exit.Name,
 				Available: exit.State == "up" && up[exit.KernelIface],
 			})
 		}
@@ -51,6 +53,8 @@ func (h *SystemHandlers) ListUpdateConnections(w http.ResponseWriter, r *http.Re
 		defer cancel()
 		labels = h.opkgTun.UpdateConnectionLabels(ctx)
 	}
+	var others []updateConnectionOption
+	sortUpdateInterfaces(ifaces, labels)
 	for _, iface := range ifaces {
 		if managed[iface.Name] || !isUpdateConnection(iface, labels[iface.Name]) {
 			continue
@@ -59,15 +63,43 @@ func (h *SystemHandlers) ListUpdateConnections(w http.ResponseWriter, r *http.Re
 		if name := labels[iface.Name]; name != "" && name != iface.Name {
 			label = name + " (" + iface.Name + ")"
 		}
-		options = append(options, updateConnectionOption{
-			ID: "iface:" + iface.Name, Label: label, Available: true,
-		})
+		item := updateConnectionOption{ID: "iface:" + iface.Name, Label: label, Available: true, Group: "Keenloom"}
+		if ndms.IsOwnedDescription(labels[iface.Name]) {
+			options = append(options, item)
+		} else {
+			item.Group = "Другие подключения"
+			others = append(others, item)
+		}
 	}
-	writeJSON(w, http.StatusOK, options)
+	for _, p := range h.proxies {
+		entries, err := p.List()
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			options = append(options, updateConnectionOption{ID: "provider:" + p.ID() + ":" + entry.ID, Label: entry.Label, Group: p.Name(), Available: entry.Available})
+		}
+	}
+	writeJSON(w, http.StatusOK, append(options, others...))
+}
+
+func sortUpdateInterfaces(ifaces []net.Interface, labels map[string]string) {
+	sort.Slice(ifaces, func(i, j int) bool {
+		a, b := ifaces[i].Name, ifaces[j].Name
+		ownedA, ownedB := ndms.IsOwnedDescription(labels[a]), ndms.IsOwnedDescription(labels[b])
+		if ownedA != ownedB {
+			return ownedA
+		}
+		return a < b
+	})
 }
 
 // Third-party TUN and WireGuard devices can exist outside NDMS.
 func isUpdateConnection(iface net.Interface, label string) bool {
+	// Keenetic EasyConfig is a local service, even when marked point-to-point.
+	if iface.Name == "ezcfg0" {
+		return false
+	}
 	return iface.Flags&net.FlagUp != 0 && iface.Flags&net.FlagLoopback == 0 &&
 		(label != "" || iface.Flags&net.FlagPointToPoint != 0)
 }

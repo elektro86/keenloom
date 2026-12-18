@@ -14,6 +14,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/sysmon"
+	"github.com/nikpsov/keenloom/internal/updateproxy"
 	"github.com/nikpsov/keenloom/internal/updater"
 	"github.com/nikpsov/keenloom/internal/version"
 )
@@ -29,6 +30,7 @@ type cachedChangelog struct {
 }
 
 type SystemHandlers struct {
+	proxies        updateproxy.Registry
 	settings       *config.SettingsStore
 	sse            *SSEHub
 	ndmsClient     *ndms.Client

@@ -23,6 +23,9 @@
 	let branchesRequest = 0;
 	let connections = $state<Awaited<ReturnType<typeof api.listUpdateConnections>>>([]);
 	let connection = $state('');
+	let proxy = $state('');
+	let groups = $derived([...new Set(connections.map((item) => item.group))]);
+	let usesInterface = $derived(connection.startsWith('exit:') || connection.startsWith('iface:'));
 	let dns = $state('');
 	let loadingConnections = $state(false);
 	let savingConnection = $state(false);
@@ -45,7 +48,9 @@
 
 	$effect(() => {
 		if (!connectionDirty) {
-			connection = app.settings?.updateConnection ?? '';
+			const saved = app.settings?.updateConnection ?? '';
+			connection = saved.startsWith('proxy:') ? 'proxy' : saved;
+			proxy = saved.startsWith('proxy:') ? saved.slice(6) : '';
 			dns = app.settings?.updateDns ?? '';
 		}
 	});
@@ -93,7 +98,10 @@
 		savingConnection = true;
 		connectionErr = '';
 		try {
-			const { settings } = await api.patchSettings({ updateConnection: connection, updateDns: connection ? dns : '' });
+			const { settings } = await api.patchSettings({
+				updateConnection: connection === 'proxy' ? 'proxy:' + proxy.trim() : connection,
+				updateDns: usesInterface ? dns : ''
+			});
 			app.settings = settings;
 			app.updateInfo = null;
 			updInfo = null;
@@ -390,16 +398,34 @@
 				disabled={savingConnection || applyingUpd || !app.settings}
 			>
 				<option value="">Системное подключение</option>
-				{#if connection && !connections.some((item) => item.id === connection)}
+				{#if connection && connection !== 'proxy' && !connections.some((item) => item.id === connection)}
 					<option value={connection}>
 						{connection.slice(connection.indexOf(':') + 1)}{loadingConnections ? '' : ' — недоступно'}
 					</option>
 				{/if}
-				{#each connections as item (item.id)}
-					<option value={item.id}>{item.label}{item.available ? '' : ' — недоступно'}</option>
+				{#each groups as group (group)}
+					<optgroup label={group}>
+						{#each connections.filter((item) => item.group === group) as item (item.id)}
+							<option value={item.id}>{item.label}{item.available ? '' : ' — недоступно'}</option>
+						{/each}
+					</optgroup>
 				{/each}
+				<optgroup label="Дополнительно">
+					<option value="proxy">Указать прокси вручную…</option>
+				</optgroup>
 			</select>
-			{#if connection}
+			{#if connection === 'proxy'}
+				<label for="updateProxy" class="text-[13px] text-muted">Адрес SOCKS5 или HTTP без логина и пароля</label>
+				<input
+					id="updateProxy"
+					class="kl-input mono w-full"
+					placeholder="socks5://127.0.0.1:1080"
+					bind:value={proxy}
+					oninput={() => (connectionDirty = true)}
+					disabled={savingConnection || applyingUpd}
+					required
+				/>
+			{:else if usesInterface}
 				<label for="updateDns" class="text-[13px] text-muted">DNS через выбранное подключение</label>
 				<input
 					id="updateDns"

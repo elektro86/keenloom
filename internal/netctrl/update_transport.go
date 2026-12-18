@@ -5,18 +5,21 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime"
 	"strings"
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/exitreg"
+	"github.com/nikpsov/keenloom/internal/updateproxy"
 )
 
 // UpdateTransport routes the HTTP clients used by the package and core updaters.
 type UpdateTransport struct {
 	Settings *config.SettingsStore
 	Exits    *exitreg.Registry
+	Proxies  updateproxy.Registry
 }
 
 func (t UpdateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -24,11 +27,30 @@ func (t UpdateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if cfg.UpdateConnection == "" {
 		return http.DefaultTransport.RoundTrip(req)
 	}
+	kind, name, _ := strings.Cut(cfg.UpdateConnection, ":")
+	if kind == "proxy" || kind == "provider" {
+		var endpoint *url.URL
+		var err error
+		if kind == "provider" {
+			endpoint, err = t.Proxies.Resolve(name)
+		} else {
+			endpoint, err = updateproxy.ParseEndpoint(name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		tr := &http.Transport{
+			Proxy:               http.ProxyURL(endpoint),
+			DisableKeepAlives:   true,
+			TLSHandshakeTimeout: 10 * time.Second,
+			DialContext:         (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
+		}
+		return tr.RoundTrip(req)
+	}
 	if runtime.GOOS != "linux" {
 		return nil, fmt.Errorf("выбор интерфейса для обновлений доступен только на Linux")
 	}
 
-	kind, name, _ := strings.Cut(cfg.UpdateConnection, ":")
 	if kind == "exit" {
 		exit, ok := t.Exits.Get(name)
 		if !ok || exit.State != "up" || exit.KernelIface == "" {

@@ -9,10 +9,12 @@ import (
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
+	"github.com/nikpsov/keenloom/internal/updateproxy"
 	"github.com/nikpsov/keenloom/internal/updater"
 )
 
 type ServerConfig struct {
+	UpdateProxies     updateproxy.Registry
 	Settings          *config.SettingsStore
 	Authenticator     auth.Authenticator
 	RouterLimiterFile string
@@ -46,6 +48,7 @@ func NewServer(cfg ServerConfig) *Server {
 	authH.SetNDMS(cfg.NDMS)
 	sysH := NewSystemHandlers(cfg.Settings, sse, cfg.NDMS, cfg.OpkgTun, cfg.Exits, cfg.Updater, cfg.HooksInstalled, cfg.MemInfoFn)
 	sysH.SetDiagnostics(cfg.Components, cfg.LogsDir, cfg.EntwareArch)
+	sysH.proxies = cfg.UpdateProxies
 	sysH.SetBackups(cfg.Backups)
 	compH := NewComponentHandlers(cfg.Components)
 

@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"github.com/nikpsov/keenloom/internal/updateproxy"
 )
 
 const (
@@ -31,7 +33,7 @@ type Settings struct {
 	CoresManifestURL            string `json:"coresManifestUrl"`
 	UpdateBranch                string `json:"updateBranch,omitempty"`     // "" или "main" = стабильный feed, иначе ветка GitHub
 	GitHubRepo                  string `json:"githubRepo,omitempty"`       // "owner/repo" для списка веток и сборок
-	UpdateConnection            string `json:"updateConnection,omitempty"` // "", "exit:<id>" или "iface:<name>"
+	UpdateConnection            string `json:"updateConnection,omitempty"` // exit:, iface:, proxy: or provider:
 	UpdateDNS                   string `json:"updateDns,omitempty"`
 	AutoSnapshotOnUpdate        bool   `json:"autoSnapshotOnUpdate"`
 	AutoSnapshotIncludeBinaries bool   `json:"autoSnapshotIncludeBinaries"`
@@ -62,7 +64,16 @@ func DefaultSettings() Settings {
 func (s Settings) Validate() error {
 	if s.UpdateConnection != "" {
 		kind, name, ok := strings.Cut(s.UpdateConnection, ":")
-		if !ok || (kind != "exit" && kind != "iface") || name == "" || len(name) > 128 ||
+		if kind == "proxy" {
+			if _, err := updateproxy.ParseEndpoint(name); err != nil {
+				return err
+			}
+		} else if kind == "provider" {
+			source, id, _ := strings.Cut(name, ":")
+			if source == "" || id == "" || len(name) > 256 || strings.ContainsAny(name, "/\x00\r\n\t") {
+				return fmt.Errorf("некорректный идентификатор прокси")
+			}
+		} else if !ok || (kind != "exit" && kind != "iface") || name == "" || len(name) > 128 ||
 			strings.ContainsAny(name, "/\x00\r\n\t") {
 			return fmt.Errorf("некорректное подключение для обновлений")
 		}
