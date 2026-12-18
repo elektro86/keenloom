@@ -7,11 +7,20 @@ import (
 	"strings"
 )
 
-// InterfaceLabels maps the kernel names reported by NDMS to their display names.
-func (m *OpkgTunManager) InterfaceLabels(ctx context.Context) map[string]string {
+// UpdateConnectionLabels returns WAN and VPN labels keyed by Linux device name.
+func (m *OpkgTunManager) UpdateConnectionLabels(ctx context.Context) map[string]string {
 	ifaces, _ := m.ListInterfaces(ctx)
+	return updateConnectionLabels(ifaces)
+}
+
+func updateConnectionLabels(ifaces map[string]map[string]any) map[string]string {
 	labels := make(map[string]string, len(ifaces))
 	for id, item := range ifaces {
+		if item["global"] != true && item["defaultgw"] != true &&
+			!strings.HasPrefix(id, "Wireguard") && !strings.HasPrefix(id, "OpkgTun") &&
+			!strings.HasPrefix(id, "OpenVPN") {
+			continue
+		}
 		label, _ := item["description"].(string)
 		if label == "" {
 			label = id

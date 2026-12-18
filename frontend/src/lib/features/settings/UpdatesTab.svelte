@@ -213,215 +213,217 @@
 	});
 </script>
 
-<section class="kl-card p-5 max-w-[560px] mb-4">
-	<form class="flex flex-col gap-2" onsubmit={saveConnection}>
-		<label for="updateConnection" class="text-[16px] font-semibold">Подключение для обновлений</label>
-		<p class="text-[13px] text-muted m-0">Через это подключение Keenloom проверяет и загружает обновления программы и ядер компонентов.</p>
-		<select
-			id="updateConnection"
-			class="kl-select w-full min-w-0"
-			bind:value={connection}
-			onchange={() => (connectionDirty = true)}
-			disabled={savingConnection || applyingUpd || !app.settings}
-		>
-			<option value="">Системное подключение</option>
-			{#if connection && !connections.some((item) => item.id === connection)}
-				<option value={connection}>
-					{connection.slice(connection.indexOf(':') + 1)}{loadingConnections ? '' : ' — недоступно'}
-				</option>
-			{/if}
-			{#each connections as item (item.id)}
-				<option value={item.id}>{item.label}{item.available ? '' : ' — недоступно'}</option>
-			{/each}
-		</select>
-		{#if connection}
-			<label for="updateDns" class="text-[13px] text-muted">DNS через выбранное подключение</label>
-			<input
-				id="updateDns"
-				class="kl-input mono w-full"
-				placeholder="1.1.1.1"
-				bind:value={dns}
-				oninput={() => (connectionDirty = true)}
-				disabled={savingConnection || applyingUpd}
-			/>
-		{/if}
-		{#if connectionErr}
-			<p class="text-[13px] text-err m-0" role="alert">{connectionErr}</p>
-		{/if}
-		<div class="flex flex-wrap gap-2">
-			<button type="submit" class="kl-btn kl-btn-sm" disabled={!connectionDirty || savingConnection || checkingUpd || applyingUpd}>
-				{savingConnection ? 'Сохранение…' : 'Сохранить подключение'}
-			</button>
-			<button type="button" class="kl-btn kl-btn-sm" disabled={loadingConnections || savingConnection} onclick={() => void loadConnections()}>
-				{loadingConnections ? 'Загрузка…' : 'Обновить список'}
-			</button>
-		</div>
-	</form>
-</section>
-
-<section class="kl-card p-5 max-w-[560px] flex flex-col gap-3.5">
-	<div class="flex items-start gap-3">
-		<span class="kl-card-icon ok">
-			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-				<path d="M6 3v12" />
-				<circle cx="18" cy="6" r="3" />
-				<circle cx="6" cy="18" r="3" />
-				<path d="M18 9a9 9 0 0 1-9 9" />
-			</svg>
-		</span>
-		<div class="min-w-0">
-			<h2 class="text-[16px] font-semibold m-0">Обновление Keenloom</h2>
-			<p class="text-[13px] m-0 mt-0.5 text-muted">
-				Стабильный релиз (<span class="mono">main</span>) или тестовая ветка.
-			</p>
-		</div>
-	</div>
-
-	<div class="pt-3.5 border-t border-border grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_280px] sm:items-center sm:gap-x-4 sm:gap-y-0.5">
-		<label for="selBranch" class="text-[14px] font-medium sm:col-start-1 sm:row-start-1">
-			Ветка
-		</label>
-
-		<select
-			id="selBranch"
-			name="updateBranch"
-			class="kl-select mono w-full min-w-0 overflow-hidden !whitespace-nowrap truncate sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:!w-[280px]"
-			bind:value={selectedBranch}
-			onchange={() => {
-				updInfo = null;
-				updErr = '';
-			}}
-		>
-			{#if branches.length === 0}
-				<option value="main">main — стабильная</option>
-				<option value="dev">dev — тестовая</option>
-				{#if selectedBranch && selectedBranch !== 'main' && selectedBranch !== 'dev'}
-					<option value={selectedBranch}>{selectedBranch}</option>
-				{/if}
-			{:else}
-				{#each branches as b (b.name)}
-					<option value={b.name}>
-						{b.name}{b.name === 'main' ? ' — стабильная' : b.hasBuild ? ` — ${b.commit || b.tag}` : ' — нет сборки'}
-					</option>
-				{/each}
-			{/if}
-		</select>
-
-		<div class="min-w-0 sm:col-start-1 sm:row-start-2">
-			{#if branchesErr}
-				<div class="text-[12px] text-warn">{branchesErr}</div>
-			{:else if loadingBranches}
-				<div class="text-[12px] text-muted">Загрузка списка веток…</div>
-			{:else if selectedBranchMeta}
-				<div class="flex items-center gap-1.5 flex-wrap text-[12px] text-muted">
-					<span
-						class="kl-status-dot"
-						class:up={selectedBranchMeta.hasBuild}
-						class:warn={!selectedBranchMeta.hasBuild}
-					></span>
-					<span>{selectedBranchMeta.hasBuild ? 'Сборка готова' : 'Нет сборки'}</span>
-					{#if selectedBranchMeta.commit}
-						<span class="mono text-faint">· {selectedBranchMeta.commit}</span>
-					{/if}
-				</div>
-			{:else}
-				<div class="text-[12px] text-muted">Канал обновлений</div>
-			{/if}
-		</div>
-	</div>
-
-	{#if updErr}
-		<div class="text-[13px] px-3 py-2 rounded-md bg-err-soft text-err" role="alert">
-			{updErr}
-		</div>
-	{/if}
-
-	<div class="pt-3.5 border-t border-border flex items-center justify-between gap-4 flex-wrap">
-		<div class="flex items-center gap-5 flex-wrap">
-			<div>
-				<div class="text-[12px] text-faint">Установлена</div>
-				<div class="mono text-[13.5px] font-semibold mt-0.5">
-					{updInfo?.currentVersion ?? app.systemInfo?.version ?? '—'}
-				</div>
-			</div>
-			{#if updInfo}
-				<div>
-					<div class="text-[12px] text-faint">
-						В ветке{updInfo.size ? ` · ${formatSizeMB(updInfo.size)}` : ''}
-					</div>
-					<div class="mono text-[13.5px] font-semibold mt-0.5">
-						{updInfo.latestVersion}
-					</div>
-				</div>
-			{/if}
-		</div>
-		{#if updInfo}
-			<span class="text-[12px] font-medium flex-none {updInfo.updateAvailable ? 'text-warn' : 'text-ok'}">
-				{updInfo.updateAvailable ? 'Доступно обновление' : 'Актуальна'}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+	<section class="kl-card p-5 min-w-0 @container flex flex-col gap-3.5">
+		<div class="flex items-start gap-3">
+			<span class="kl-card-icon ok">
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+					<path d="M6 3v12" />
+					<circle cx="18" cy="6" r="3" />
+					<circle cx="6" cy="18" r="3" />
+					<path d="M18 9a9 9 0 0 1-9 9" />
+				</svg>
 			</span>
-		{/if}
-	</div>
-
-	{#if applyingUpd || updStage}
-		<div class="flex flex-col gap-1.5">
-			<div class="w-full h-2 rounded-full overflow-hidden bg-input border border-border">
-				<div class="h-full transition-all duration-300 bg-accent" style="width: {updProgress}%;"></div>
-			</div>
-			<div class="text-[12.5px] flex items-center justify-between text-muted gap-2">
-				<span>{updStage}</span>
-				<span class="mono tabular">{updProgress}%</span>
+			<div class="min-w-0">
+				<h2 class="text-[16px] font-semibold m-0">Обновление Keenloom</h2>
+				<p class="text-[13px] m-0 mt-0.5 text-muted">
+					Стабильный релиз (<span class="mono">main</span>) или тестовая ветка.
+				</p>
 			</div>
 		</div>
-	{/if}
 
-	<div class="pt-3.5 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
-		<span class="min-w-0">
-			{#if app.settings?.autoSnapshotOnUpdate === false}
-				Снимок перед обновлением: выключен
-			{:else if app.settings?.autoSnapshotIncludeBinaries === true}
-				Снимок перед обновлением: с программой
-			{:else}
-				Снимок перед обновлением: только настройки
-			{/if}
-		</span>
-		{#if onOpenBackups}
-			<button
-				type="button"
-				class="underline text-accent bg-transparent border-0 p-0 cursor-pointer text-[12px] flex-none"
-				onclick={onOpenBackups}
+		<div class="pt-3.5 border-t border-border grid grid-cols-1 gap-2 @[480px]:grid-cols-[minmax(0,1fr)_280px] @[480px]:items-center @[480px]:gap-x-4 @[480px]:gap-y-0.5">
+			<label for="selBranch" class="text-[14px] font-medium @[480px]:col-start-1 @[480px]:row-start-1">
+				Ветка
+			</label>
+
+			<select
+				id="selBranch"
+				name="updateBranch"
+				class="kl-select mono w-full min-w-0 overflow-hidden !whitespace-nowrap truncate @[480px]:col-start-2 @[480px]:row-start-1 @[480px]:row-span-2 @[480px]:!w-[280px]"
+				bind:value={selectedBranch}
+				onchange={() => {
+					updInfo = null;
+					updErr = '';
+				}}
 			>
-				Бэкапы
-			</button>
-		{/if}
-	</div>
+				{#if branches.length === 0}
+					<option value="main">main — стабильная</option>
+					<option value="dev">dev — тестовая</option>
+					{#if selectedBranch && selectedBranch !== 'main' && selectedBranch !== 'dev'}
+						<option value={selectedBranch}>{selectedBranch}</option>
+					{/if}
+				{:else}
+					{#each branches as b (b.name)}
+						<option value={b.name}>
+							{b.name}{b.name === 'main' ? ' — стабильная' : b.hasBuild ? ` — ${b.commit || b.tag}` : ' — нет сборки'}
+						</option>
+					{/each}
+				{/if}
+			</select>
 
-	<div class="pt-3.5 border-t border-border flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-between">
-		<button type="button" class="kl-btn kl-btn-sm" onclick={() => (changelogOpen = true)}>
-			Список изменений
-		</button>
-		<div class="flex items-center justify-end gap-2">
-			<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd || savingConnection || connectionDirty} onclick={() => void checkUpdate()}>
-				{checkingUpd ? 'Проверка…' : 'Проверить обновления'}
-			</button>
+			<div class="min-w-0 @[480px]:col-start-1 @[480px]:row-start-2">
+				{#if branchesErr}
+					<div class="text-[12px] text-warn">{branchesErr}</div>
+				{:else if loadingBranches}
+					<div class="text-[12px] text-muted">Загрузка списка веток…</div>
+				{:else if selectedBranchMeta}
+					<div class="flex items-center gap-1.5 flex-wrap text-[12px] text-muted">
+						<span
+							class="kl-status-dot"
+							class:up={selectedBranchMeta.hasBuild}
+							class:warn={!selectedBranchMeta.hasBuild}
+						></span>
+						<span>{selectedBranchMeta.hasBuild ? 'Сборка готова' : 'Нет сборки'}</span>
+						{#if selectedBranchMeta.commit}
+							<span class="mono text-faint">· {selectedBranchMeta.commit}</span>
+						{/if}
+					</div>
+				{:else}
+					<div class="text-[12px] text-muted">Канал обновлений</div>
+				{/if}
+			</div>
+		</div>
+
+		{#if updErr}
+			<div class="text-[13px] px-3 py-2 rounded-md bg-err-soft text-err" role="alert">
+				{updErr}
+			</div>
+		{/if}
+
+		<div class="pt-3.5 border-t border-border flex items-center justify-between gap-4 flex-wrap">
+			<div class="flex items-center gap-5 flex-wrap">
+				<div>
+					<div class="text-[12px] text-faint">Установлена</div>
+					<div class="mono text-[13.5px] font-semibold mt-0.5">
+						{updInfo?.currentVersion ?? app.systemInfo?.version ?? '—'}
+					</div>
+				</div>
+				{#if updInfo}
+					<div>
+						<div class="text-[12px] text-faint">
+							В ветке{updInfo.size ? ` · ${formatSizeMB(updInfo.size)}` : ''}
+						</div>
+						<div class="mono text-[13.5px] font-semibold mt-0.5">
+							{updInfo.latestVersion}
+						</div>
+					</div>
+				{/if}
+			</div>
 			{#if updInfo}
+				<span class="text-[12px] font-medium flex-none {updInfo.updateAvailable ? 'text-warn' : 'text-ok'}">
+					{updInfo.updateAvailable ? 'Доступно обновление' : 'Актуальна'}
+				</span>
+			{/if}
+		</div>
+
+		{#if applyingUpd || updStage}
+			<div class="flex flex-col gap-1.5">
+				<div class="w-full h-2 rounded-full overflow-hidden bg-input border border-border">
+					<div class="h-full transition-all duration-300 bg-accent" style="width: {updProgress}%;"></div>
+				</div>
+				<div class="text-[12.5px] flex items-center justify-between text-muted gap-2">
+					<span>{updStage}</span>
+					<span class="mono tabular">{updProgress}%</span>
+				</div>
+			</div>
+		{/if}
+
+		<div class="pt-3.5 border-t border-border flex items-center justify-between gap-3 text-[12px] text-muted">
+			<span class="min-w-0">
+				{#if app.settings?.autoSnapshotOnUpdate === false}
+					Снимок перед обновлением: выключен
+				{:else if app.settings?.autoSnapshotIncludeBinaries === true}
+					Снимок перед обновлением: с программой
+				{:else}
+					Снимок перед обновлением: только настройки
+				{/if}
+			</span>
+			{#if onOpenBackups}
 				<button
 					type="button"
-					class="kl-btn kl-btn-sm kl-btn-primary"
-					disabled={applyingUpd || savingConnection || connectionDirty}
-					onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
+					class="underline text-accent bg-transparent border-0 p-0 cursor-pointer text-[12px] flex-none"
+					onclick={onOpenBackups}
 				>
-					{#if applyingUpd}
-						Установка…
-					{:else if updInfo.updateAvailable}
-						Установить
-					{:else}
-						Переустановить
-					{/if}
+					Бэкапы
 				</button>
 			{/if}
 		</div>
-	</div>
-</section>
+
+		<div class="pt-3.5 border-t border-border flex flex-wrap flex-col items-end gap-2 @[480px]:flex-row @[480px]:items-center @[480px]:justify-between">
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => (changelogOpen = true)}>
+				Список изменений
+			</button>
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd || savingConnection || connectionDirty} onclick={() => void checkUpdate()}>
+					{checkingUpd ? 'Проверка…' : 'Проверить обновления'}
+				</button>
+				{#if updInfo}
+					<button
+						type="button"
+						class="kl-btn kl-btn-sm kl-btn-primary"
+						disabled={applyingUpd || savingConnection || connectionDirty}
+						onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
+					>
+						{#if applyingUpd}
+							Установка…
+						{:else if updInfo.updateAvailable}
+							Установить
+						{:else}
+							Переустановить
+						{/if}
+					</button>
+				{/if}
+			</div>
+		</div>
+	</section>
+
+	<section class="kl-card p-5 min-w-0">
+		<form class="flex flex-col gap-2" onsubmit={saveConnection}>
+			<label for="updateConnection" class="text-[16px] font-semibold">Подключение для обновлений</label>
+			<p class="text-[13px] text-muted m-0">Через это подключение Keenloom проверяет и загружает обновления программы и ядер компонентов.</p>
+			<select
+				id="updateConnection"
+				class="kl-select w-full min-w-0"
+				bind:value={connection}
+				onchange={() => (connectionDirty = true)}
+				disabled={savingConnection || applyingUpd || !app.settings}
+			>
+				<option value="">Системное подключение</option>
+				{#if connection && !connections.some((item) => item.id === connection)}
+					<option value={connection}>
+						{connection.slice(connection.indexOf(':') + 1)}{loadingConnections ? '' : ' — недоступно'}
+					</option>
+				{/if}
+				{#each connections as item (item.id)}
+					<option value={item.id}>{item.label}{item.available ? '' : ' — недоступно'}</option>
+				{/each}
+			</select>
+			{#if connection}
+				<label for="updateDns" class="text-[13px] text-muted">DNS через выбранное подключение</label>
+				<input
+					id="updateDns"
+					class="kl-input mono w-full"
+					placeholder="1.1.1.1"
+					bind:value={dns}
+					oninput={() => (connectionDirty = true)}
+					disabled={savingConnection || applyingUpd}
+				/>
+			{/if}
+			{#if connectionErr}
+				<p class="text-[13px] text-err m-0" role="alert">{connectionErr}</p>
+			{/if}
+			<div class="flex flex-wrap gap-2">
+				<button type="submit" class="kl-btn kl-btn-sm" disabled={!connectionDirty || savingConnection || checkingUpd || applyingUpd}>
+					{savingConnection ? 'Сохранение…' : 'Сохранить подключение'}
+				</button>
+				<button type="button" class="kl-btn kl-btn-sm" disabled={loadingConnections || savingConnection} onclick={() => void loadConnections()}>
+					{loadingConnections ? 'Загрузка…' : 'Обновить список'}
+				</button>
+			</div>
+		</form>
+	</section>
+</div>
 
 <ChangelogModal
 	bind:open={changelogOpen}

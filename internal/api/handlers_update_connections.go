@@ -49,10 +49,10 @@ func (h *SystemHandlers) ListUpdateConnections(w http.ResponseWriter, r *http.Re
 	if h.opkgTun != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		labels = h.opkgTun.InterfaceLabels(ctx)
+		labels = h.opkgTun.UpdateConnectionLabels(ctx)
 	}
 	for _, iface := range ifaces {
-		if iface.Flags&net.FlagLoopback != 0 || managed[iface.Name] {
+		if managed[iface.Name] || !isUpdateConnection(iface, labels[iface.Name]) {
 			continue
 		}
 		label := iface.Name
@@ -60,8 +60,14 @@ func (h *SystemHandlers) ListUpdateConnections(w http.ResponseWriter, r *http.Re
 			label = name + " (" + iface.Name + ")"
 		}
 		options = append(options, updateConnectionOption{
-			ID: "iface:" + iface.Name, Label: label, Available: up[iface.Name],
+			ID: "iface:" + iface.Name, Label: label, Available: true,
 		})
 	}
 	writeJSON(w, http.StatusOK, options)
+}
+
+// Third-party TUN and WireGuard devices can exist outside NDMS.
+func isUpdateConnection(iface net.Interface, label string) bool {
+	return iface.Flags&net.FlagUp != 0 && iface.Flags&net.FlagLoopback == 0 &&
+		(label != "" || iface.Flags&net.FlagPointToPoint != 0)
 }
