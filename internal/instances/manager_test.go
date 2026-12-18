@@ -3,6 +3,8 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/engines"
 	"github.com/nikpsov/keenloom/internal/engines/mrtt"
 	"github.com/nikpsov/keenloom/internal/exitreg"
+	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/turnbroker"
 )
 
@@ -157,5 +160,25 @@ func TestServerRequiresActiveUsersBeforeStart(t *testing.T) {
 	}
 	if err := mgr.Start(context.Background(), inst.ID); err == nil || !strings.Contains(err.Error(), "нет активных пользователей") {
 		t.Fatalf("expected no active users error when all users disabled, got: %v", err)
+	}
+}
+
+func TestClientConfigNDMSFailureWithdrawsExit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "NDMS starting", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	exits := exitreg.NewRegistry(nil)
+	inst := engines.Instance{ID: "test", Role: engines.RoleClient, NDMSIface: "OpkgTun5"}
+	exits.Upsert(exitreg.ExitDescriptor{InstanceID: inst.ID, NDMSIface: inst.NDMSIface, State: "up"})
+	var states []string
+	m := &Manager{exits: exits, opkgTun: ndms.NewOpkgTunManager(ndms.NewClient(ndms.ClientOptions{BaseURL: srv.URL + "/rci"}), nil), onEvent: func(_ string, payload any) {
+		states = append(states, payload.(engines.RuntimeStatus).State)
+	}}
+	if err := m.applyClientConfig(context.Background(), inst, "10.77.0.2", 1300); err == nil {
+		t.Fatal("expected NDMS error")
+	}
+	if len(exits.List()) != 0 || strings.Join(states, ",") != "error" {
+		t.Fatalf("exits=%v states=%v", exits.List(), states)
 	}
 }

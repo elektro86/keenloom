@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net"
+	"reflect"
 	"strings"
 	"time"
 
@@ -109,6 +109,11 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 }
 
 func (m *Manager) applySpokeRuntime(ctx context.Context) error {
+	m.spokeMu.Lock()
+	defer m.spokeMu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	cfg := m.store.Get()
 	if cfg.Role != RoleSpoke || cfg.Spoke == nil {
 		return nil
@@ -117,6 +122,7 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 
 	// Если узел поставлен на паузу (тумблер выключен) — останавливаем check-in, гасим WG и очищаем маршруты/фаервол, сохраняя конфиг.
 	if !sp.IsEnabled() {
+		m.spokeFirewall = nil
 		m.mu.Lock()
 		if m.spokeCancel != nil {
 			m.spokeCancel()
@@ -146,6 +152,21 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 		return nil
 	}
 
+	defer m.ensureSpokeCheckinLoop()
+	if m.spokeUpdated != nil {
+		close(m.spokeUpdated)
+	}
+	m.spokeUpdated = make(chan struct{})
+	m.exitChanged, m.waitingExit, m.retrySpoke = nil, false, false
+	if sp.ViaExitIface != "" && m.pctx.Exits != nil {
+		var up bool
+		m.exitChanged, up = m.pctx.Exits.Watch(sp.ViaExitIface)
+		if m.exitChanged != nil && !up {
+			m.waitingExit = true
+			m.logf("Ожидание подключения %s для связи с хабом", sp.ViaExitIface)
+			return nil
+		}
+	}
 	nodeIP, _, err := ndms.CIDRToIPMask(sp.NodeTunIP)
 	if err != nil {
 		nodeIP = strings.Split(sp.NodeTunIP, "/")[0]
@@ -194,17 +215,24 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 	desiredRoutes = normalizeCIDRList(desiredRoutes)
 
 	if m.pctx.OpkgTun != nil && sp.NDMSIface != "" {
+		original := cloneConfig(cfg)
 		endpointHost, routeTargetIP, mtu := m.resolveSpokeEndpoint(ctx, sp)
-		if sp.ViaExitIface != "" && routeTargetIP != "" {
+		if sp.ViaExitIface != "" && routeTargetIP == "" {
+			m.logf("Не удалось определить IPv4 хаба через %s", sp.ViaExitIface)
+			m.retrySpoke = true
+			return nil
+		}
+		if sp.ViaExitIface != "" {
 			hostCIDR := routeTargetIP + "/32"
 			if sp.ViaEndpointRoute != "" && sp.ViaEndpointRoute != hostCIDR {
 				_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
 			}
 			if err := m.pctx.OpkgTun.EnsureRoute(ctx, hostCIDR, sp.ViaExitIface); err != nil {
-				log.Printf("[hub] EnsureRoute via %s (%s): %v", sp.ViaExitIface, hostCIDR, err)
-			} else {
-				sp.ViaEndpointRoute = hostCIDR
+				m.logf("EnsureRoute via %s (%s): %v", sp.ViaExitIface, hostCIDR, err)
+				m.retrySpoke = true
+				return nil
 			}
+			sp.ViaEndpointRoute = hostCIDR
 		}
 		allowed := append([]string(nil), desiredRoutes...)
 		if err := m.ensureWGUp(ctx, &sp.NDMSIface, ndms.WireGuardSpec{
@@ -226,15 +254,27 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 			},
 		}); err != nil {
 			m.logf("EnsureWireGuardUp spoke (%s) error: %v", sp.NDMSIface, err)
+			m.retrySpoke = true
 		} else {
 			m.logf("Узел %s (%s -> %s:%d, ip=%s, asc=%v) применён", sp.HubName, sp.NDMSIface, endpointHost, sp.Port, nodeIP, sp.ASC.IsSet())
 		}
 		sp.KernelIface = m.pctx.OpkgTun.ResolveKernelName(ctx, sp.NDMSIface)
 		if err := m.pctx.OpkgTun.SyncRoutes(ctx, sp.NDMSIface, desiredRoutes, sp.AppliedRoutes); err != nil {
 			m.logf("SyncRoutes spoke (%s) error: %v", sp.NDMSIface, err)
+			m.retrySpoke = true
+		} else {
+			sp.AppliedRoutes = desiredRoutes
 		}
-		sp.AppliedRoutes = desiredRoutes
-		_ = m.store.Save(cfg)
+		if err := m.store.Update(func(current *Config) (bool, error) {
+			if !reflect.DeepEqual(*current, original) || reflect.DeepEqual(original, cfg) {
+				return false, nil
+			}
+			*current = cfg
+			return true, nil
+		}); err != nil {
+			m.logf("Сохранение маршрутов узла: %v", err)
+			m.retrySpoke = true
+		}
 	}
 
 	var adminPorts []int
@@ -306,13 +346,16 @@ func (m *Manager) applySpokeRuntime(ctx context.Context) error {
 		NetmapRealCIDR:    netmapReal,
 		NetmapVirtualCIDR: netmapVirt,
 	}
-	if m.pctx.Firewall != nil {
+	// Reapplying the same rules would rewrite the firewall hook on flash.
+	if m.pctx.Firewall != nil && !reflect.DeepEqual(m.spokeFirewall, &fwRule) {
 		if err := m.pctx.Firewall.SetHubRules(ModuleID, []netctrl.HubFirewallRule{fwRule}); err != nil {
 			m.logf("SetHubRules spoke error: %v", err)
+			m.retrySpoke = true
+		} else {
+			m.spokeFirewall = &fwRule
 		}
 	}
 
-	m.ensureSpokeCheckinLoop()
 	return nil
 }
 
@@ -377,37 +420,6 @@ func resolveHostIPv4(ctx context.Context, host string) string {
 		}
 	}
 	return ""
-}
-
-// refreshTransitRouteIfChanged обновляет host-маршрут в режиме «На другой сервер / VPS»,
-// если домен Хаба (например KeenDNS) сменил внешний IPv4.
-func (m *Manager) refreshTransitRouteIfChanged(ctx context.Context) {
-	cfg := m.store.Get()
-	if cfg.Role != RoleSpoke || cfg.Spoke == nil || m.pctx.OpkgTun == nil {
-		return
-	}
-	sp := cfg.Spoke
-	if sp.ViaExitIface == "" || sp.EffectiveViaMode() != ViaModeTransit || sp.HubHost == "" {
-		return
-	}
-	ip := resolveHostIPv4(ctx, sp.HubHost)
-	if ip == "" {
-		return
-	}
-	hostCIDR := ip + "/32"
-	if hostCIDR == sp.ViaEndpointRoute {
-		return
-	}
-	if sp.ViaEndpointRoute != "" {
-		_ = m.pctx.OpkgTun.RemoveRoute(ctx, sp.ViaEndpointRoute, sp.ViaExitIface)
-	}
-	if err := m.pctx.OpkgTun.EnsureRoute(ctx, hostCIDR, sp.ViaExitIface); err != nil {
-		m.logf("Обновление маршрута %s -> %s: %v", hostCIDR, sp.ViaExitIface, err)
-		return
-	}
-	sp.ViaEndpointRoute = hostCIDR
-	_ = m.store.Save(cfg)
-	m.logf("IP хаба %s обновился — маршрут %s -> %s применён", sp.HubHost, hostCIDR, sp.ViaExitIface)
 }
 
 // ensureWGUp поднимает WireguardN; если сохранённый номер занят сторонним пакетом (описание без префикса keenloom),

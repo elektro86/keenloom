@@ -14,8 +14,10 @@
 1. Проверка наличия бинарников через `cores.Manager`.
 2. Выделение/проверка `OpkgTunN` (`ndms.OpkgTunManager`), открытие TUN и старт `FDPassServer` на `/var/run/keenloom/sockets/tun-<id>.sock`.
 3. Вызов `adapter.BuildClientSpec` (при `AuthLocalAccount` или `AuthVKTeams` запрашиваются параметры TURN через `turnbroker.Broker`).
-4. Запуск `ManagedProcess`. При получении `RAWCONF` через `HandleControlLine` менеджер донастраивает IP/MTU на `OpkgTunN`, переводит статус в `up`, регистрирует выход в `exitreg.Registry` и отправляет SSE-событие.
+4. Запуск `ManagedProcess`. При получении `RAWCONF` через `HandleControlLine` менеджер донастраивает IP/MTU на `OpkgTunN`, после успешной настройки переводит статус в `up`, регистрирует выход в `exitreg.Registry` и отправляет SSE-событие.
 5. При падении процесса цикл супервизора перезапускает его с экспоненциальным `Backoff`.
+
+До получения `RAWCONF` менеджер отмечает клиентский интерфейс через `Registry.Expect`. В списке доступных выходов он появляется только после настройки. Ошибка `EnsureUp` снимает предыдущую регистрацию, переводит клиент в ошибку и инициирует завершение процесса для штатного перезапуска.
 
 ## Жизненный цикл серверного инстанса
 1. Выделение/настройка серверного `OpkgTunN` (с `EnableNAT=true` и опциональной `HotspotPolicy`).

@@ -115,6 +115,9 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 	m.ensureOwnedIface(ctx, &inst, ringLog)
 
 	if inst.Role == engines.RoleClient {
+		if m.exits != nil {
+			m.exits.Expect(inst.NDMSIface)
+		}
 		// Сначала создаём OpkgTunN в NDMS (чтобы ядро создало opkgtunN от имени NDM),
 		// иначе OpenTUN создаст интерфейс первым и NDMS вернёт system failed [0xcffd009f].
 		if inst.NDMSIface != "" && m.opkgTun != nil {
@@ -213,47 +216,20 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		return buildErr
 	}
 
+	var proc *runtime.ManagedProcess
+	ready := make(chan struct{})
 	spec.OnLine = func(line string, stdin io.Writer) {
 		lineCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := adapter.HandleControlLine(lineCtx, &inst, line, stdin, fetchTurn, func(ip, _ string, mtu int) {
-			if inst.NDMSIface != "" && m.opkgTun != nil {
-				expose := inst.IsExposedInNDMS()
-				var policies []string
-				if expose {
-					policies = inst.Policies
+			<-ready
+			if err := m.applyClientConfig(lineCtx, inst, ip, mtu); err != nil {
+				log.Print(err)
+				ringLog.Append(err.Error())
+				// Супервизор повторит запуск с задержкой.
+				if signalErr := proc.SignalTerminate(); signalErr != nil {
+					log.Printf("[keenloom] terminate %s: %v", id, signalErr)
 				}
-				if err := m.opkgTun.EnsureUp(lineCtx, ndms.OpkgTunSpec{
-					Name:        inst.NDMSIface,
-					Description: ifaceDescription(inst),
-					IP:          ip,
-					Mask:        "255.255.255.255",
-					MTU:         mtu,
-					Public:      expose,
-					IPGlobal:    expose,
-					PermitAll:   true,
-					Policies:    policies,
-				}); err != nil {
-					msg := fmt.Sprintf("[keenloom] OpkgTun EnsureUp(%s): %v", inst.NDMSIface, err)
-					log.Print(msg)
-					ringLog.Append(msg)
-				}
-			}
-			m.setStatus(id, engines.RuntimeStatus{ID: id, State: "up", IP: ip + "/32", MTU: mtu})
-			if m.exits != nil {
-				m.exits.Upsert(exitreg.ExitDescriptor{
-					InstanceID:  inst.ID,
-					Name:        inst.Name,
-					Engine:      inst.Engine,
-					Kind:        "tun",
-					KernelIface: inst.KernelIface,
-					NDMSIface:   inst.NDMSIface,
-					LocalAddr:   ip + "/32",
-					GatewayIP:   deriveTunnelGateway(ip),
-					RemoteHost:  parseClientRemoteHost(inst.Config),
-					MTU:         mtu,
-					State:       "up",
-				})
 			}
 		}); err != nil {
 			msg := fmt.Sprintf("[keenloom] control line (%s): %v", id, err)
@@ -262,8 +238,6 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 		}
 	}
 
-	var proc *runtime.ManagedProcess
-	ready := make(chan struct{})
 	spec.OnExit = func(exitErr error) {
 		<-ready
 
@@ -390,7 +364,7 @@ func (m *Manager) startWithBackoff(ctx context.Context, id string, existingBacko
 	m.mu.Lock()
 	m.running[id] = entry
 	m.mu.Unlock()
-	close(ready)
+	defer close(ready)
 
 	if fwRule != nil {
 		m.syncFirewall()
@@ -505,4 +479,50 @@ func parseClientRemoteHost(raw json.RawMessage) string {
 		return ""
 	}
 	return strings.TrimSpace(cfg.Host)
+}
+
+func (m *Manager) applyClientConfig(ctx context.Context, inst engines.Instance, ip string, mtu int) error {
+	id := inst.ID
+	if inst.NDMSIface != "" && m.opkgTun != nil {
+		expose := inst.IsExposedInNDMS()
+		var policies []string
+		if expose {
+			policies = inst.Policies
+		}
+		if err := m.opkgTun.EnsureUp(ctx, ndms.OpkgTunSpec{
+			Name:        inst.NDMSIface,
+			Description: ifaceDescription(inst),
+			IP:          ip,
+			Mask:        "255.255.255.255",
+			MTU:         mtu,
+			Public:      expose,
+			IPGlobal:    expose,
+			PermitAll:   true,
+			Policies:    policies,
+		}); err != nil {
+			msg := fmt.Sprintf("[keenloom] OpkgTun EnsureUp(%s): %v", inst.NDMSIface, err)
+			if m.exits != nil {
+				m.exits.Remove(id)
+			}
+			m.setStatus(id, engines.RuntimeStatus{ID: id, State: "error", LastError: msg})
+			return errors.New(msg)
+		}
+	}
+	m.setStatus(id, engines.RuntimeStatus{ID: id, State: "up", IP: ip + "/32", MTU: mtu})
+	if m.exits != nil {
+		m.exits.Upsert(exitreg.ExitDescriptor{
+			InstanceID:  inst.ID,
+			Name:        inst.Name,
+			Engine:      inst.Engine,
+			Kind:        "tun",
+			KernelIface: inst.KernelIface,
+			NDMSIface:   inst.NDMSIface,
+			LocalAddr:   ip + "/32",
+			GatewayIP:   deriveTunnelGateway(ip),
+			RemoteHost:  parseClientRemoteHost(inst.Config),
+			MTU:         mtu,
+			State:       "up",
+		})
+	}
+	return nil
 }

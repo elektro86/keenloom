@@ -11,6 +11,7 @@ import (
 
 	"github.com/nikpsov/keenloom/internal/components"
 	"github.com/nikpsov/keenloom/internal/ndms"
+	"github.com/nikpsov/keenloom/internal/netctrl"
 	klruntime "github.com/nikpsov/keenloom/internal/runtime"
 )
 
@@ -34,8 +35,15 @@ type Manager struct {
 	store    *Store
 	stateDir string
 
-	ctrlSrv          *controlServer
-	spokeCancel      context.CancelFunc
+	ctrlSrv     *controlServer
+	spokeCancel context.CancelFunc
+	// spokeMu serializes NDMS changes with shutdown and protects the recovery state.
+	spokeMu          sync.Mutex
+	spokeFirewall    *netctrl.HubFirewallRule
+	spokeUpdated     chan struct{}
+	exitChanged      <-chan struct{}
+	waitingExit      bool
+	retrySpoke       bool
 	rlog             *klruntime.RingLog
 	lastSpokeCheckin time.Time
 	lastSpokeErr     string
@@ -145,6 +153,9 @@ func (m *Manager) Start(ctx context.Context) error {
 }
 
 func (m *Manager) Stop(ctx context.Context) error {
+	m.spokeMu.Lock()
+	defer m.spokeMu.Unlock()
+	m.spokeFirewall = nil
 	cfg := m.store.Get()
 	if cfg.Role == RoleSpoke && cfg.Spoke != nil && cfg.Spoke.IsEnabled() {
 		m.sendSpokeGoodbyeBestEffort(ctx, cfg.Spoke)

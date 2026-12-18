@@ -28,6 +28,7 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 		backoff := []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 15 * time.Second}
 		attempt := 0
 		consecErrs := 0
+		var nextRepair time.Time
 		for {
 			wait := 60 * time.Second
 			if m.hasSpokePendingTransport() {
@@ -36,16 +37,48 @@ func (m *Manager) ensureSpokeCheckinLoop() {
 			if attempt < len(backoff) {
 				wait = backoff[attempt]
 			}
+			m.spokeMu.Lock()
+			updated := m.spokeUpdated
+			changed, waiting, retry := m.exitChanged, m.waitingExit, m.retrySpoke
+			m.spokeMu.Unlock()
+			var tick <-chan time.Time
+			if !waiting {
+				tick = time.After(wait)
+			}
 			select {
+			case <-updated:
+				attempt, consecErrs = 0, 0
+				continue
+			case <-changed:
+				if loopCtx.Err() != nil {
+					return
+				}
+				_ = m.applySpokeRuntime(loopCtx)
+				attempt, consecErrs = 0, 0
+				nextRepair = time.Time{}
+				continue
 			case <-loopCtx.Done():
 				return
-			case <-time.After(wait):
+			case <-tick:
+			}
+			if retry && time.Now().After(nextRepair) {
+				_ = m.applySpokeRuntime(loopCtx)
+				nextRepair = time.Now().Add(time.Minute)
+				continue
 			}
 			if err := m.TriggerSpokeCheckin(loopCtx); err == nil {
 				attempt = len(backoff) // связь установлена -> переходим на штатный heartbeat
 				consecErrs = 0
 			} else {
 				consecErrs++
+				if attempt == len(backoff) {
+					attempt = 0
+				}
+				if consecErrs >= 3 && !m.hasSpokePendingTransport() && time.Now().After(nextRepair) {
+					m.logf("Нет связи с хабом, повторная настройка WireGuard и маршрутов")
+					_ = m.applySpokeRuntime(loopCtx)
+					nextRepair = time.Now().Add(time.Minute)
+				}
 				if m.hasSpokePendingTransport() && consecErrs >= 2 {
 					if !m.hasSpokePrevTransport() {
 						if m.switchSpokeToPendingTransport(loopCtx) {
@@ -181,7 +214,7 @@ func (m *Manager) TriggerSpokeCheckin(ctx context.Context) error {
 		m.lastSpokeErr = err.Error()
 		m.mu.Unlock()
 		m.logf("check-in -> %s:%d error: %v", sp.HubTunIP, sp.CtrlPort, err)
-		m.refreshTransitRouteIfChanged(ctx)
+
 		if prevErr != err.Error() {
 			m.publish("hub.updated", map[string]any{"role": RoleSpoke})
 		}
