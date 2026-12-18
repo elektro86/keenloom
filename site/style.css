@@ -34,6 +34,8 @@ pre { background:var(--bg-code); padding:18px; border-radius:12px; border:1px so
 pre button { float:right; font:600 14px system-ui; margin:4px; padding:8px }
 pre code { padding:0 }
 footer.wrap { padding:28px 0; border-top:1px solid var(--border); flex-wrap:wrap }
+.donate { display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 12px; border-radius:10px; background:var(--accent-soft); color:var(--accent-nav); border:1px solid var(--accent-border); font-size:15px; font-weight:600 }
+.donate:hover { border-color:currentColor; text-decoration:none }
 .guide { display:grid; grid-template-columns:260px minmax(0,800px); gap:6%; padding:48px 0 }
 aside { position:sticky; top:24px; align-self:start; font-size:15px; max-height:90vh; overflow:auto }
 aside a { display:block; margin-top:12px }
@@ -55,5 +57,5 @@ td,th { padding:10px; border:1px solid var(--border); min-width:140px }
   .actions a { padding:10px; font-size:14px }
   .hero h1 { font-size:clamp(30px,8.5vw,56px) }
   pre button { display:block; float:none; margin:0 0 12px }
-  footer .brand { width:100% }
+  footer .brand, .donate { width:100% }
 }

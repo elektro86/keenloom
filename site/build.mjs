@@ -17,7 +17,10 @@ const md = new MarkdownIt().use(anchor, {
   slugify: title => title.toLowerCase().replace(/[^\p{L}\p{N} -]/gu, '').replaceAll(' ', '-')
 })
 const esc = md.utils.escapeHtml
-const installation = read('../README.md').split(/^## Установка\r?$/m)[1]?.split(/^## /m)[0]
+const readme = read('../README.md')
+const donation = readme.match(/\((https:\/\/yoomoney\.ru\/to\/\d+)\)/)?.[1]
+if (!donation) throw Error('Проверьте ссылку ЮMoney в README')
+const installation = readme.split(/^## Установка\r?$/m)[1]?.split(/^## /m)[0]
 if (!installation?.includes('install.sh')) throw Error('Проверьте раздел установки README')
 
 rmSync(out, { recursive: true, force: true })
@@ -56,7 +59,10 @@ function page(path, title, description, body) {
 <button id="theme" aria-label="Сменить тему">◐</button></div></header>
 <main class="wrap">${body}</main>
 <footer class="wrap">${brand}<a href="${repo}/releases">Релизы ↗</a>
-<a href="${repo}/issues">Обратная связь ↗</a><a href="${repo}/blob/main/LICENSE">GPLv3</a></footer>
+<a href="${repo}/issues">Обратная связь ↗</a><a href="${repo}/blob/main/LICENSE">GPLv3</a>
+<a class="donate" href="${donation}" target="_blank" rel="noopener noreferrer">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21 3 12C-3 5 6-1 12 6 18-1 27 5 21 12Z"/></svg>
+Поддержать через ЮMoney ↗</a></footer>
 </body></html>`)
 }
 
