@@ -60,6 +60,7 @@ func NewServer(cfg ServerConfig) *Server {
 	protected.HandleFunc("GET /api/settings", sysH.GetSettings)
 	protected.HandleFunc("PATCH /api/settings", sysH.PatchSettings)
 	protected.HandleFunc("GET /api/system/update", sysH.CheckUpdate)
+	protected.HandleFunc("GET /api/system/update/connections", sysH.ListUpdateConnections)
 	protected.HandleFunc("GET /api/system/update/branches", sysH.ListUpdateBranches)
 	protected.HandleFunc("GET /api/system/update/changelog", sysH.UpdateChangelog)
 	protected.HandleFunc("POST /api/system/update/apply", sysH.ApplyUpdate)

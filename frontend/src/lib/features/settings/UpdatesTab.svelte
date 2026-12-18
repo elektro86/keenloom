@@ -20,6 +20,14 @@
 	let branches = $state<BranchInfo[]>([]);
 	let loadingBranches = $state(false);
 	let branchesErr = $state('');
+	let branchesRequest = 0;
+	let connections = $state<Awaited<ReturnType<typeof api.listUpdateConnections>>>([]);
+	let connection = $state('');
+	let dns = $state('');
+	let loadingConnections = $state(false);
+	let savingConnection = $state(false);
+	let connectionDirty = $state(false);
+	let connectionErr = $state('');
 
 	let checkingUpd = $state(false);
 	let applyingUpd = $state(false);
@@ -36,24 +44,67 @@
 	const selectedBranchMeta = $derived(branches.find((b) => b.name === effectiveBranch) ?? null);
 
 	$effect(() => {
+		if (!connectionDirty) {
+			connection = app.settings?.updateConnection ?? '';
+			dns = app.settings?.updateDns ?? '';
+		}
+	});
+
+	$effect(() => {
 		if (!updInfo && app.updateInfo && app.updateInfo.branch === effectiveBranch) {
 			updInfo = app.updateInfo;
 		}
 	});
 
 	async function loadBranches() {
+		const request = ++branchesRequest;
 		loadingBranches = true;
 		branchesErr = '';
 		try {
 			const res = await api.listUpdateBranches();
+			if (request !== branchesRequest) return;
 			branches = res.branches ?? [];
 			if (!selectedBranch) {
 				selectedBranch = res.activeBranch || 'main';
 			}
 		} catch (err) {
-			branchesErr = getErrorMessage(err, 'Не удалось получить список веток с GitHub');
+			if (request === branchesRequest) {
+				branchesErr = getErrorMessage(err, 'Не удалось получить список веток с GitHub');
+			}
 		} finally {
-			loadingBranches = false;
+			if (request === branchesRequest) loadingBranches = false;
+		}
+	}
+
+	async function loadConnections() {
+		loadingConnections = true;
+		connectionErr = '';
+		try {
+			connections = await api.listUpdateConnections();
+		} catch (err) {
+			connectionErr = getErrorMessage(err, 'Не удалось получить список подключений');
+		} finally {
+			loadingConnections = false;
+		}
+	}
+
+	async function saveConnection(event: SubmitEvent) {
+		event.preventDefault();
+		savingConnection = true;
+		connectionErr = '';
+		try {
+			const { settings } = await api.patchSettings({ updateConnection: connection, updateDns: connection ? dns : '' });
+			app.settings = settings;
+			app.updateInfo = null;
+			updInfo = null;
+			updErr = '';
+			connectionDirty = false;
+			app.notifySuccess('Подключение для обновлений сохранено');
+			void loadBranches();
+		} catch (err) {
+			connectionErr = getErrorMessage(err, 'Не удалось сохранить подключение для обновлений');
+		} finally {
+			savingConnection = false;
 		}
 	}
 
@@ -150,6 +201,7 @@
 
 	onMount(() => {
 		void loadBranches();
+		void loadConnections();
 	});
 
 	onDestroy(() => {
@@ -160,6 +212,52 @@
 		}
 	});
 </script>
+
+<section class="kl-card p-5 max-w-[560px] mb-4">
+	<form class="flex flex-col gap-2" onsubmit={saveConnection}>
+		<label for="updateConnection" class="text-[16px] font-semibold">Подключение для обновлений</label>
+		<p class="text-[13px] text-muted m-0">Через это подключение Keenloom проверяет и загружает обновления программы и ядер компонентов.</p>
+		<select
+			id="updateConnection"
+			class="kl-select w-full min-w-0"
+			bind:value={connection}
+			onchange={() => (connectionDirty = true)}
+			disabled={savingConnection || applyingUpd || !app.settings}
+		>
+			<option value="">Системное подключение</option>
+			{#if connection && !connections.some((item) => item.id === connection)}
+				<option value={connection}>
+					{connection.slice(connection.indexOf(':') + 1)}{loadingConnections ? '' : ' — недоступно'}
+				</option>
+			{/if}
+			{#each connections as item (item.id)}
+				<option value={item.id}>{item.label}{item.available ? '' : ' — недоступно'}</option>
+			{/each}
+		</select>
+		{#if connection}
+			<label for="updateDns" class="text-[13px] text-muted">DNS через выбранное подключение</label>
+			<input
+				id="updateDns"
+				class="kl-input mono w-full"
+				placeholder="1.1.1.1"
+				bind:value={dns}
+				oninput={() => (connectionDirty = true)}
+				disabled={savingConnection || applyingUpd}
+			/>
+		{/if}
+		{#if connectionErr}
+			<p class="text-[13px] text-err m-0" role="alert">{connectionErr}</p>
+		{/if}
+		<div class="flex flex-wrap gap-2">
+			<button type="submit" class="kl-btn kl-btn-sm" disabled={!connectionDirty || savingConnection || checkingUpd || applyingUpd}>
+				{savingConnection ? 'Сохранение…' : 'Сохранить подключение'}
+			</button>
+			<button type="button" class="kl-btn kl-btn-sm" disabled={loadingConnections || savingConnection} onclick={() => void loadConnections()}>
+				{loadingConnections ? 'Загрузка…' : 'Обновить список'}
+			</button>
+		</div>
+	</form>
+</section>
 
 <section class="kl-card p-5 max-w-[560px] flex flex-col gap-3.5">
 	<div class="flex items-start gap-3">
@@ -172,7 +270,7 @@
 			</svg>
 		</span>
 		<div class="min-w-0">
-			<h2 class="text-[16px] font-semibold m-0">Обновление keenloom</h2>
+			<h2 class="text-[16px] font-semibold m-0">Обновление Keenloom</h2>
 			<p class="text-[13px] m-0 mt-0.5 text-muted">
 				Стабильный релиз (<span class="mono">main</span>) или тестовая ветка.
 			</p>
@@ -302,14 +400,14 @@
 			Список изменений
 		</button>
 		<div class="flex items-center justify-end gap-2">
-			<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd} onclick={() => void checkUpdate()}>
-				{checkingUpd ? 'Проверка…' : 'Проверить'}
+			<button type="button" class="kl-btn kl-btn-sm" disabled={checkingUpd || applyingUpd || savingConnection || connectionDirty} onclick={() => void checkUpdate()}>
+				{checkingUpd ? 'Проверка…' : 'Проверить обновления'}
 			</button>
 			{#if updInfo}
 				<button
 					type="button"
 					class="kl-btn kl-btn-sm kl-btn-primary"
-					disabled={applyingUpd}
+					disabled={applyingUpd || savingConnection || connectionDirty}
 					onclick={() => void applyUpdate(!updInfo?.updateAvailable)}
 				>
 					{#if applyingUpd}

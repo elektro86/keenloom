@@ -19,7 +19,7 @@ flowchart LR
 ### Системные маршруты (`internal/api/server.go`, требуют сессию)
 - **Система и диагностика:** `GET /api/system/info`, `GET /api/system/resources`, `GET /api/system/logs`, `GET /api/system/diagnostics/logs`, `GET /api/system/external-host`, `GET /api/system/dns-info`, `GET /api/ndms/policies`, `POST /api/system/restart`
 - **Настройки:** `GET /api/settings`, `PATCH /api/settings`
-- **Обновления:** `GET /api/system/update`, `GET /api/system/update/branches`, `GET /api/system/update/changelog`, `POST /api/system/update/apply`
+- **Обновления:** `GET /api/system/update`, `GET /api/system/update/connections`, `GET /api/system/update/branches`, `GET /api/system/update/changelog`, `POST /api/system/update/apply`
 - **Бэкапы и снапшоты:** `GET /api/system/backups/sections`, `POST /api/system/backups/export`, `POST /api/system/backups/inspect`, `POST /api/system/backups/restore`, `GET /api/system/snapshots`, `GET /api/system/snapshots/{id}/download`, `DELETE /api/system/snapshots/{id}`
 - **Компоненты и артефакты:** `GET /api/components`, `POST /api/components/refresh`, `POST /api/components/{id}/{install,uninstall,enable,disable}`, `POST /api/components/{id}/artifacts/{engine}/{install,upload}`, `DELETE /api/components/{id}/artifacts/{engine}`
 - **События:** `GET /api/events` (SSE)
@@ -40,6 +40,8 @@ flowchart LR
 Отдельный Control API внутри туннеля хаба использует TLS с проверкой SPKI. Маршруты `POST /hub/checkin` и `POST /hub/goodbye` не имеют префикса `/api/modules/hub`.
 
 ## Страницы и состояние
+
+`GET /api/system/update/connections` возвращает клиентские выходы Keenloom первыми, затем остальные Linux-интерфейсы, кроме loopback. `PATCH /api/settings` сохраняет выбранный `updateConnection` и адрес `updateDns`. Карточка подключения на вкладке «Обновления» общая для программы и ядер компонентов. При выборе системного подключения форма отправляет пустые строки в обоих полях, чтобы сбросить скрытый DNS. При исчезновении подключения его идентификатор остаётся видим в селекторе как недоступный.
 
 | Файл / директория | Ответственность |
 |---|---|

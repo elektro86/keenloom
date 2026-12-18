@@ -17,6 +17,8 @@ func (h *SystemHandlers) PatchSettings(w http.ResponseWriter, r *http.Request) {
 		FeedURL                     *string `json:"feedUrl"`
 		CoresManifestURL            *string `json:"coresManifestUrl"`
 		UpdateBranch                *string `json:"updateBranch"`
+		UpdateConnection            *string `json:"updateConnection"`
+		UpdateDNS                   *string `json:"updateDns"`
 		GitHubRepo                  *string `json:"githubRepo"`
 		AutoSnapshotOnUpdate        *bool   `json:"autoSnapshotOnUpdate"`
 		AutoSnapshotIncludeBinaries *bool   `json:"autoSnapshotIncludeBinaries"`
@@ -39,6 +41,12 @@ func (h *SystemHandlers) PatchSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if patch.UpdateBranch != nil {
 			s.UpdateBranch = *patch.UpdateBranch
+		}
+		if patch.UpdateConnection != nil {
+			s.UpdateConnection = *patch.UpdateConnection
+		}
+		if patch.UpdateDNS != nil {
+			s.UpdateDNS = *patch.UpdateDNS
 		}
 		if patch.GitHubRepo != nil {
 			s.GitHubRepo = *patch.GitHubRepo

@@ -120,8 +120,13 @@ func main() {
 	if runtime.GOOS != "linux" {
 		coreDir = filepath.Join(paths.DataDir, "cores")
 	}
-	coreMgr := cores.NewManager(coreDir, "", config.DefaultCoresPublicKey, nil)
-	ipkUpdater := updater.NewUpdater(coreMgr.Arch(), nil)
+	updateTransport := netctrl.UpdateTransport{Settings: settings, Exits: exits}
+	coreMgr := cores.NewManager(coreDir, "", config.DefaultCoresPublicKey, &http.Client{
+		Transport: updateTransport, Timeout: 5 * time.Minute,
+	})
+	ipkUpdater := updater.NewUpdater(coreMgr.Arch(), &http.Client{
+		Transport: updateTransport, Timeout: 2 * time.Minute,
+	})
 	fwMgr := netctrl.NewFirewallManager(netctrl.DefaultNetfilterHook, filepath.Join(paths.RunDir, "netfilter.lock"))
 
 	compStore, err := components.NewStore(paths.ComponentsFile())

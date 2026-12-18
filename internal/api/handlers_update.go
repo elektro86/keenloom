@@ -47,6 +47,7 @@ func (h *SystemHandlers) CheckUpdate(w http.ResponseWriter, r *http.Request) {
 	if cacheKey == "" {
 		cacheKey = "main"
 	}
+	cacheKey = updateCacheKey(cfg, cacheKey)
 	useCache := r.URL.Query().Get("cached") == "1" || r.URL.Query().Get("cached") == "true"
 	if useCache {
 		h.cacheMu.Lock()
@@ -98,8 +99,9 @@ func (h *SystemHandlers) UpdateChangelog(w http.ResponseWriter, r *http.Request)
 	if branch == "" {
 		branch = "main"
 	}
+	cacheKey := updateCacheKey(cfg, branch)
 	h.cacheMu.Lock()
-	if entry, ok := h.changelogCache[branch]; ok && time.Since(entry.fetchedAt) < 3*time.Minute {
+	if entry, ok := h.changelogCache[cacheKey]; ok && time.Since(entry.fetchedAt) < 3*time.Minute {
 		h.cacheMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"branch":   branch,
@@ -128,12 +130,16 @@ func (h *SystemHandlers) UpdateChangelog(w http.ResponseWriter, r *http.Request)
 			clear(h.changelogCache)
 		}
 	}
-	h.changelogCache[branch] = cachedChangelog{markdown: md, fetchedAt: time.Now()}
+	h.changelogCache[cacheKey] = cachedChangelog{markdown: md, fetchedAt: time.Now()}
 	h.cacheMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"branch":   branch,
 		"markdown": md,
 	})
+}
+
+func updateCacheKey(cfg config.Settings, branch string) string {
+	return strings.Join([]string{cfg.UpdateConnection, cfg.UpdateDNS, branch}, "\x00")
 }
 
 func (h *SystemHandlers) ApplyUpdate(w http.ResponseWriter, r *http.Request) {

@@ -35,6 +35,8 @@ export const systemApi = {
 		request<{ restarting: boolean; message: string }>('/api/system/restart', { method: 'POST' }),
 
 	getSettings: () => request<Settings>('/api/settings'),
+	listUpdateConnections: () =>
+		request<{ id: string; label: string; available: boolean }[]>('/api/system/update/connections'),
 	patchSettings: (patch: Partial<Settings>) =>
 		request<{ settings: Settings; restartRequired: boolean }>('/api/settings', {
 			method: 'PATCH',

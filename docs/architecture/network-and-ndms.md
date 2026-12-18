@@ -38,6 +38,10 @@
   - Нативные интерфейсы `WireguardN` (`internal/ndms/wireguard.go`) настраиваются через NDMS CLI `parse` (`wireguard asc` из 9 параметров AWG 1.0, `wireguard peer <key> !<name>`, удаление через `no wireguard peer <key>`).
   - При совпадении локальных подсетей (`192.168.1.0/24`) в `nat` включается симметричный ядерный `1:1 NETMAP` (`xt_NETMAP.ko`): на Хабе `PREROUTING 10.100.1.0/24 -> LAN` (+ `MASQUERADE` к виртуальным подсетям узлов), на Узле `PREROUTING + POSTROUTING 10.100.N.0/24 <-> LAN`.
 
+## Маршрут обновлений
+
+Для [обновлений демона](modules-cores-updates.md#обновление-пакета) `netctrl.UpdateTransport` привязывает HTTPS и DNS-сокеты к Linux-интерфейсу через `SO_BINDTODEVICE`. Выбор `exit:<id>` разрешается через реестр клиентских выходов, а `iface:<name>` указывает на Linux-имя напрямую. HTTP-соединения через выбранный интерфейс открываются заново для каждого запроса. Для работы интерфейсу нужен маршрут к источникам обновлений и DNS. Транспорт использует существующие таблицы маршрутизации роутера.
+
 ## Пути на роутере
 
 - Конфиги (flash, только через `config.WriteFileAtomic`): `/opt/etc/keenloom/` (`settings.json`, `components.json`, `rci.token`, `modules/<id>/`).

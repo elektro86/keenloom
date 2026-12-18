@@ -7,6 +7,25 @@ import (
 	"strings"
 )
 
+// InterfaceLabels maps the kernel names reported by NDMS to their display names.
+func (m *OpkgTunManager) InterfaceLabels(ctx context.Context) map[string]string {
+	ifaces, _ := m.ListInterfaces(ctx)
+	labels := make(map[string]string, len(ifaces))
+	for id, item := range ifaces {
+		label, _ := item["description"].(string)
+		if label == "" {
+			label = id
+		}
+		labels[canonicalKernelName(id)] = label
+		for _, key := range []string{"system-name", "interface-name"} {
+			if name, _ := item[key].(string); name != "" {
+				labels[name] = label
+			}
+		}
+	}
+	return labels
+}
+
 func (m *OpkgTunManager) ListPolicies(ctx context.Context) ([]PolicyInfo, error) {
 	var raw map[string]struct {
 		Description string `json:"description"`

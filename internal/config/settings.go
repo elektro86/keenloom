@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -15,6 +16,7 @@ const (
 	DefaultFeedURL          = "https://nikpsov.github.io/keenloom"
 	DefaultCoresManifestURL = "https://github.com/nikpsov/keenloom/releases/download/cores-latest/cores-manifest.json"
 	DefaultGitHubRepo       = "nikpsov/keenloom"
+	DefaultUpdateDNS        = "1.1.1.1"
 )
 
 // DefaultCoresPublicKey — base64-кодированный публичный ключ Ed25519 для проверки cores-manifest.json.
@@ -27,8 +29,10 @@ type Settings struct {
 	ListenPort                  int    `json:"listenPort"`
 	FeedURL                     string `json:"feedUrl"`
 	CoresManifestURL            string `json:"coresManifestUrl"`
-	UpdateBranch                string `json:"updateBranch,omitempty"` // "" или "main" = стабильный feed, иначе ветка GitHub
-	GitHubRepo                  string `json:"githubRepo,omitempty"`   // "owner/repo" для списка веток и сборок
+	UpdateBranch                string `json:"updateBranch,omitempty"`     // "" или "main" = стабильный feed, иначе ветка GitHub
+	GitHubRepo                  string `json:"githubRepo,omitempty"`       // "owner/repo" для списка веток и сборок
+	UpdateConnection            string `json:"updateConnection,omitempty"` // "", "exit:<id>" или "iface:<name>"
+	UpdateDNS                   string `json:"updateDns,omitempty"`
 	AutoSnapshotOnUpdate        bool   `json:"autoSnapshotOnUpdate"`
 	AutoSnapshotIncludeBinaries bool   `json:"autoSnapshotIncludeBinaries"`
 }
@@ -56,6 +60,19 @@ func DefaultSettings() Settings {
 }
 
 func (s Settings) Validate() error {
+	if s.UpdateConnection != "" {
+		kind, name, ok := strings.Cut(s.UpdateConnection, ":")
+		if !ok || (kind != "exit" && kind != "iface") || name == "" || len(name) > 128 ||
+			strings.ContainsAny(name, "/\x00\r\n\t") {
+			return fmt.Errorf("некорректное подключение для обновлений")
+		}
+	}
+	if s.UpdateDNS != "" {
+		addr, err := netip.ParseAddr(s.UpdateDNS)
+		if err != nil || addr.IsUnspecified() || addr.IsLoopback() || addr.IsMulticast() || addr.Zone() != "" {
+			return fmt.Errorf("укажите IP-адрес DNS-сервера, доступного через подключение для обновлений")
+		}
+	}
 	if s.ListenPort < 1024 || s.ListenPort > 65535 {
 		return fmt.Errorf("порт Web UI должен быть в диапазоне 1024..65535")
 	}
@@ -238,6 +255,7 @@ func (s *SettingsStore) Update(fn func(*Settings)) (Settings, error) {
 	next.FeedURL = strings.TrimRight(strings.TrimSpace(next.FeedURL), "/")
 	next.CoresManifestURL = strings.TrimSpace(next.CoresManifestURL)
 	next.UpdateBranch = strings.TrimSpace(next.UpdateBranch)
+	next.UpdateDNS = strings.TrimSpace(next.UpdateDNS)
 	next.GitHubRepo = strings.TrimSpace(next.GitHubRepo)
 	if next.GitHubRepo == "" {
 		next.GitHubRepo = DefaultGitHubRepo

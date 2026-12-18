@@ -252,6 +252,8 @@ export interface Settings {
 	updateBranch?: string;
 	githubRepo?: string;
 	autoSnapshotOnUpdate?: boolean;
+	updateConnection?: string;
+	updateDns?: string;
 	autoSnapshotIncludeBinaries?: boolean;
 }
 
