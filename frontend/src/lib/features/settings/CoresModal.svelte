@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, type ComponentInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { ui } from '$lib/ui.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import MoreMenu from '$lib/components/ui/MoreMenu.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
@@ -80,7 +81,16 @@
 	}
 
 	async function handleDelete(c: ComponentInfo, engine: string, role = '') {
-		if (!window.confirm(`Удалить ${role === 'server' ? 'сервер' : role === 'client' ? 'клиент' : 'ядро'} ${engine.toUpperCase()} с накопителя?`)) return;
+		const target = role === 'server' ? 'сервер' : role === 'client' ? 'клиент' : 'ядро';
+		const ok = await ui.confirm({
+			title: `Удалить ${target} ${engine.toUpperCase()}?`,
+			message: role
+				? 'С накопителя будут удалены только файлы выбранной роли. Настройки сохранятся.'
+				: 'С накопителя будут удалены файлы всех установленных ролей этого ядра. Настройки сохранятся.',
+			confirmLabel: 'Удалить',
+			danger: true
+		});
+		if (!ok) return;
 		const key = `${c.id}:${engine}`;
 		busyArtifactKey = key;
 		try {
@@ -202,10 +212,32 @@
 									{:else if r.downloadBytes || core.sizeBytes}· ↓ {formatSizeMB(r.downloadBytes || core.sizeBytes || 0)}{/if}
 								</span>
 							</span>
-							<button type="button" class="kl-btn kl-btn-sm" disabled={artBusy || (!r.installed && core.requiresKeenloomUpdate)}
-								onclick={() => r.installed ? handleDelete(comp, core.engine, r.role) : handleInstall(comp, core.engine, r.role)}>
-								{r.installed ? 'Удалить' : 'Установить'}
-							</button>
+							{#if r.installed}
+								<MoreMenu label="Действия с {r.role === 'server' ? 'сервером' : 'клиентом'} {core.engine}">
+									{#snippet children(close)}
+										<button
+											type="button"
+											class="kl-more-menu-item is-danger"
+											disabled={artBusy}
+											onclick={() => {
+												close();
+												void handleDelete(comp, core.engine, r.role);
+											}}
+										>
+											{r.role === 'server' ? 'Удалить сервер' : 'Удалить клиент'}
+										</button>
+									{/snippet}
+								</MoreMenu>
+							{:else}
+								<button
+									type="button"
+									class="kl-btn kl-btn-sm"
+									disabled={artBusy || core.requiresKeenloomUpdate}
+									onclick={() => void handleInstall(comp, core.engine, r.role)}
+								>
+									Установить
+								</button>
+							{/if}
 						</div>
 					{/each}
 					{#if pct !== undefined}

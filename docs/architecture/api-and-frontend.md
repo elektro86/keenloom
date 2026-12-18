@@ -45,7 +45,7 @@ flowchart LR
 |---|---|
 | `frontend/src/routes/+layout.svelte` + `lib/components/layout/` | Тонкая оболочка + `LoginScreen`, `Topbar`, `Sidebar`, `ToastHost`, `PageHeader`, глобальный `ConfirmDialog` |
 | `frontend/src/routes/+page.svelte` | «Обзор системы»: карточки роутера, активные выходы, сводка модулей |
-| `frontend/src/routes/settings/+page.svelte` + `lib/features/settings/` | 6 вкладок (`GeneralTab`, `ComponentsTab`, `UpdatesTab`, `BackupsTab`, `AccessTab`, `SystemTab`) + `ChangelogModal` (`changelog.ts`), `CoresModal`, `BackupExportModal`, `BackupRestoreModal` и общий `LiveLogModal` |
+| `frontend/src/routes/settings/+page.svelte` + `lib/features/settings/` | 6 вкладок (`GeneralTab`, `ComponentsTab`, `UpdatesTab`, `BackupsTab`, `AccessTab`, `SystemTab`) + `ChangelogModal` (`changelog.ts`), `CoresModal` (удаление ядра и отдельных ролей через соответствующие `MoreMenu` с подтверждением), `BackupExportModal`, `BackupRestoreModal` и общий `LiveLogModal` |
 | `frontend/src/routes/hub/+page.svelte` + `lib/features/hub/` | Выбор роли, карточки Хаба и Узла. Компоненты `HubFormModal`, `HubNodeModal`, `SpokeFormModal`, `InviteModal`, `SubnetList`, `RemoteAdminLinks`, `asc.ts` и общий `LiveLogModal` |
 | `frontend/src/routes/vk-turn/*/+page.svelte` + `lib/features/vkturn/` | Формы `ServerFormModal`, `ServerUserModal`, `ClientFormModal`, а также `UserLinkModal`, `VkQrModal`, `AccountImportModal`, `helpers.ts` и общий `LiveLogModal` |
 | `frontend/src/app.css` + `frontend/src/styles/` | Модульные стили (`tokens.css` с `@theme inline`, `base.css`, `forms.css`, `components.css`), светлая/тёмная темы и мобильные медиа-запросы |
