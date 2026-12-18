@@ -59,6 +59,11 @@ func (m *Manager) Register(mod Module) {
 
 	if m.pctx.Cores != nil && len(desc.ArtifactIDs) > 0 {
 		m.pctx.Cores.RegisterKnown(desc.ArtifactIDs...)
+		if guard, ok := mod.(interface {
+			CheckCoreRemoval(PlatformContext, string, string) error
+		}); ok {
+			m.pctx.Cores.CheckRemoval = func(engine, role string) error { return guard.CheckCoreRemoval(m.pctx, engine, role) }
+		}
 	}
 }
 
@@ -205,11 +210,12 @@ func (m *Manager) InstallWithArtifacts(ctx context.Context, id string, artifacts
 		if err := m.ensureManifestLoaded(ctx); err != nil {
 			return ComponentView{}, err
 		}
-		for _, eng := range artifacts {
+		for _, item := range artifacts {
+			eng, role, _ := strings.Cut(item, ":")
 			if !hasArtifact(desc, eng) {
 				return ComponentView{}, fmt.Errorf("артефакт %q не относится к компоненту %q", eng, id)
 			}
-			if _, err := m.pctx.Cores.InstallFromManifest(ctx, eng, func(pct int) {
+			if _, err := m.pctx.Cores.InstallRoles(ctx, eng, role, func(pct int) {
 				if m.pctx.PublishEvent != nil {
 					m.pctx.PublishEvent("core.progress", map[string]any{"componentId": id, "engine": eng, "percent": pct})
 				}
@@ -239,7 +245,7 @@ func (m *Manager) InstallWithArtifacts(ctx context.Context, id string, artifacts
 }
 
 // InstallArtifact скачивает и устанавливает (или обновляет) конкретное ядро компонента.
-func (m *Manager) InstallArtifact(ctx context.Context, compID, engine string) (cores.InstalledMeta, error) {
+func (m *Manager) InstallArtifact(ctx context.Context, compID, engine, role string) (cores.InstalledMeta, error) {
 	desc, err := m.validateArtifactOwner(compID, engine)
 	if err != nil {
 		return cores.InstalledMeta{}, err
@@ -250,7 +256,7 @@ func (m *Manager) InstallArtifact(ctx context.Context, compID, engine string) (c
 	if err := m.ensureManifestLoaded(ctx); err != nil {
 		return cores.InstalledMeta{}, err
 	}
-	meta, err := m.pctx.Cores.InstallFromManifest(ctx, engine, func(pct int) {
+	meta, err := m.pctx.Cores.InstallRoles(ctx, engine, role, func(pct int) {
 		if m.pctx.PublishEvent != nil {
 			m.pctx.PublishEvent("core.progress", map[string]any{"componentId": desc.ID, "engine": engine, "percent": pct})
 		}
@@ -279,14 +285,14 @@ func (m *Manager) UploadArtifact(_ context.Context, compID, engine string, r io.
 }
 
 // DeleteArtifact удаляет бинарники конкретного ядра компонента.
-func (m *Manager) DeleteArtifact(_ context.Context, compID, engine string) error {
+func (m *Manager) DeleteArtifact(_ context.Context, compID, engine, role string) error {
 	if _, err := m.validateArtifactOwner(compID, engine); err != nil {
 		return err
 	}
 	if m.pctx.Cores == nil {
 		return errors.New("менеджер ядер не инициализирован")
 	}
-	if err := m.pctx.Cores.Delete(engine); err != nil {
+	if err := m.pctx.Cores.DeleteRole(engine, role); err != nil {
 		return err
 	}
 	m.emitChanged()
@@ -385,7 +391,7 @@ func (m *Manager) Uninstall(ctx context.Context, id string, purgeData bool) (Com
 	desc := mm.mod.Descriptor()
 	if m.pctx.Cores != nil {
 		for _, art := range desc.ArtifactIDs {
-			_ = m.pctx.Cores.Delete(art)
+			_ = m.pctx.Cores.Purge(art)
 		}
 	}
 

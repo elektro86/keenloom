@@ -65,7 +65,7 @@ bash scripts/build-opkg-index.sh dist/ipk dist/site
 ### Протокольные ядра
 
 1. В PR от `check-upstream.yml` проверьте `dry-run-build-cores`, изменения CLI и форматов ссылок. Бот меняет `revision`. Проверьте `version` и `minKeenloomVersion` в [манифесте](engines-specs/manifest.json) вручную. Если минимум не указан, `cores.yml` использует последний релизный тег пакета.
-2. Запустите `bash scripts/build-cores.sh all` на Linux. Скрипт применяет патчи в порядке имён и запускает тесты `TestKeenloom` из `./server`. Проверьте сохранение привязок и счётчиков при остановке. После вывода `[СТАТ]` файл `server.log` не должен появляться или изменяться.
+2. Запустите `bash scripts/build-cores.sh all` на Linux. Для каждой архитектуры проверьте через `tar -tzf` полный архив и варианты `-server.tar.gz` и `-client.tar.gz`. Клиент MRTT включает `mdtt-client`. Скрипт применяет патчи в порядке имён и запускает тесты `TestKeenloom` из `./server`. Проверьте сохранение привязок и счётчиков при остановке. После вывода `[СТАТ]` файл `server.log` не должен появляться или изменяться.
 3. Подготовьте раздел `[cores-YYYYMMDD] — YYYY-MM-DD` в [журнале ядер](engines-specs/CHANGELOG.md) и оставьте пустой `[Unreleased]`. После слияния в `main` отправьте тег `cores-YYYYMMDD`.
 
 Для настройки подписи выполните `go run ./cmd/sign-manifest -keygen`. Закрытый ключ храните в секрете GitHub Actions `CORES_ED25519_PRIVATE_KEY`, публичный задайте в `config.DefaultCoresPublicKey`. Без секрета workflow публикует неподписанный манифест.

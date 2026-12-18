@@ -85,7 +85,9 @@
 		}
 		const sel: Record<string, boolean> = {};
 		for (const core of comp.cores) {
-			sel[core.engine] = true;
+			if (core.roles) {
+				for (const r of core.roles) sel[core.engine + ':' + r.role] = !core.requiresKeenloomUpdate;
+			} else sel[core.engine] = !core.requiresKeenloomUpdate;
 		}
 		selectedArtifacts = sel;
 		installWizardId = comp.id;
@@ -305,8 +307,28 @@
 					{#if !comp.installed && installWizardId === comp.id && comp.cores && comp.cores.length > 0}
 						<div class="p-3 rounded-md border border-border bg-surface-2 flex flex-col gap-2">
 							<div class="text-[13px] font-semibold">Выберите ядра для установки</div>
+							{#if comp.cores[0].freeBytes !== undefined}
+								<div class="text-[12px] text-muted">Свободно на накопителе · {comp.cores[0].freeBytes ? formatSizeMB(comp.cores[0].freeBytes) : '0 МБ'}</div>
+							{/if}
 							<div class="flex flex-col gap-1.5">
 								{#each comp.cores as core (core.engine)}
+									{#if core.roles}
+										<div class="p-2 rounded border border-border bg-surface text-[13px]">
+											<strong class="uppercase">{core.engine}</strong>
+											<span class="text-muted">{core.latestVersion ?? core.arch}</span>
+											{#if core.requiresKeenloomUpdate}Нужен Keenloom ≥ {core.minKeenloomVersion}{/if}
+											{#each core.roles as r}
+												<label class="flex items-center gap-2 py-1 cursor-pointer">
+													<input type="checkbox" bind:checked={selectedArtifacts[core.engine + ':' + r.role]} disabled={busy || core.requiresKeenloomUpdate} />
+													{r.role === 'server' ? 'Сервер' : 'Клиент'}
+													{#if r.downloadBytes}<span class="ml-auto text-muted">↓ {formatSizeMB(r.downloadBytes)}</span>{/if}
+												</label>
+											{/each}
+											{#if core.sizeBytes && (!core.roles[0]?.downloadBytes || (selectedArtifacts[core.engine + ':server'] && selectedArtifacts[core.engine + ':client']))}
+												<span class="text-muted">Общий архив ↓ {formatSizeMB(core.sizeBytes)}</span>
+											{/if}
+										</div>
+									{:else}
 									<label class="flex items-center justify-between gap-3 p-2 rounded border border-border bg-surface text-[13px] cursor-pointer">
 										<span class="flex items-center gap-2">
 											<input
@@ -329,6 +351,7 @@
 											{core.sizeBytes ? formatSizeMB(core.sizeBytes) : core.arch}
 										</span>
 									</label>
+									{/if}
 									{#if app.coreProgress[core.engine] !== undefined}
 										<div class="w-full h-1.5 rounded-full overflow-hidden bg-input">
 											<div class="h-full transition-all duration-200 bg-accent" style="width: {app.coreProgress[core.engine]}%;"></div>
@@ -342,9 +365,12 @@
 									class="kl-btn kl-btn-sm kl-btn-primary"
 									disabled={busy}
 									onclick={() => {
-										const chosen = Object.entries(selectedArtifacts)
-											.filter(([, checked]) => checked)
-											.map(([eng]) => eng);
+										const chosen = (comp.cores ?? []).flatMap(({ engine, roles, requiresKeenloomUpdate }) => {
+											if (requiresKeenloomUpdate) return [];
+											if (!roles) return selectedArtifacts[engine] ? [engine] : [];
+											const keys = roles.map(r => engine + ':' + r.role).filter(k => selectedArtifacts[k]);
+											return keys.length === roles.length ? [engine] : keys;
+										});
 										void installComp(comp, chosen);
 									}}
 								>

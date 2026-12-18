@@ -56,7 +56,7 @@ func (h *coreHandlers) Install(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "неизвестное ядро VK TURN: "+eng, "BAD_ENGINE")
 		return
 	}
-	meta, err := h.mgr.InstallFromManifest(r.Context(), eng, func(pct int) {
+	meta, err := h.mgr.InstallRoles(r.Context(), eng, r.URL.Query().Get("role"), func(pct int) {
 		if h.publish != nil {
 			h.publish("core.progress", map[string]any{"engine": eng, "percent": pct})
 		}
@@ -101,7 +101,7 @@ func (h *coreHandlers) Delete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "неизвестное ядро VK TURN: "+eng, "BAD_ENGINE")
 		return
 	}
-	if err := h.mgr.Delete(eng); err != nil {
+	if err := h.mgr.DeleteRole(eng, r.URL.Query().Get("role")); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error(), "DELETE_ERROR")
 		return
 	}

@@ -292,6 +292,8 @@ export interface AccountMeta {
 }
 
 export interface CoreStatus {
+	freeBytes?: number;
+	roles?: { role: 'server' | 'client'; installed: boolean; installedBytes: number; downloadBytes?: number }[];
 	engine: string;
 	arch: string;
 	installed: boolean;

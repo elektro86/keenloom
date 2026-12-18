@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/config"
+	"github.com/nikpsov/keenloom/internal/diskspace"
 )
 
 const (
@@ -142,13 +143,13 @@ type EnvironmentProvider interface {
 // Options задаёт зависимости Manager.
 type Options struct {
 	Paths         config.Paths
-	CoresDir      string                        // каталог протокольных ядер (/opt/lib/keenloom/cores)
-	BinaryPath    string                        // путь к бинарнику keenloom (/opt/bin/keenloom)
-	Env           EnvironmentProvider           // метаданные окружения
-	BeforeRestore func(ctx context.Context)     // вызывается перед подменой файлов (остановка модулей)
-	StagingDir    string                        // опционально; по умолчанию os.TempDir()/keenloom-backup-stage
-	DiskFreeFn    func(dir string) (uint64, bool) // опционально для тестов; по умолчанию availableDiskBytes
-	Now           func() time.Time              // опционально для тестов
+	CoresDir      string                          // каталог протокольных ядер (/opt/lib/keenloom/cores)
+	BinaryPath    string                          // путь к бинарнику keenloom (/opt/bin/keenloom)
+	Env           EnvironmentProvider             // метаданные окружения
+	BeforeRestore func(ctx context.Context)       // вызывается перед подменой файлов (остановка модулей)
+	StagingDir    string                          // опционально; по умолчанию os.TempDir()/keenloom-backup-stage
+	DiskFreeFn    func(dir string) (uint64, bool) // опционально для тестов; по умолчанию diskspace.Available
+	Now           func() time.Time                // опционально для тестов
 }
 
 type stagedArchive struct {
@@ -180,7 +181,7 @@ func NewManager(opts Options) *Manager {
 	}
 	diskFreeFn := opts.DiskFreeFn
 	if diskFreeFn == nil {
-		diskFreeFn = availableDiskBytes
+		diskFreeFn = diskspace.Available
 	}
 	return &Manager{
 		paths:         opts.Paths,

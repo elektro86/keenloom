@@ -69,7 +69,7 @@ func (h *ComponentHandlers) InstallArtifact(w http.ResponseWriter, r *http.Reque
 	}
 	id := r.PathValue("id")
 	engine := r.PathValue("engine")
-	meta, err := h.mgr.InstallArtifact(r.Context(), id, engine)
+	meta, err := h.mgr.InstallArtifact(r.Context(), id, engine, r.URL.Query().Get("role"))
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, components.ErrNotFound) {
@@ -120,7 +120,7 @@ func (h *ComponentHandlers) DeleteArtifact(w http.ResponseWriter, r *http.Reques
 	}
 	id := r.PathValue("id")
 	engine := r.PathValue("engine")
-	if err := h.mgr.DeleteArtifact(r.Context(), id, engine); err != nil {
+	if err := h.mgr.DeleteArtifact(r.Context(), id, engine, r.URL.Query().Get("role")); err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, components.ErrNotFound) {
 			status = http.StatusNotFound

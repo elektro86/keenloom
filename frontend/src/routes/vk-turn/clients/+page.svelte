@@ -29,7 +29,7 @@
 
 	/** Вычисляет отображаемые метаданные клиента один раз на элемент (используется и в desktop, и в mobile). */
 	function clientMeta(c: InstanceView) {
-		const coreReady = isCoreInstalled(c.engine);
+		const coreReady = isCoreInstalled(c.engine, 'client');
 		const workers = Number(c.config?.workers ?? archDefaultWorkers());
 		const transport = String(c.config?.turnTransport ?? 'udp').toUpperCase();
 		const obfsRaw = String(c.config?.obfs ?? '');
@@ -317,7 +317,7 @@
 
 				{#if !m.coreReady}
 					<div class="px-4 py-2 border-t border-border bg-warn-soft text-warn text-[12.5px] flex items-center justify-between gap-2 flex-wrap">
-						<span>Ядро <strong class="uppercase">{c.engine}</strong> не установлено — включение недоступно.</span>
+						<span>Клиент <strong class="uppercase">{c.engine}</strong> не установлен — включение недоступно.</span>
 						<a href="/settings?tab=components" class="underline font-semibold text-warn">Установить в Компонентах →</a>
 					</div>
 				{/if}

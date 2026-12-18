@@ -57,9 +57,9 @@ export const systemApi = {
 		request<ComponentInfo>(`/api/components/${encodeURIComponent(id)}/enable`, { method: 'POST' }),
 	disableComponent: (id: string) =>
 		request<ComponentInfo>(`/api/components/${encodeURIComponent(id)}/disable`, { method: 'POST' }),
-	installComponentArtifact: (id: string, engine: string) =>
+	installComponentArtifact: (id: string, engine: string, role = '') =>
 		request<unknown>(
-			`/api/components/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(engine)}/install`,
+			`/api/components/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(engine)}/install${role ? `?role=${role}` : ''}`,
 			{ method: 'POST' }
 		),
 	uploadComponentArtifact: (id: string, engine: string, file: File) => {
@@ -70,9 +70,9 @@ export const systemApi = {
 			fd
 		);
 	},
-	deleteComponentArtifact: (id: string, engine: string) =>
+	deleteComponentArtifact: (id: string, engine: string, role = '') =>
 		request<{ success: boolean }>(
-			`/api/components/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(engine)}`,
+			`/api/components/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(engine)}${role ? `?role=${role}` : ''}`,
 			{ method: 'DELETE' }
 		),
 

@@ -280,7 +280,7 @@
 					? 0
 					: Number(s.config?.directPort || dtlsPort + 2)}
 			{@const rawPort = Number(s.config?.rawPort || dtlsPort + 3)}
-			{@const coreReady = isCoreInstalled(s.engine)}
+			{@const coreReady = isCoreInstalled(s.engine, 'server')}
 			{@const srvPres = s.runtime.state === 'up' ? presence[s.id] : undefined}
 			{@const extHost = String(s.config?.externalHost ?? '').trim()}
 			{@const srvSubnet = String(s.config?.subnet ?? '').trim()}
@@ -424,7 +424,7 @@
 
 				{#if !coreReady}
 					<div class="px-4 py-2 border-t border-border bg-warn-soft text-warn text-[12.5px] flex items-center justify-between gap-2 flex-wrap">
-						<span>Ядро <strong class="uppercase">{s.engine}</strong> не установлено — запуск сервера недоступен.</span>
+						<span>Сервер <strong class="uppercase">{s.engine}</strong> не установлен — запуск сервера недоступен.</span>
 						<a href="/settings?tab=components" class="underline font-semibold text-warn">Установить в Компонентах →</a>
 					</div>
 				{/if}

@@ -25,15 +25,15 @@
 
 	let busyArtifactKey = $state<string | null>(null);
 
-	async function handleInstall(c: ComponentInfo, engine: string) {
+	async function handleInstall(c: ComponentInfo, engine: string, role = '') {
 		const key = `${c.id}:${engine}`;
 		const prevCore = c.cores?.find((cr) => cr.engine === engine);
 		const wasInstalled = Boolean(prevCore?.installed);
 		const hadUpdate = Boolean(prevCore?.updateAvailable);
-		const needsRestartHint = wasInstalled || (c.summary?.activeCount ?? 0) > 0;
+		const needsRestartHint = wasInstalled && (!role || hadUpdate);
 		busyArtifactKey = key;
 		try {
-			await api.installComponentArtifact(c.id, engine);
+			await api.installComponentArtifact(c.id, engine, role);
 			await app.refreshComponents();
 			if (needsRestartHint) {
 				onMarkRestartHint(c.id, engine);
@@ -79,14 +79,16 @@
 		}
 	}
 
-	async function handleDelete(c: ComponentInfo, engine: string) {
+	async function handleDelete(c: ComponentInfo, engine: string, role = '') {
+		if (!window.confirm(`Удалить ${role === 'server' ? 'сервер' : role === 'client' ? 'клиент' : 'ядро'} ${engine.toUpperCase()} с накопителя?`)) return;
 		const key = `${c.id}:${engine}`;
 		busyArtifactKey = key;
 		try {
-			await api.deleteComponentArtifact(c.id, engine);
-			onClearRestartHint(c.id, engine);
+			await api.deleteComponentArtifact(c.id, engine, role);
+			const core = c.cores?.find(item => item.engine === engine);
+			if (!role || !core?.roles?.some(r => r.role !== role && r.installed)) onClearRestartHint(c.id, engine);
 			await app.refreshComponents();
-			app.notify(`Ядро ${engine.toUpperCase()} удалено`);
+			app.notifySuccess(role ? 'Роль удалена' : `Ядро ${engine.toUpperCase()} удалено`);
 		} catch (err) {
 			app.notifyError(getErrorMessage(err, `Ошибка удаления ядра ${engine}`));
 		} finally {
@@ -105,10 +107,10 @@
 		<div class="p-5 flex flex-col">
 			{#each comp.cores ?? [] as core, idx (core.engine)}
 				{@const artKey = `${comp.id}:${core.engine}`}
-				{@const artBusy = busyArtifactKey === artKey}
+				{@const artBusy = busyArtifactKey !== null}
 				{@const pct = app.coreProgress[core.engine]}
 				<div class="flex flex-col gap-2 {idx > 0 ? 'pt-3.5 mt-3.5 border-t border-border' : ''}">
-					<div class="flex items-center justify-between gap-3">
+					<div class="flex items-center justify-between gap-3 flex-wrap">
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-2 min-w-0 flex-wrap">
 								<span
@@ -124,7 +126,7 @@
 								{/if}
 							</div>
 							<div class="text-[12px] mono mt-0.5 pl-[17px] truncate text-muted">
-								{core.installed ? (core.version || 'Установлено') : 'Не установлено'} · {core.sizeBytes ? formatSizeMB(core.sizeBytes) : core.arch}
+								{core.installed ? (core.version || 'Установлено') : 'Не установлено'} · {core.arch}
 							</div>
 						</div>
 
@@ -135,10 +137,10 @@
 								disabled={artBusy || core.requiresKeenloomUpdate}
 								onclick={() => void handleInstall(comp, core.engine)}
 							>
-								{#if artBusy}
+								{#if busyArtifactKey === artKey}
 									Установка…
 								{:else if !core.installed}
-									Установить
+									{core.roles ? 'Установить оба' : 'Установить'}
 								{:else if core.updateAvailable}
 									Обновить
 								{:else}
@@ -191,6 +193,21 @@
 						</div>
 					</div>
 
+					{#each core.roles ?? [] as r}
+						<div class="flex items-center justify-between gap-2 flex-wrap pl-4 text-[13px]">
+							<span>{r.role === 'server' ? 'Сервер' : 'Клиент'}
+								<span class="text-muted">
+									{#if r.installed}· на диске {formatSizeMB(r.installedBytes)}
+									{:else if core.installed && core.updateAvailable && core.sizeBytes}· общее обновление ↓ {formatSizeMB(core.sizeBytes)}
+									{:else if r.downloadBytes || core.sizeBytes}· ↓ {formatSizeMB(r.downloadBytes || core.sizeBytes || 0)}{/if}
+								</span>
+							</span>
+							<button type="button" class="kl-btn kl-btn-sm" disabled={artBusy || (!r.installed && core.requiresKeenloomUpdate)}
+								onclick={() => r.installed ? handleDelete(comp, core.engine, r.role) : handleInstall(comp, core.engine, r.role)}>
+								{r.installed ? 'Удалить' : 'Установить'}
+							</button>
+						</div>
+					{/each}
 					{#if pct !== undefined}
 						<div class="flex flex-col gap-1">
 							<div class="w-full h-1.5 rounded-full overflow-hidden bg-input">
@@ -202,6 +219,9 @@
 				</div>
 			{/each}
 
+			{#if comp.cores?.[0]?.freeBytes !== undefined}
+				<div class="mt-4 text-muted text-[12px]">Свободно на накопителе · {comp.cores[0].freeBytes ? formatSizeMB(comp.cores[0].freeBytes) : '0 МБ'}. Стрелка ↓ обозначает размер загрузки.</div>
+			{/if}
 			{#if restartHintEngines.length > 0}
 				<div
 					class="mt-4 p-3 rounded-md border flex items-center justify-between gap-2 flex-wrap text-[12px] bg-warn-soft text-warn"

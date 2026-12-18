@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RoleInstall from './RoleInstall.svelte';
 	import { untrack } from 'svelte';
 	import {
 		api,
@@ -340,6 +341,7 @@
 		<div class="kl-dialog-body">
 			{#if tab === 'main'}
 				<div id="srv-panel-main" role="tabpanel" class="flex flex-col gap-3.5">
+					<RoleInstall {engine} role="server" />
 					<div class="kl-section">
 						<div class="kl-section-head">
 							<span class="kl-section-title">Общее и доступ</span>

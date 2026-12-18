@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RoleInstall from './RoleInstall.svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import {
 		api,
@@ -355,7 +356,7 @@
 				});
 				app.notifySuccess('Настройки клиента обновлены');
 			} else if (decoded) {
-				const coreReady = isCoreInstalled(decoded.engine);
+				const coreReady = isCoreInstalled(decoded.engine, 'client');
 				await api.createInstance({
 					name: name.trim() || decoded.name || 'client',
 					role: 'client',
@@ -468,6 +469,7 @@
 			<div class="kl-dialog-body">
 				{#if tab === 'main'}
 					<div id="cli-panel-main" role="tabpanel" class="flex flex-col gap-3.5">
+					<RoleInstall {engine} role="client" />
 						{#if !isEdit && decoded}
 							<div class="px-3.5 py-2.5 rounded-lg border border-accent-border bg-accent-soft flex items-center justify-between gap-3">
 								<div class="min-w-0">

@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -172,5 +173,110 @@ func TestRefreshManifestWithFallback(t *testing.T) {
 	// 3. Невалидная подпись Ed25519 на primary НЕ должна молча откатываться.
 	if _, _, err := mgr.RefreshManifestWithFallback(context.Background(), srv.URL+"/branch-bad-sig/cores-manifest.json", srv.URL+"/cores-latest/cores-manifest.json"); err == nil {
 		t.Fatalf("expected signature verification error, got nil")
+	}
+}
+
+func TestRoleLifecycle(t *testing.T) {
+	for _, engine := range []string{"mrtt", "qwdtt"} {
+		t.Run(engine, func(t *testing.T) {
+			server, client := engine+"-server", engine+"-client"
+			files := map[string][]byte{server: []byte("srv"), client: []byte("cli")}
+			if engine == "mrtt" {
+				files["mdtt-client"] = []byte("dns")
+			}
+			full := makeTestTarGz(t, files)
+			delete(files, server)
+			archives := map[string][]byte{"/full": full, "/client": makeTestTarGz(t, files), "/server": makeTestTarGz(t, map[string][]byte{server: []byte("srv")})}
+			requests := make(chan string, 10)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests <- r.URL.Path
+				_, _ = w.Write(archives[r.URL.Path])
+			}))
+			defer srv.Close()
+			mgr := NewManager(t.TempDir(), "arch", "", srv.Client())
+			arts := map[string]ArchArtifact{}
+			add := func(key, path string) {
+				hash := sha256.Sum256(archives[path])
+				arts[key] = ArchArtifact{URL: srv.URL + path, SHA256: hex.EncodeToString(hash[:]), Size: int64(len(archives[path]))}
+			}
+			add("arch", "/full")
+			entry := EngineManifestEntry{Version: "1", Artifacts: arts, Binaries: append(names(engine, "client"), server)}
+			mgr.manifest = &Manifest{Engines: map[string]EngineManifestEntry{engine: entry}}
+			install := func(role, path string) {
+				t.Helper()
+				if _, err := mgr.InstallRoles(t.Context(), engine, role, nil); err != nil {
+					t.Fatal(err)
+				}
+				if got := <-requests; got != path {
+					t.Fatalf("downloaded %s instead of %s", got, path)
+				}
+			}
+			check := func(s, c bool) {
+				t.Helper()
+				if mgr.HasBinary(engine, server) != s || mgr.HasBinary(engine, client) != c || mgr.HasBinary(engine, "mdtt-client") != (engine == "mrtt" && c) {
+					t.Fatal(mgr.ListStatusFor([]string{engine}))
+				}
+			}
+			if _, err := mgr.InstallRoles(t.Context(), engine, "unknown", nil); err == nil {
+				t.Fatal("accepted invalid role")
+			}
+			install("server", "/full")
+			check(true, false)
+			add("arch/server", "/server")
+			add("arch/client", "/client")
+			install("", "/server")
+			check(true, false)
+			install("client", "/client")
+			check(true, true)
+			st := mgr.ListStatusFor([]string{engine})[0]
+			if st.Roles[0].InstalledBytes != 3 || st.Roles[1].InstalledBytes != int64(3*len(files)) {
+				t.Fatal(st)
+			}
+			mgr.CheckRemoval = func(_, role string) error {
+				if role == "client" {
+					return errors.New("in use")
+				}
+				return nil
+			}
+			if mgr.Delete(engine) == nil || mgr.DeleteRole(engine, "client") == nil {
+				t.Fatal("removed configured client")
+			}
+			if err := mgr.DeleteRole(engine, "server"); err != nil {
+				t.Fatal(err)
+			}
+			check(false, true)
+			install("", "/client")
+			check(false, true)
+			entry.Version = "2"
+			mgr.manifest.Engines[engine] = entry
+			install("server", "/full")
+			check(true, true)
+			if _, err := mgr.InstallFromTarGz(engine, "manual", "", "", bytes.NewReader(archives["/client"])); err == nil {
+				t.Fatal("lost server on partial upload")
+			}
+			check(true, true)
+			mgr.CheckRemoval = nil
+			if err := mgr.DeleteRole(engine, "client"); err != nil {
+				t.Fatal(err)
+			}
+			check(true, false)
+			add("arch/server", "/client")
+			if _, err := mgr.InstallRoles(t.Context(), engine, "server", nil); err == nil {
+				t.Fatal("accepted wrong archive")
+			}
+			check(true, false)
+			if err := mgr.DeleteRole(engine, "server"); err != nil {
+				t.Fatal(err)
+			}
+			check(false, false)
+			if _, err := mgr.InstallFromTarGz(engine, "manual", "", "", bytes.NewReader(archives["/client"])); err != nil {
+				t.Fatal(err)
+			}
+			check(false, true)
+			if _, err := mgr.InstallFromTarGz(engine, "manual", "", "", bytes.NewReader(full)); err != nil {
+				t.Fatal(err)
+			}
+			check(false, true)
+		})
 	}
 }

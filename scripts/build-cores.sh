@@ -59,6 +59,17 @@ build_go_bin() {
     (cd "$src_dir" && env "${go_env[@]}" go build -trimpath -ldflags="-s -w -buildid=" -o "$out_file" "$pkg")
 }
 
+package_core() {
+    local engine="$1" arch="$2" stage="$3"
+    local client=("$engine-client")
+    if [ "$engine" = mrtt ]; then client+=(mdtt-client); fi
+    local prefix="$OUT_DIR/keenloom-core-$engine-$arch"
+    local opts=(--format=ustar --numeric-owner --owner=0 --group=0 -C "$stage")
+    tar "${opts[@]}" -czf "$prefix.tar.gz" "$engine-server" "${client[@]}"
+    tar "${opts[@]}" -czf "$prefix-server.tar.gz" "$engine-server"
+    tar "${opts[@]}" -czf "$prefix-client.tar.gz" "${client[@]}"
+}
+
 build_mrtt() {
     local repo branch rev dir
     repo="$(spec_field mrtt repo)"
@@ -76,8 +87,7 @@ build_mrtt() {
         build_go_bin "$dir" "./server" "$ARCH" "$stage/mrtt-server"
         build_go_bin "$dir/go_client" "." "$ARCH" "$stage/mrtt-client"
         build_go_bin "$dir/mdtt" "./cmd/client" "$ARCH" "$stage/mdtt-client"
-        tar --format=ustar --numeric-owner --owner=0 --group=0 -C "$stage" \
-            -czf "$OUT_DIR/keenloom-core-mrtt-${ARCH}.tar.gz" mrtt-server mrtt-client mdtt-client
+        package_core mrtt "$ARCH" "$stage"
     done
 }
 
@@ -111,9 +121,9 @@ build_qwdtt() {
         cli_pkg="./client.go"
     fi
 
-    if [ -z "$srv_pkg" ] && [ -z "$cli_pkg" ]; then
-        echo "WARN: qwdtt Go targets not found in ${repo}@${rev}; skipping qwdtt" >&2
-        return 0
+    if [ -z "$srv_pkg" ] || [ -z "$cli_pkg" ]; then
+        echo "ERROR: missing qwdtt client or server in ${repo}@${rev}" >&2
+        return 1
     fi
 
     # Upstream proxy-turn-vk-android может не коммитить go.sum в go_client/
@@ -127,17 +137,9 @@ build_qwdtt() {
     for ARCH in aarch64-3.10 mipsel-3.4 mips-3.4; do
         local stage="$WORK_DIR/stage-qwdtt-$ARCH"
         mkdir -p "$stage"
-        local files=()
-        if [ -n "$srv_pkg" ]; then
-            build_go_bin "$srv_dir" "$srv_pkg" "$ARCH" "$stage/qwdtt-server"
-            files+=(qwdtt-server)
-        fi
-        if [ -n "$cli_pkg" ]; then
-            build_go_bin "$cli_dir" "$cli_pkg" "$ARCH" "$stage/qwdtt-client"
-            files+=(qwdtt-client)
-        fi
-        tar --format=ustar --numeric-owner --owner=0 --group=0 -C "$stage" \
-            -czf "$OUT_DIR/keenloom-core-qwdtt-${ARCH}.tar.gz" "${files[@]}"
+        build_go_bin "$srv_dir" "$srv_pkg" "$ARCH" "$stage/qwdtt-server"
+        build_go_bin "$cli_dir" "$cli_pkg" "$ARCH" "$stage/qwdtt-client"
+        package_core qwdtt "$ARCH" "$stage"
     done
 }
 

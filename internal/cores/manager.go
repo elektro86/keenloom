@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/config"
+	"github.com/nikpsov/keenloom/internal/diskspace"
 	"github.com/nikpsov/keenloom/internal/version"
 )
 
@@ -37,28 +39,32 @@ type InstalledMeta struct {
 }
 
 type CoreStatus struct {
-	Engine                 string   `json:"engine"`
-	Arch                   string   `json:"arch"`
-	Installed              bool     `json:"installed"`
-	Version                string   `json:"version,omitempty"`
-	LatestVersion          string   `json:"latestVersion,omitempty"`
-	UpdateAvailable        bool     `json:"updateAvailable"`
-	MinKeenloomVersion     string   `json:"minKeenloomVersion,omitempty"`
-	RequiresKeenloomUpdate bool     `json:"requiresKeenloomUpdate,omitempty"`
-	Notes                  string   `json:"notes,omitempty"`
-	Binaries               []string `json:"binaries"`
-	SizeBytes              int64    `json:"sizeBytes,omitempty"`
+	Engine                 string       `json:"engine"`
+	Arch                   string       `json:"arch"`
+	Installed              bool         `json:"installed"`
+	Version                string       `json:"version,omitempty"`
+	LatestVersion          string       `json:"latestVersion,omitempty"`
+	UpdateAvailable        bool         `json:"updateAvailable"`
+	MinKeenloomVersion     string       `json:"minKeenloomVersion,omitempty"`
+	RequiresKeenloomUpdate bool         `json:"requiresKeenloomUpdate,omitempty"`
+	Notes                  string       `json:"notes,omitempty"`
+	Binaries               []string     `json:"binaries"`
+	FreeBytes              *uint64      `json:"freeBytes,omitempty"`
+	Roles                  []RoleStatus `json:"roles,omitempty"`
+	SizeBytes              int64        `json:"sizeBytes,omitempty"`
 }
 
 type Manager struct {
-	mu          sync.RWMutex
-	baseDir     string
-	arch        string
-	pubKeyB64   string
-	httpClient  *http.Client
-	manifest    *Manifest
-	manifestURL string
-	known       []string
+	operations   sync.Mutex
+	CheckRemoval func(engine, role string) error
+	mu           sync.RWMutex
+	baseDir      string
+	arch         string
+	pubKeyB64    string
+	httpClient   *http.Client
+	manifest     *Manifest
+	manifestURL  string
+	known        []string
 }
 
 func NewManager(baseDir, arch, pubKeyB64 string, httpClient *http.Client) *Manager {
@@ -181,6 +187,10 @@ func (m *Manager) ListStatusFor(engines []string) []CoreStatus {
 	manifest := m.manifest
 	m.mu.RUnlock()
 
+	free, hasFree := diskspace.Available(m.baseDir)
+	if !hasFree {
+		free, hasFree = diskspace.Available(filepath.Dir(m.baseDir))
+	}
 	out := make([]CoreStatus, 0, len(engines))
 	for _, eng := range engines {
 		st := CoreStatus{Engine: eng, Arch: m.arch}
@@ -208,12 +218,25 @@ func (m *Manager) ListStatusFor(engines []string) []CoreStatus {
 				}
 			}
 		}
+		st.Roles = m.roleStatus(eng, manifest)
+		if hasFree {
+			st.FreeBytes = &free
+		}
 		out = append(out, st)
 	}
 	return out
 }
 
 func (m *Manager) InstallFromManifest(ctx context.Context, engine string, onProgress func(pct int)) (InstalledMeta, error) {
+	return m.InstallRoles(ctx, engine, "", onProgress)
+}
+
+func (m *Manager) InstallRoles(ctx context.Context, engine, role string, onProgress func(int)) (InstalledMeta, error) {
+	m.operations.Lock()
+	defer m.operations.Unlock()
+	if !isSafeName(engine) || !validRole(engine, role) {
+		return InstalledMeta{}, errors.New("неизвестное ядро или роль")
+	}
 	m.mu.RLock()
 	manifest := m.manifest
 	m.mu.RUnlock()
@@ -227,7 +250,25 @@ func (m *Manager) InstallFromManifest(ctx context.Context, engine string, onProg
 	if entry.MinKeenloomVersion != "" && isVersionLess(version.Version, entry.MinKeenloomVersion) {
 		return InstalledMeta{}, fmt.Errorf("для ядра %s %s требуется Keenloom версии не ниже %s (установлена %s) — сначала обновите Keenloom", engine, entry.Version, entry.MinKeenloomVersion, version.Version)
 	}
+	want := m.selection(engine, role)
+	reuse := ""
+	if role != "" && want == "" {
+		if prev, err := m.readInstalledMeta(engine); err == nil && prev.Version == entry.Version && prev.UpstreamSHA == entry.UpstreamSHA && prev.Version != "" && !m.HasBinary(engine, engine+"-"+role) {
+			if _, ok := entry.Artifacts[m.arch+"/"+role]; ok {
+				reuse = opposite(role)
+			}
+		}
+	}
 	art, ok := entry.Artifacts[m.arch]
+	if want != "" || reuse != "" {
+		key := want
+		if reuse != "" {
+			key = role
+		}
+		if split, found := entry.Artifacts[m.arch+"/"+key]; found {
+			art, ok = split, true
+		}
+	}
 	if !ok || art.URL == "" {
 		return InstalledMeta{}, fmt.Errorf("артефакт для архитектуры %q не найден", m.arch)
 	}
@@ -252,6 +293,10 @@ func (m *Manager) InstallFromManifest(ctx context.Context, engine string, onProg
 	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
 
+	if free, ok := diskspace.Available(filepath.Dir(tmpPath)); ok && art.Size > 0 && uint64(art.Size) > free {
+		_ = tmpFile.Close()
+		return InstalledMeta{}, errors.New("недостаточно места для временного архива ядра")
+	}
 	const maxCoreDownloadBytes = 64 << 20
 	limitedBody := io.LimitReader(resp.Body, maxCoreDownloadBytes+1)
 
@@ -304,7 +349,7 @@ func (m *Manager) InstallFromManifest(ctx context.Context, engine string, onProg
 	}
 	defer f.Close()
 
-	meta, err := m.InstallFromTarGz(engine, entry.Version, entry.UpstreamSHA, gotSHA, f)
+	meta, err := m.unpack(engine, entry.Version, entry.UpstreamSHA, gotSHA, f, want, reuse, entry.Binaries)
 	if err == nil && onProgress != nil {
 		onProgress(100)
 	}
@@ -313,6 +358,19 @@ func (m *Manager) InstallFromManifest(ctx context.Context, engine string, onProg
 
 // InstallFromTarGz атомарно распаковывает .tar.gz с бинарниками ядра (с защитой от path traversal).
 func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, r io.Reader) (InstalledMeta, error) {
+	m.operations.Lock()
+	defer m.operations.Unlock()
+	if !isSafeName(engine) {
+		return InstalledMeta{}, errors.New("некорректное имя ядра")
+	}
+	want := m.selection(engine, "")
+	if supported(engine) && want == "" && !m.HasBinary(engine, engine+"-server") {
+		want = "auto"
+	}
+	return m.unpack(engine, ver, upstreamSHA, archiveSHA, r, want, "", nil)
+}
+
+func (m *Manager) unpack(engine, ver, upstreamSHA, archiveSHA string, r io.Reader, want, reuse string, expected []string) (InstalledMeta, error) {
 	if !isSafeName(engine) {
 		return InstalledMeta{}, fmt.Errorf("некорректное имя движка: %q", engine)
 	}
@@ -324,12 +382,8 @@ func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, 
 	if err != nil {
 		return InstalledMeta{}, err
 	}
-	cleanupStage := true
-	defer func() {
-		if cleanupStage {
-			_ = os.RemoveAll(stageDir)
-		}
-	}()
+
+	defer os.RemoveAll(stageDir)
 
 	gz, err := gzip.NewReader(r)
 	if err != nil {
@@ -354,8 +408,20 @@ func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, 
 		if !isSafeName(base) || strings.HasPrefix(base, ".") {
 			return InstalledMeta{}, fmt.Errorf("недопустимое имя файла в архиве: %q", hdr.Name)
 		}
+		if supported(engine) {
+			role := binaryRole(engine, base)
+			if role == "" || (want != "" && want != "auto" && role != want) || role == reuse {
+				continue
+			}
+		}
+		if hdr.Size <= 0 || hdr.Size > 64<<20 {
+			return InstalledMeta{}, fmt.Errorf("неверный размер %s", base)
+		}
+		if free, ok := diskspace.Available(stageDir); ok && uint64(hdr.Size) > free {
+			return InstalledMeta{}, fmt.Errorf("недостаточно места для %s: нужно %.1f МиБ, свободно %.1f МиБ", base, float64(hdr.Size)/(1<<20), float64(free)/(1<<20))
+		}
 		dstPath := filepath.Join(stageDir, base)
-		out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o755)
 		if err != nil {
 			return InstalledMeta{}, err
 		}
@@ -363,13 +429,45 @@ func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, 
 			_ = out.Close()
 			return InstalledMeta{}, err
 		}
-		_ = out.Close()
+		if err := out.Close(); err != nil {
+			return InstalledMeta{}, err
+		}
 		extracted = append(extracted, base)
 	}
 	if len(extracted) == 0 {
 		return InstalledMeta{}, errors.New("архив не содержит бинарных файлов")
 	}
 
+	if reuse != "" {
+		kept, err := m.keepRole(stageDir, engine, reuse)
+		if err != nil {
+			return InstalledMeta{}, err
+		}
+		extracted = append(extracted, kept...)
+		archiveSHA = ""
+	}
+	if want == "auto" {
+		want = ""
+		if !slices.Contains(extracted, engine+"-server") {
+			want = "client"
+		} else if !slices.Contains(extracted, engine+"-client") && !slices.Contains(extracted, "mdtt-client") {
+			want = "server"
+		}
+	}
+	if supported(engine) {
+		for _, role := range []string{"server", "client"} {
+			if want != "" && role != want {
+				continue
+			}
+			name := engine + "-" + role
+			if !slices.Contains(extracted, name) {
+				return InstalledMeta{}, fmt.Errorf("в архиве отсутствует %s", name)
+			}
+			if role == "client" && engine == "mrtt" && (expected == nil || slices.Contains(expected, "mdtt-client")) && !slices.Contains(extracted, "mdtt-client") {
+				return InstalledMeta{}, errors.New("в архиве отсутствует mdtt-client")
+			}
+		}
+	}
 	if ver == "" {
 		ver = "manual"
 	}
@@ -381,9 +479,17 @@ func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, 
 		InstalledAt: time.Now(),
 		Binaries:    extracted,
 	}
+	if err := m.activate(stageDir, meta); err != nil {
+		return InstalledMeta{}, err
+	}
+	return meta, nil
+}
+
+func (m *Manager) activate(stageDir string, meta InstalledMeta) error {
+	engine := meta.Engine
 	metaBytes, _ := json.MarshalIndent(meta, "", "  ")
 	if err := config.WriteFileAtomic(filepath.Join(stageDir, "meta.json"), append(metaBytes, '\n'), 0o644); err != nil {
-		return InstalledMeta{}, err
+		return err
 	}
 
 	targetDir := filepath.Join(m.baseDir, engine)
@@ -392,7 +498,7 @@ func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, 
 	hadOld := false
 	if _, err := os.Stat(targetDir); err == nil {
 		if err := os.Rename(targetDir, backupDir); err != nil {
-			return InstalledMeta{}, fmt.Errorf("backup old core: %w", err)
+			return fmt.Errorf("backup old core: %w", err)
 		}
 		hadOld = true
 	}
@@ -400,14 +506,16 @@ func (m *Manager) InstallFromTarGz(engine, ver, upstreamSHA, archiveSHA string, 
 		if hadOld {
 			_ = os.Rename(backupDir, targetDir)
 		}
-		return InstalledMeta{}, fmt.Errorf("activate new core: %w", err)
+		return fmt.Errorf("activate new core: %w", err)
 	}
-	cleanupStage = false
+
 	_ = os.RemoveAll(backupDir)
-	return meta, nil
+	return nil
 }
 
-func (m *Manager) Delete(engine string) error {
+func (m *Manager) Purge(engine string) error {
+	m.operations.Lock()
+	defer m.operations.Unlock()
 	if !isSafeName(engine) {
 		return fmt.Errorf("некорректное имя движка: %q", engine)
 	}

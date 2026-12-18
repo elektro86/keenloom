@@ -29,7 +29,7 @@ flowchart LR
 - **VK QR** — `POST /accounts/vk-qr/start`, `GET /accounts/vk-qr/{sid}`, `POST /accounts/vk-qr/{sid}/validate`.
 - **Инстансы** — `POST /links/decode`, `GET /instances/suggest`, `GET|POST /instances`, `PATCH|DELETE /instances/{id}`, `POST /instances/{id}/{start,stop,restart}`, `GET /instances/{id}/logs`, `GET /servers/presence`.
 - **Пользователи** — `POST /instances/{id}/users`, `PATCH|DELETE /instances/{id}/users/{uid}`, `POST /instances/{id}/users/{uid}/rotate-key`, `GET /instances/{id}/users/{uid}/link`.
-- **Ядра** — `GET /cores`, `POST /cores/refresh`, `POST /cores/{engine}/{install,upload}`, `DELETE /cores/{engine}`.
+- **Ядра** — `GET /cores`, `POST /cores/refresh`, `POST /cores/{engine}/{install,upload}`, `DELETE /cores/{engine}`. Установка и удаление через API модуля и через `/api/components/{id}/artifacts/{engine}` поддерживают `?role=server` и `?role=client`. Без параметра установка сохраняет текущие роли (обе при первой установке), удаление затрагивает весь движок. Мастер установки компонента принимает элементы `artifacts` вида `mrtt:server` или имя движка. В `CoreStatus.roles` доступны `role`, `installed`, `installedBytes` и при наличии отдельного архива `downloadBytes`. Поле `freeBytes` зависит от поддержки файловой системы.
 
 ### Маршруты модуля `hub` (`/api/modules/hub/...`)
 - **Статус, логи и подбор:** `GET /status`, `GET /logs`, `GET /suggest`

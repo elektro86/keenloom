@@ -13,11 +13,11 @@ export function archDefaultWorkers(): number {
 /**
  * Проверяет, установлен ли бинарник протокольного ядра (`mrtt` или `qwdtt`) в компоненте `vk-turn`.
  */
-export function isCoreInstalled(engine: string): boolean {
+export function isCoreInstalled(engine: string, role: 'server' | 'client'): boolean {
 	const cores = app.getComponent('vk-turn')?.cores;
 	if (!cores || cores.length === 0) return true;
 	const found = cores.find((c) => c.engine === engine);
-	return found ? found.installed : true;
+	return found?.roles?.find(r => r.role === role)?.installed ?? found?.installed ?? true;
 }
 
 export type QwdttServerMode = 'dual' | 'raw' | 'wg';

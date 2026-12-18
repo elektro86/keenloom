@@ -362,3 +362,16 @@ func (m *Module) withInst(w http.ResponseWriter, _ *http.Request, fn func(*insta
 func (m *Module) withCores(w http.ResponseWriter, _ *http.Request, fn func(*coreHandlers)) {
 	callIfReady(m, w, func() *coreHandlers { return m.coreH }, fn)
 }
+
+func (m *Module) CheckCoreRemoval(p components.PlatformContext, engine, role string) error {
+	store, err := instances.NewStore(filepath.Join(p.Paths.ModuleDir(ModuleID), "instances.json"))
+	if err != nil {
+		return err
+	}
+	for _, it := range store.List() {
+		if it.Engine == engine && it.Role == role {
+			return fmt.Errorf("Ядро используется в настройках «%s». Сначала измените или удалите эту конфигурацию", it.Name)
+		}
+	}
+	return nil
+}

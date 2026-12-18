@@ -1,10 +1,10 @@
 //go:build linux || darwin || freebsd
 
-package backup
+package diskspace
 
 import "syscall"
 
-func availableDiskBytes(dir string) (uint64, bool) {
+func Available(dir string) (uint64, bool) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, false
