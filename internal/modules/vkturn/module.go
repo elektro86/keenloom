@@ -53,7 +53,7 @@ func (m *Module) Descriptor() components.Descriptor {
 			Group:         components.CategoryTunnels,
 			Order:         10,
 			Label:         "VK TURN",
-			Href:          "/vk-turn/clients",
+			Href:          "/vk-turn",
 			Icon:          "layers",
 			MatchPrefixes: []string{"/vk-turn"},
 		},

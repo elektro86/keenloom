@@ -469,11 +469,11 @@
 		border-color: var(--accent-border);
 	}
 
-	.kl-tablist-vk .kl-tab[aria-current="page"] {
-		anchor-name: --kl-vk-active;
+	.kl-tablist {
+		anchor-scope: --kl-active-tab;
 	}
-	.kl-tablist-settings .kl-tab[aria-selected="true"] {
-		anchor-name: --kl-settings-active;
+	.kl-tab:is([aria-current="page"], [aria-selected="true"]) {
+		anchor-name: --kl-active-tab;
 	}
 
 	.kl-tablist::before {
@@ -485,11 +485,8 @@
 		border-block-end: 2.5px solid var(--accent);
 		pointer-events: none;
 	}
-	.kl-tablist-vk::before {
-		position-anchor: --kl-vk-active;
-	}
-	.kl-tablist-settings::before {
-		position-anchor: --kl-settings-active;
+	.kl-tablist::before {
+		position-anchor: --kl-active-tab;
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
@@ -498,7 +495,7 @@
 		}
 	}
 
-	@supports not (position-anchor: --kl-vk-active) {
+	@supports not ((position-anchor: --kl-active-tab) and (anchor-scope: --kl-active-tab)) {
 		.kl-tablist::before {
 			content: none;
 		}

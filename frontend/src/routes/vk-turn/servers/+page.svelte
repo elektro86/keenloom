@@ -24,7 +24,11 @@
 	const policyMap = $derived(new Map(policies.map((p) => [p.id, p.description?.trim() || p.id])));
 	const accountMap = $derived(new Map(accounts.map((a) => [a.id, a.label || a.id])));
 
-	let expandedServers = $state<Record<string, boolean>>({});
+	import { expandedList } from '$lib/expanded.svelte';
+	const expandedServers = expandedList('vk-servers');
+	$effect(() => {
+		if (vkTurn.loaded) expandedServers.retain(new Set(servers.map(s => s.id)));
+	});
 	let presence = $state<Record<string, ServerPresence>>({});
 	let rotatingUserId = $state('');
 
@@ -290,7 +294,7 @@
 					: `:${dtlsPort}${Number(s.config?.bindPort ?? dtlsPort) !== dtlsPort ? ` / :${s.config?.bindPort}` : ''}`}
 			{@const policyId = String(s.config?.routingPolicy ?? '')}
 			{@const policyText = `${s.config?.accessMode === 'internet' ? 'Только интернет' : 'Полный доступ'}${policyId ? ` · Политика «${policyMap.get(policyId) ?? policyId}»` : ''}`}
-			{@const exp = Boolean(expandedServers[s.id])}
+			{@const exp = expandedServers.has(s.id)}
 
 			<article class="kl-card">
 				<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
@@ -436,7 +440,7 @@
 						type="button"
 						class="kl-acc-bar"
 						aria-expanded={exp}
-						onclick={() => (expandedServers[s.id] = !expandedServers[s.id])}
+						onclick={() => expandedServers.toggle(s.id)}
 					>
 						<span class="inline-flex items-center gap-2 font-medium flex-wrap">
 							<span class="inline-flex transition-transform duration-150" style="transform: rotate({exp ? '0' : '-90'}deg);">

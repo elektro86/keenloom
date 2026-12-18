@@ -22,8 +22,10 @@
 	import { formatBytes, stripMask } from '$lib/utils/format';
 
 	let busy = $state(false);
-	let nodesExpanded = $state(false);
-	let peersExpanded = $state(false);
+	import { expandedList } from '$lib/expanded.svelte';
+	const expanded = expandedList('hub');
+	const nodesExpanded = $derived(expanded.has('nodes'));
+	const peersExpanded = $derived(expanded.has('peers'));
 
 	const status = $derived(hubStore.status);
 	const suggest = $derived(hubStore.suggest);
@@ -436,7 +438,7 @@
 					</div>
 				{/if}
 
-				<button type="button" class="kl-acc-bar" aria-expanded={nodesExpanded} onclick={() => (nodesExpanded = !nodesExpanded)}>
+				<button type="button" class="kl-acc-bar" aria-expanded={nodesExpanded} onclick={() => expanded.toggle('nodes')}>
 					<span class="inline-flex items-center gap-2 font-medium">
 						<span class="inline-flex transition-transform duration-150" style="transform: rotate({nodesExpanded ? '0' : '-90'}deg);">
 							<Icon name="chevron-down" size={13} />
@@ -811,7 +813,7 @@
 						type="button"
 						class="kl-acc-bar"
 						aria-expanded={peersExpanded}
-						onclick={() => (peersExpanded = !peersExpanded)}
+						onclick={() => expanded.toggle('peers')}
 					>
 						<span class="inline-flex items-center gap-2 font-medium flex-wrap">
 							<span class="inline-flex transition-transform duration-150" style="transform: rotate({peersExpanded ? '0' : '-90'}deg);">

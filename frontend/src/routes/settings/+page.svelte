@@ -69,7 +69,7 @@
 
 <div>
 	<div
-		class="kl-tablist kl-tablist-settings"
+		class="kl-tablist"
 		role="tablist"
 		focusgroup="tablist nomemory"
 		aria-label="Разделы настроек"

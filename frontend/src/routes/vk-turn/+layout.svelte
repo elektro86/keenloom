@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { rememberTab } from '$lib/features/vkturn/navigation';
 	import { app } from '$lib/app.svelte';
 	import { vkTurn } from '$lib/vkturn.svelte';
 	import ComponentGuard from '$lib/components/ComponentGuard.svelte';
@@ -29,10 +30,13 @@
 		subtitle="Управление TURN-туннелями через VK Calls, VK Teams и MAX: клиенты, серверы раздачи и аккаунты. Ядра управляются в «Настройки → Компоненты»."
 	/>
 
-	<nav class="kl-tablist kl-tablist-vk" aria-label="Разделы VK TURN">
+	<nav class="kl-tablist" aria-label="Разделы VK TURN">
 		{#each tabs as tab (tab.href)}
 			{@const active = page.url.pathname === tab.href}
-			<a href={tab.href} class="kl-tab" aria-current={active ? 'page' : undefined}>
+			<a href={tab.href} class="kl-tab" aria-current={active ? 'page' : undefined}
+				onclick={(e) => {
+					if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) rememberTab(tab.href);
+				}}>
 				<span>{tab.label}</span>
 				{#if tab.count !== null && tab.count !== undefined}
 					<span class="kl-tab-count tabular">{tab.count}</span>
