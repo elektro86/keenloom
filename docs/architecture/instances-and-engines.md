@@ -52,7 +52,9 @@ flowchart TD
 
 ### 3. Жизненный цикл серверного инстанса
 1. Выделение/настройка серверного `OpkgTunN` (с `EnableNAT=true` и опциональной `HotspotPolicy`).
-2. `adapter.BuildServerSpec` генерирует конфиги/ключи в `modules/vk-turn/state/<id>/` (для `MRTT` — TLS-сертификаты, для `qWDTT` — ключи/пользователи) и возвращает `ServerFirewallPorts`.
+2. После остановки предыдущего процесса `SyncPasswordsDB` сверяет список паролей и управляемые поля (`label`, `max_devices`, `is_deactivated`, у qWDTT также `vk_hash`). Синхронизация сохраняет поля ядра и точность чисел, не меняет эквивалентный JSON и прерывает запуск при ошибке чтения или разбора. На Linux `config.WriteFileAtomic` синхронизирует каталог после `rename`.
+
+   `adapter.BuildServerSpec` генерирует конфиги/ключи в `modules/vk-turn/state/<id>/` (для `MRTT` — TLS-сертификаты, для `qWDTT` — ключи/пользователи) и возвращает `ServerFirewallPorts`.
 3. `FirewallManager` перегенерирует и применяет `85-keenloom.sh` (открывает внешние порты, включает NAT/DNS/MSS и при `AccessMode="internet"` изолирует LAN).
 4. Запуск процесса сервера. Статус онлайн-пользователей и трафик запрашиваются **только по требованию** (`presence.go`) через локальный Admin API без фонового опроса, с кэшем `2s` и таймаутом `1.5s`; пароли пользователей наружу не возвращаются (маппинг по `user.ID`).
 

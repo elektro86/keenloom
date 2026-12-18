@@ -57,50 +57,70 @@ type PasswordsDBOptions struct {
 	IncludeVKHash bool
 }
 
-// SyncPasswordsDB синхронизирует passwords.json из списка пользователей сервера,
-// сохраняя рантайм-поля (device_id, device_ids, down_bytes, up_bytes) и пропуская запись на flash,
-// если содержимое файла не изменилось.
+// SyncPasswordsDB обновляет поля Keenloom после остановки сервера.
+// Остальные поля принадлежат ядру. UseNumber сохраняет точность int64.
 func SyncPasswordsDB(passwordsPath string, users []ServerUser, opts PasswordsDBOptions) error {
-	var db struct {
-		Passwords map[string]map[string]any `json:"passwords"`
-		Devices   map[string]any            `json:"devices"`
+	data, err := os.ReadFile(passwordsPath)
+	fresh := os.IsNotExist(err)
+	if err != nil && !fresh {
+		return err
 	}
-	if existing, err := os.ReadFile(passwordsPath); err == nil && len(existing) > 0 {
-		_ = json.Unmarshal(existing, &db)
-	}
-	if db.Devices == nil {
-		db.Devices = map[string]any{}
-	}
-	prev := db.Passwords
-	next := make(map[string]map[string]any, len(users))
-	for _, u := range users {
-		entry := map[string]any{
-			"label":          u.Name,
-			"max_devices":    opts.MaxDevices,
-			"is_deactivated": !u.Enabled,
+	var db map[string]any
+	if fresh {
+		db = map[string]any{"devices": map[string]any{}, "passwords": map[string]any{}}
+	} else {
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		if !json.Valid(data) || dec.Decode(&db) != nil || db == nil {
+			return fmt.Errorf("повреждён passwords.json, исходный файл сохранён")
 		}
-		if opts.IncludeVKHash {
-			entry["vk_hash"] = u.VKHash
+	}
+	for _, key := range []string{"passwords", "devices"} {
+		section, ok := db[key].(map[string]any)
+		if !ok {
+			return fmt.Errorf("passwords.json: некорректный раздел %s", key)
 		}
-		if old, ok := prev[u.Password]; ok {
-			for _, k := range []string{"device_id", "device_ids", "down_bytes", "up_bytes"} {
-				if v, exists := old[k]; exists {
-					entry[k] = v
-				}
+		for _, v := range section {
+			if _, ok := v.(map[string]any); !ok {
+				return fmt.Errorf("passwords.json: повреждена запись в %s", key)
 			}
+		}
+	}
+	prev := db["passwords"].(map[string]any)
+	next := make(map[string]any, len(users))
+	changed := fresh
+	for _, u := range users {
+		entry, exists := prev[u.Password].(map[string]any)
+		if !exists {
+			entry = map[string]any{}
+			changed = true
+		}
+		// Ядра могут опускать пустые строки и false при сериализации.
+		set := func(key string, value, zero any) {
+			old, present := entry[key]
+			if (!present && value == zero) || old == value {
+				return
+			}
+			entry[key] = value
+			changed = true
+		}
+		set("label", u.Name, "")
+		set("max_devices", json.Number(fmt.Sprint(opts.MaxDevices)), nil)
+		set("is_deactivated", !u.Enabled, false)
+		if opts.IncludeVKHash {
+			set("vk_hash", u.VKHash, "")
 		}
 		next[u.Password] = entry
 	}
-	db.Passwords = next
+	if !changed && len(next) == len(prev) {
+		return nil
+	}
+	db["passwords"] = next
 	raw, err := json.MarshalIndent(db, "", "  ")
 	if err != nil {
 		return err
 	}
-	payload := append(raw, '\n')
-	if existing, err := os.ReadFile(passwordsPath); err == nil && bytes.Equal(existing, payload) {
-		return nil
-	}
-	return config.WriteFileAtomic(passwordsPath, payload, 0o600)
+	return config.WriteFileAtomic(passwordsPath, append(raw, '\n'), 0600)
 }
 
 // HandleCommonControlLine обрабатывает общие для MRTT и qWDTT управляющие строки stdout/stderr:

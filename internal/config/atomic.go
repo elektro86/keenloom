@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // WriteFileAtomic атомарно записывает файл через tmp + fsync + rename в той же директории.
@@ -46,6 +47,17 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("rename %s -> %s: %w", tmpName, path, err)
 	}
 	cleanup = false
+	// На роутере закрепляем замену записи каталога после rename.
+	if runtime.GOOS == "linux" {
+		parent, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		defer parent.Close()
+		if err := parent.Sync(); err != nil {
+			return fmt.Errorf("sync directory %s: %w", dir, err)
+		}
+	}
 	return nil
 }
 
