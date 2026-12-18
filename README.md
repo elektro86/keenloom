@@ -29,6 +29,8 @@ wget -qO- https://nikpsov.github.io/keenloom/install.sh | sh
 
 ## Документация
 
+[Сайт Keenloom](https://nikpsov.github.io/keenloom/) · [Настройка VK TURN](https://nikpsov.github.io/keenloom/quickstart/) · [Хаб](https://nikpsov.github.io/keenloom/hub/) · [Диагностика](https://nikpsov.github.io/keenloom/troubleshooting/)
+
 | Задача | Руководство |
 |---|---|
 | Настроить сервер и выдать клиенту ссылку или QR-код | [Сервер на роутере](docs/guide/quickstart.md#сервер-на-роутере) |

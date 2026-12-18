@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" fill="none">
+ <defs>
+  <pattern id="grid" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#709bc9" opacity=".45"/></pattern>
+  <radialGradient id="glow"><stop stop-color="#16adff" stop-opacity=".32"/><stop offset="1" stop-color="#16adff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="body" x2=".8" y2="1"><stop stop-color="#385678"/><stop offset="1" stop-color="#142237"/></linearGradient>
+  <linearGradient id="face"><stop stop-color="#0087eb"/><stop offset="1" stop-color="#50dcff"/></linearGradient>
+  <g id="node" stroke="#52caff" stroke-width="2.5" stroke-linejoin="round">
+   <rect x="-32" y="-32" width="64" height="64" rx="18" fill="url(#body)" stroke="#5696ce"/>
+  </g>
+ </defs>
+ <ellipse cx="240" cy="180" rx="235" ry="180" fill="url(#glow)"/>
+ <rect x="17" y="12" width="450" height="336" fill="url(#grid)"/>
+ <g stroke="#168ee8" stroke-width="2" stroke-dasharray="6 6">
+  <path d="M75 83v104q0 12 12 12h70M329 193h67q12 0 12-12V80M240 211v91h113"/>
+  <ellipse cx="240" cy="191" rx="157" ry="78" opacity=".35"/>
+ </g>
+ <g fill="#159ff6" stroke="#bcefff" stroke-width="2"><circle cx="75" cy="152" r="5"/><circle cx="408" cy="127" r="5"/><circle cx="280" cy="302" r="5"/></g>
+ <g stroke-linecap="round">
+  <path d="M159 176L147 96M321 176l12-80" stroke="#203956" stroke-width="13"/>
+  <path d="M158 176L146 96M320 176l12-80" stroke="#537698" stroke-width="4"/>
+  <path d="M205 95q35-29 70 0M217 110q23-19 46 0M231 125q9-8 18 0" stroke="#099cf8" stroke-width="8"/>
+ </g>
+ <path d="M126 184v30q0 14 16 17h196q16-3 16-17v-30" fill="#0d1d32" stroke="#557ba4" stroke-width="2"/>
+ <path d="M159 148h162q9 0 14 7l18 25q6 15-15 16H142q-21-1-15-16l18-25q5-7 14-7" fill="url(#body)" stroke="#658ab1" stroke-width="2"/>
+ <path d="M128 193q5 7 16 7h192q11 0 16-7" stroke="url(#face)" stroke-width="4"/>
+ <text x="240" y="179" fill="#eaf7ff" font-family="system-ui,sans-serif" font-weight="700" font-size="17" text-anchor="middle">Keenloom</text>
+ <path d="M149 215h48" stroke="#4feaca" stroke-width="5" stroke-dasharray="7 6"/>
+ <path d="M280 215h53" stroke="#476686" stroke-width="6" stroke-dasharray="3 4"/>
+ <g stroke="#63d3ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+  <g transform="translate(75 70)"><use href="#node"/><rect x="-10" y="-17" width="20" height="34" rx="4"/><path d="M-2 12h4"/></g>
+  <g transform="translate(408 65)"><use href="#node"/><path d="M-12 10a8 8 0 0 1-1-16 12 12 0 0 1 23-1 9 9 0 0 1 1 17Z"/></g>
+  <g transform="translate(366 301)"><use href="#node"/><path d="M-15 9v-22h30V9zM-20 12h40"/></g>
+ </g>
+</svg>

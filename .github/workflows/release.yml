@@ -1,4 +1,4 @@
-name: Release & OPKG Feed
+name: Release
 
 on:
   push:
@@ -8,11 +8,9 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -46,9 +44,6 @@ jobs:
             bash ./scripts/build-ipk.sh "$VER" "$ARCH"
           done
           (cd dist/ipk && sha256sum *.ipk > SHA256SUMS.txt)
-
-      - name: Build OPKG repository for GitHub Pages
-        run: bash ./scripts/build-opkg-index.sh dist/ipk dist/site
 
       - name: Extract release notes from CHANGELOG.md
         run: |
@@ -98,19 +93,3 @@ jobs:
             dist/ipk/*.ipk
             dist/ipk/SHA256SUMS.txt
             entware/install.sh
-
-      - name: Upload GitHub Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist/site
-
-  deploy-pages:
-    needs: build-release
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy OPKG feed to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4

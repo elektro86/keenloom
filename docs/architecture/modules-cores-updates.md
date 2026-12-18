@@ -39,7 +39,8 @@
 |---|---|---|
 | `ci.yml` | Push в `main`, любой PR | `go vet`, `go test -race`, `svelte-check`, проверка сборки |
 | `branch-build.yml` | Вручную или push вне `main` и `gh-pages` | Тесты и публикация пакетов в `branch-<slug>`. При изменении спецификаций собираются ядра. Подпись зависит от наличия ключа |
-| `release.yml` | Тег `X.Y.Z` / `vX.Y.Z` | Тесты, сборка 3 `.ipk`, GitHub Release (текст из `CHANGELOG.md`), обновление `Packages.gz` на `gh-pages` |
+| `release.yml` | Тег `X.Y.Z` / `vX.Y.Z` | Тесты и GitHub Release с тремя `.ipk`, `SHA256SUMS.txt`, `install.sh` и текстом из `CHANGELOG.md` |
+| `pages.yml` | Изменение входных файлов сайта в `main`, успешное завершение Release или ручной запуск на `main` | Единственная публикация GitHub Pages объединяет сайт из `main` и фид из стабильного GitHub Release. В PR выполняется только проверка сборки |
 | `check-upstream.yml` | Вручную или ежедневно в 06:00 UTC | Проверяет `watchPaths` из `engines-specs/manifest.json`, создаёт/обновляет единый PR `chore/upstream-cores-update` и запускает `dry-run-build-cores` |
 | `cores.yml` | Тег `cores-YYYYMMDD` (и reusable `dry-run`) | Кросс-сборка ядер на Go `1.26.x`, подпись `cores-manifest.json` при наличии ключа (`CORES_ED25519_PRIVATE_KEY`), публикация `cores-latest` (текст из `engines-specs/CHANGELOG.md`) |
 

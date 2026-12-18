@@ -1,0 +1,84 @@
+name: Website and OPKG
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - site/**
+      - docs/guide/**
+      - docs/assets/banner.jpg
+      - README.md
+      - frontend/static/favicon.svg
+      - frontend/src/styles/tokens.css
+      - scripts/build-opkg-index.sh
+      - .github/workflows/pages.yml
+  pull_request:
+    paths: *inputs
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event.pull_request.number || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --prefix site --ignore-scripts
+      - run: npm --prefix site run build
+
+      - name: Restore stable Entware feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$tag" -D dist/ipk -p '*.ipk' -p SHA256SUMS.txt -p install.sh
+          cd dist/ipk
+          test -s install.sh
+          sha256sum --check --strict SHA256SUMS.txt
+          printf '%s\n' *.ipk | sort | diff -u <(cut -c67- SHA256SUMS.txt | sort) -
+          cd ../..
+          bash scripts/build-opkg-index.sh dist/ipk dist/keenloom dist/ipk/install.sh
+          for arch in aarch64-3.10 mipsel-3.4 mips-3.4; do
+            path="dist/keenloom/$arch"
+            test -s "$path/keenloom_${tag#v}_$arch.ipk"
+            grep -Fx "Filename: keenloom_${tag#v}_$arch.ipk" "$path/Packages"
+            gzip -dc "$path/Packages.gz" | cmp - "$path/Packages"
+          done
+          test -s dist/keenloom/index.html
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: dist/keenloom
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
