@@ -1,0 +1,81 @@
+diff --git a/server/main.go b/server/main.go
+index 2ac41f5..292d248 100644
+--- a/server/main.go
++++ b/server/main.go
+@@ -280,3 +280,3 @@ func main() {
+ 
+-	go statsLoop(ctx, *configDir)
++	go statsLoop(ctx)
+ 	go expiredPasswordJanitor(ctx, wgDev)
+diff --git a/server/statistics.go b/server/statistics.go
+index 3ff3fce..881e33a 100644
+--- a/server/statistics.go
++++ b/server/statistics.go
+@@ -4,7 +4,4 @@ import (
+ 	"context"
+-	"encoding/json"
+ 	"fmt"
+ 	"log"
+-	"os"
+-	"path/filepath"
+ 	"strings"
+@@ -23,4 +20,3 @@ var (
+ 	natType              string = "Инициализация..."
+-	serverStartTime      time.Time
+-	lastWGStats          = make(map[string]struct{ rx, tx int64 })
++	lastWGStats                 = make(map[string]struct{ rx, tx int64 })
+ )
+@@ -176,5 +172,3 @@ func updateTrafficFromWG() {
+ 
+-func statsLoop(ctx context.Context, configDir string) {
+-	serverStartTime = time.Now()
+-	statsFile := filepath.Join(configDir, "server.log")
++func statsLoop(ctx context.Context) {
+ 	ticker := time.NewTicker(10 * time.Second)
+@@ -194,3 +188,2 @@ func statsLoop(ctx context.Context, configDir string) {
+ 			total := atomic.LoadInt64(&totalConns)
+-			uptime := time.Since(serverStartTime)
+ 
+@@ -202,7 +195,4 @@ func statsLoop(ctx context.Context, configDir string) {
+ 
+-			// Пишем server.log и периодически сохраняем БД на диск
+ 			dbMutex.Lock()
+ 			flushRawDeviceTrafficLocked()
+-			numPasswords := len(db.Passwords)
+-			numDevices := len(db.Devices)
+ 			saveTicks++
+@@ -213,19 +203,2 @@ func statsLoop(ctx context.Context, configDir string) {
+ 			dbMutex.Unlock()
+-
+-			uptimeStr := formatUptime(uptime)
+-			downGB := float64(toC) / (1024 * 1024 * 1024)
+-			upGB := float64(fromC) / (1024 * 1024 * 1024)
+-
+-			statsJSON, _ := json.Marshal(map[string]interface{}{
+-				"active":    active,
+-				"total":     total,
+-				"nat":       natType,
+-				"uptime":    uptimeStr,
+-				"down_gb":   fmt.Sprintf("%.2f", downGB),
+-				"up_gb":     fmt.Sprintf("%.2f", upGB),
+-				"passwords": numPasswords,
+-				"devices":   numDevices,
+-				"timestamp": time.Now().Unix(),
+-			})
+-			os.WriteFile(statsFile, statsJSON, 0644)
+ 		}
+@@ -233,14 +206 @@ func statsLoop(ctx context.Context, configDir string) {
+ }
+-
+-func formatUptime(d time.Duration) string {
+-	days := int(d.Hours()) / 24
+-	hours := int(d.Hours()) % 24
+-	mins := int(d.Minutes()) % 60
+-	if days > 0 {
+-		return fmt.Sprintf("%dд %dч %dм", days, hours, mins)
+-	}
+-	if hours > 0 {
+-		return fmt.Sprintf("%dч %dм", hours, mins)
+-	}
+-	return fmt.Sprintf("%dм", mins)
+-}
