@@ -64,5 +64,5 @@ flowchart TD
 
 1. **Go `1.26.x` для сборки ядер:** версия зафиксирована специально, чтобы избежать бага `go1.26.0` с `futex_time64 ENOSYS` на старых MIPS-ядрах `< 5.1`.
 2. **`CGO_ENABLED=0` везде:** и сам `keenloom`, и ядра обязаны собираться статически под `aarch64-3.10`, `mipsel-3.4`, `mips-3.4`; при упаковке `.ipk` `scripts/build-ipk.sh` валидирует ELF-заголовки.
-3. **`version` в `engines-specs/manifest.json`:** бот `check-upstream.yml` обновляет только `revision`, но не `version` и не `minKeenloomVersion`. Без поднятия `version` Web UI не увидит обновление ядра. Это правило действует и при изменении только локальных патчей без смены upstream-ревизии.
+3. **`version` в `engines-specs/manifest.json`:** бот `check-upstream.yml` обновляет только `revision`, но не `version` и не `minKeenloomVersion`. Без поднятия `version` Web UI не увидит обновление ядра. Это правило действует и при изменении только локальных патчей без смены upstream-ревизии. После применения патчей `build-cores.sh` запускает тесты `TestKeenloom` на хосте сборки. Ошибка останавливает сборку до упаковки ядер.
 4. **Адаптивная память при старте (`cmd/keenloom/sysenv_linux.go`):** на роутерах с малым ОЗУ демон сам настраивает `GOMEMLIMIT` / `GOGC` по `/proc/meminfo`.

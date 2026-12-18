@@ -43,6 +43,8 @@ apply_patches() {
         git -C "$repo_dir" apply "$p"
     done
     shopt -u nullglob
+    # Проверяем сохранение на файловой системе хоста до кросс-сборки.
+    (cd "$repo_dir" && CGO_ENABLED=0 go test -count=1 -run '^TestKeenloom' ./server)
 }
 
 build_go_bin() {
