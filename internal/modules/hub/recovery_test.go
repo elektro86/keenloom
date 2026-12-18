@@ -126,26 +126,31 @@ func TestSpokeRepairAfterThreeFailuresAndCooldown(t *testing.T) {
 		}
 		defer mgr.Stop(context.Background())
 		synctest.Wait()
-		initial := mgr.spokeUpdated
+		updated := func() <-chan struct{} {
+			mgr.spokeMu.Lock()
+			defer mgr.spokeMu.Unlock()
+			return mgr.spokeUpdated
+		}
+		initial := updated()
 		time.Sleep(15 * time.Second)
 		synctest.Wait()
-		if initial != mgr.spokeUpdated {
+		if initial != updated() {
 			t.Fatal("repair before third failure")
 		}
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
-		repaired := mgr.spokeUpdated
+		repaired := updated()
 		if initial == repaired {
 			t.Fatal("third failed check-in did not reapply configuration")
 		}
 		time.Sleep(50 * time.Second)
 		synctest.Wait()
-		if repaired != mgr.spokeUpdated {
+		if repaired != updated() {
 			t.Fatal("repeated repair during cooldown")
 		}
 		time.Sleep(25 * time.Second)
 		synctest.Wait()
-		if repaired == mgr.spokeUpdated {
+		if repaired == updated() {
 			t.Fatal("repair did not resume after cooldown")
 		}
 	})
