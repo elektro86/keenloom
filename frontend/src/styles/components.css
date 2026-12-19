@@ -132,12 +132,12 @@
 	.kl-btn-primary {
 		background: var(--accent);
 		border-color: var(--accent);
-		color: var(--on-accent);
+		color: var(--primary-button-text);
 	}
 	.kl-btn-primary:hover {
 		background: var(--accent-hover);
 		border-color: var(--accent-hover);
-		color: var(--on-accent);
+		color: var(--primary-button-text);
 	}
 
 	.kl-btn-danger {
@@ -938,7 +938,9 @@
 		flex: 0 0 32px;
 	}
 
-	@media (max-width: 720px) {
+	/* Ширина панели уже учитывает боковое меню и отступы. Минимум для
+	   пяти колонок узлов с зазорами, рамкой и полями составляет 1047 px. */
+	@container panel (width < 1060px) {
 		.kl-hub-only-desktop {
 			display: none !important;
 		}
@@ -953,15 +955,24 @@
 			display: none;
 		}
 		.kl-entity-row {
-			grid-template-columns: 1fr !important;
+			grid-template-columns: minmax(0, 1fr) !important;
 			gap: 8px;
 			padding: 12px 16px;
 		}
 	}
 
-	@media (min-width: 721px) {
+	@container panel (width >= 1060px) {
 		.kl-hub-only-mobile {
 			display: none !important;
+		}
+	}
+
+	@supports not (container-type: inline-size) {
+		.kl-hub-only-desktop, .kl-col-head-bar {
+			display: none !important;
+		}
+		.kl-entity-row {
+			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 }

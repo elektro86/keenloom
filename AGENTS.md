@@ -19,6 +19,8 @@
 - **Правило против устаревания:** в `docs/architecture/*.md` описывай потоки, контракты и инварианты; **не пиши номера строк** и не дублируй одно и то же между `README.md`, `DEVELOPMENT.md` и `docs/`.
 - **Сверка перед PR/релизом:** при крупных изменениях или по запросу используй скилл [docs-sync](.agents/skills/docs-sync/SKILL.md).
 
+Для интерфейса панели в `frontend/` сначала открой [правила Keenloom UI](frontend/AGENTS.md). Перед изменением примени [keenloom-ui](.agents/skills/keenloom-ui/SKILL.md), для нового общего элемента или расширения каталога — [ui-component](.agents/skills/ui-component/SKILL.md). После изменения и при отдельном аудите используй [ui-review](.agents/skills/ui-review/SKILL.md).
+
 ## 2. Жёсткие инварианты проекта (не нарушать)
 
 - **Кросс-компиляция:** строго `CGO_ENABLED=0` (`aarch64-3.10`, `mipsel-3.4`, `mips-3.4`), никаких C-зависимостей и SQLite.

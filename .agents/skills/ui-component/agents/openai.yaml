@@ -1,0 +1,4 @@
+interface:
+  display_name: "Компоненты Keenloom"
+  short_description: "Расширить каталог общих компонентов Keenloom"
+  default_prompt: "Используй $ui-component, чтобы расширить каталог общих компонентов keenloom."

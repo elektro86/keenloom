@@ -150,6 +150,7 @@
 	}
 
 	.kl-container {
+		container: panel / inline-size;
 		max-width: 1120px;
 		margin: 0 auto;
 	}

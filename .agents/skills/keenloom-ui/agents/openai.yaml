@@ -1,0 +1,4 @@
+interface:
+  display_name: "Keenloom UI"
+  short_description: "Собрать экран из готовых элементов Keenloom"
+  default_prompt: "Используй $keenloom-ui, чтобы собрать экран из готовых элементов keenloom."

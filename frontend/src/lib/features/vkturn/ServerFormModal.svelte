@@ -1,4 +1,6 @@
 <script lang="ts">
+	import FormField from '$lib/components/patterns/FormField.svelte';
+	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import RoleInstall from './RoleInstall.svelte';
 	import { untrack } from 'svelte';
 	import {
@@ -342,22 +344,14 @@
 			{#if tab === 'main'}
 				<div id="srv-panel-main" role="tabpanel" class="flex flex-col gap-3.5">
 					<RoleInstall {engine} role="server" />
-					<div class="kl-section">
-						<div class="kl-section-head">
-							<span class="kl-section-title">Общее и доступ</span>
-						</div>
+					<FormSection title="Общее и доступ">
 
 						{#if !isEdit}
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-								<div class="flex flex-col gap-1.5">
-									<label for="srvName" class="kl-label">Имя сервера</label>
+								<FormField for="srvName" label="Имя сервера">
 									<input id="srvName" class="kl-input" type="text" bind:value={name} required />
-								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="srvEng" class="kl-label">Протокол</label>
-										<InfoTip text={"Выберите протокол сервера:\n• qWDTT / WDTT — быстрый, без привязки аккаунта на сервере\n• MRTT — с привязкой аккаунта VK на стороне сервера"} />
-									</div>
+								</FormField>
+								<FormField for="srvEng" label="Протокол" hint={"Выберите протокол сервера:\n• qWDTT / WDTT — быстрый, без привязки аккаунта на сервере\n• MRTT — с привязкой аккаунта VK на стороне сервера"}>
 									<select
 										id="srvEng"
 										class="kl-select"
@@ -367,31 +361,23 @@
 										<option value="qwdtt">qWDTT / WDTT</option>
 										<option value="mrtt">MRTT</option>
 									</select>
-								</div>
+								</FormField>
 							</div>
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="srvAccessMode" class="kl-label">Доступ для клиентов</label>
-										<InfoTip text={"Куда попадут подключённые клиенты:\n• Полный доступ — интернет + ваша домашняя сеть\n• Только интернет — без доступа к домашним устройствам и настройкам роутера"} />
-									</div>
+								<FormField for="srvAccessMode" label="Доступ для клиентов" hint={"Куда попадут подключённые клиенты:\n• Полный доступ — интернет + ваша домашняя сеть\n• Только интернет — без доступа к домашним устройствам и настройкам роутера"}>
 									<select id="srvAccessMode" class="kl-select" bind:value={accessMode}>
 										<option value="full">Полный доступ</option>
 										<option value="internet">Только интернет</option>
 									</select>
-								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="srvRoutingPolicy" class="kl-label">Интернет через политику</label>
-										<InfoTip text="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель)." />
-									</div>
+								</FormField>
+								<FormField for="srvRoutingPolicy" label="Интернет через политику" hint="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель).">
 									<select id="srvRoutingPolicy" class="kl-select" bind:value={routingPolicy}>
 										<option value="">По умолчанию</option>
 										{#each policies as p (p.id)}
 											<option value={p.id}>{p.description ? `${p.description} (${p.id})` : p.id}</option>
 										{/each}
 									</select>
-								</div>
+								</FormField>
 							</div>
 						{:else}
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -401,41 +387,26 @@
 									</div>
 									<input id="srvName" class="kl-input" type="text" bind:value={name} required />
 								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="srvAccessMode" class="kl-label">Доступ для клиентов</label>
-										<InfoTip text={"Куда попадут подключённые клиенты:\n• Полный доступ — интернет + ваша домашняя сеть\n• Только интернет — без доступа к домашним устройствам и настройкам роутера"} />
-									</div>
+								<FormField for="srvAccessMode" label="Доступ для клиентов" hint={"Куда попадут подключённые клиенты:\n• Полный доступ — интернет + ваша домашняя сеть\n• Только интернет — без доступа к домашним устройствам и настройкам роутера"}>
 									<select id="srvAccessMode" class="kl-select" bind:value={accessMode}>
 										<option value="full">Полный доступ</option>
 										<option value="internet">Только интернет</option>
 									</select>
-								</div>
+								</FormField>
 							</div>
-							<div class="flex flex-col gap-1.5">
-								<div class="kl-label-row">
-									<label for="srvRoutingPolicy" class="kl-label">Интернет через политику</label>
-									<InfoTip text="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель)." />
-								</div>
+							<FormField for="srvRoutingPolicy" label="Интернет через политику" hint="Направляет трафик подключённых клиентов через выбранную политику роутера (например, через sing-box или другой туннель).">
 								<select id="srvRoutingPolicy" class="kl-select" bind:value={routingPolicy}>
 									<option value="">По умолчанию</option>
 									{#each policies as p (p.id)}
 										<option value={p.id}>{p.description ? `${p.description} (${p.id})` : p.id}</option>
 									{/each}
 								</select>
-							</div>
+							</FormField>
 						{/if}
-					</div>
+					</FormSection>
 
-					<div class="kl-section">
-						<div class="kl-section-head">
-							<span class="kl-section-title">Адрес и {engine === 'mrtt' ? 'аккаунты' : 'VK-звонок'}</span>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<div class="kl-label-row">
-								<label for="srvHost" class="kl-label">Внешний адрес роутера</label>
-								<InfoTip text="Белый IP или домен KeenDNS / Netcraze, который подставляется в ссылки подключения клиентов." />
-							</div>
+					<FormSection title="Адрес и {engine === 'mrtt' ? 'аккаунты' : 'VK-звонок'}">
+						<FormField for="srvHost" label="Внешний адрес роутера" hint="Белый IP или домен KeenDNS / Netcraze, который подставляется в ссылки подключения клиентов.">
 							<div class="flex gap-2">
 								<input
 									id="srvHost"
@@ -474,7 +445,7 @@
 									<span>На WAN-интерфейсе серый IP (<code class="mono">{hostInfo.wanIp}</code>) — возможен CGNAT или двойной NAT.</span>
 								</div>
 							{/if}
-						</div>
+						</FormField>
 
 						{#if engine === 'mrtt' && accounts.length > 0}
 							<div class="flex flex-col gap-1.5">
@@ -495,38 +466,29 @@
 								</div>
 							</div>
 						{:else if engine === 'qwdtt'}
-							<div class="flex flex-col gap-1.5">
-								<div class="kl-label-row">
-									<label for="srvVkHash" class="kl-label">Ссылка на звонок VK (необязательно)</label>
-									<InfoTip text="Постоянная ссылка звонка VK для добавления в клиентские ссылки подключения." />
-								</div>
+							<FormField for="srvVkHash" label="Ссылка на звонок VK (необязательно)" hint="Постоянная ссылка звонка VK для добавления в клиентские ссылки подключения.">
 								<input id="srvVkHash" class="kl-input mono" type="text" placeholder="vk.ru/call/join/..." bind:value={defaultVkHash} />
-							</div>
+							</FormField>
 						{/if}
-					</div>
+					</FormSection>
 				</div>
 			{:else}
 				<div id="srv-panel-net" role="tabpanel" class="flex flex-col gap-3.5">
-					<div class="kl-section">
-						<div class="kl-section-head">
-							<span class="kl-section-title">Порты и подсеть</span>
+					<FormSection title="Порты и подсеть">
+						{#snippet action()}
 							<span class="kl-mini-pill kl-mini-pill-ok">
 								{engine === 'mrtt' ? 'UDP + TCP' : `${qwdttModeLabel(mode)} активен`}
 							</span>
-						</div>
+						{/snippet}
 
 						{#if engine === 'qwdtt'}
-							<div class="flex flex-col gap-1.5">
-								<div class="kl-label-row">
-									<label for="srvQwdttMode" class="kl-label">Режим работы</label>
-									<InfoTip text="RAW + WireGuard (Dual) работает на одном OpkgTun и одной подсети: мобильный клиент может переключаться между RAW и WG без смены ссылки; совместим с iOS (YPtun, vk-turn-proxy-ios)." />
-								</div>
+							<FormField for="srvQwdttMode" label="Режим работы" hint="RAW + WireGuard (Dual) работает на одном OpkgTun и одной подсети: мобильный клиент может переключаться между RAW и WG без смены ссылки; совместим с iOS (YPtun, vk-turn-proxy-ios).">
 								<select id="srvQwdttMode" class="kl-select" bind:value={mode}>
 									<option value="dual">RAW + WireGuard (Dual, рекомендуется)</option>
 									<option value="raw">Только RAW (минимум RAM, без WG)</option>
 									<option value="wg">Только WireGuard (DTLS + Direct)</option>
 								</select>
-							</div>
+							</FormField>
 
 							<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
 								<div class="flex flex-col gap-1.5">
@@ -607,13 +569,9 @@
 									/>
 								</div>
 							</div>
-							<div class="flex flex-col gap-1.5">
-								<div class="kl-label-row">
-									<label for="srvSubnet" class="kl-label">Подсеть (CIDR)</label>
-									<InfoTip text="Внутренняя подсеть туннеля для клиентов сервера." />
-								</div>
+							<FormField for="srvSubnet" label="Подсеть (CIDR)" hint="Внутренняя подсеть туннеля для клиентов сервера.">
 								<input id="srvSubnet" class="kl-input mono" type="text" bind:value={subnet} required />
-							</div>
+							</FormField>
 						{:else}
 							<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
 								<div class="flex flex-col gap-1.5">
@@ -624,49 +582,35 @@
 									</div>
 									<input id="srvUdp" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={udpPort} required />
 								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="srvBind" class="kl-label">Порт TCP</label>
-										<InfoTip text="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом." />
-									</div>
+								<FormField for="srvBind" label="Порт TCP" hint="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом.">
 									<input id="srvBind" class="kl-input mono" type="number" min="0" max="65535" bind:value={bindPort} />
-								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="srvSubnet" class="kl-label">Подсеть (CIDR)</label>
-										<InfoTip text="Внутренняя подсеть туннеля для клиентов сервера." />
-									</div>
+								</FormField>
+								<FormField for="srvSubnet" label="Подсеть (CIDR)" hint="Внутренняя подсеть туннеля для клиентов сервера.">
 									<input id="srvSubnet" class="kl-input mono" type="text" bind:value={subnet} required />
-								</div>
+								</FormField>
 							</div>
 						{/if}
-					</div>
+					</FormSection>
 
-					<div class="kl-section">
-						<div class="kl-section-head">
-							<span class="kl-section-title">DNS для клиентов</span>
+					<FormSection title="DNS для клиентов">
+						{#snippet action()}
 							{#if dnsInfo?.opkgDnsOverride}
 								<span class="kl-mini-pill kl-mini-pill-ok">opkg dns-override</span>
 							{/if}
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<div class="kl-label-row">
-								<label for="srvDnsMode" class="kl-label">Режим DNS</label>
-								<InfoTip text={"Куда пойдут DNS-запросы клиентов:\n• Роутер — домашний DNS роутера (включая SmartDNS / AdGuard Home)\n• Свой DNS — любой IP или IP:порт (например 192.168.1.1:5353)\n• Без перехвата — клиент использует свой DNS напрямую"} />
-							</div>
+						{/snippet}
+						<FormField for="srvDnsMode" label="Режим DNS" hint={"Куда пойдут DNS-запросы клиентов:\n• Роутер — домашний DNS роутера (включая SmartDNS / AdGuard Home)\n• Свой DNS — любой IP или IP:порт (например 192.168.1.1:5353)\n• Без перехвата — клиент использует свой DNS напрямую"}>
 							<select id="srvDnsMode" class="kl-select" bind:value={dnsMode}>
 								<option value="auto">Роутер (как домашние устройства)</option>
 								<option value="custom">Свой DNS-сервер (IP или IP:порт)</option>
 								<option value="passthrough">Без перехвата (DNS клиента)</option>
 							</select>
-						</div>
+						</FormField>
 						{#if dnsMode === 'auto'}
 							<span class="kl-hint">
 								Запросы порта 53 направляются на {dnsInfo?.bridgeIp ? `${dnsInfo.bridgeIp}:53 (Bridge0)` : 'шлюз роутера'}{dnsInfo?.opkgDnsOverride ? ' — совместимо со SmartDNS / AdGuard Home в Entware' : ''}.
 							</span>
 						{:else if dnsMode === 'custom'}
-							<div class="flex flex-col gap-1.5">
-								<label for="srvDnsAddr" class="kl-label">Адрес DNS (IPv4 или IPv4:порт)</label>
+							<FormField for="srvDnsAddr" label="Адрес DNS (IPv4 или IPv4:порт)">
 								<input id="srvDnsAddr" class="kl-input mono" type="text" placeholder="192.168.1.1:5353 или 1.1.1.1" bind:value={dns} required />
 								<div class="flex flex-wrap gap-1.5 mt-0.5">
 									{#each dnsQuickChips as chip (chip.value)}
@@ -680,19 +624,18 @@
 										</button>
 									{/each}
 								</div>
-							</div>
+							</FormField>
 							<label class="flex items-center gap-2 text-[13px] cursor-pointer">
 								<input type="checkbox" bind:checked={dnsIntercept} />
 								<span>Перехватывать DNS клиентов (порт 53 → выбранный DNS)</span>
 							</label>
 						{:else}
-							<div class="flex flex-col gap-1.5">
-								<label for="srvDnsPass" class="kl-label">DNS в профиле клиента (опц.)</label>
+							<FormField for="srvDnsPass" label="DNS в профиле клиента (опц.)">
 								<input id="srvDnsPass" class="kl-input mono" type="text" placeholder="1.1.1.1" bind:value={dns} />
 								<span class="kl-hint">Перехват порта 53 на роутере отключён — клиент использует свой или указанный DNS напрямую.</span>
-							</div>
+							</FormField>
 						{/if}
-					</div>
+					</FormSection>
 				</div>
 			{/if}
 		</div>

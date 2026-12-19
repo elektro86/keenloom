@@ -37,7 +37,7 @@
 
 | Workflow | Триггер | Что делает |
 |---|---|---|
-| `ci.yml` | Push в `main`, любой PR | `go vet`, `go test -race`, `svelte-check`, проверка сборки |
+| `ci.yml` | Push в `main`, любой PR | `go vet`, `go test -race`, проверка сборки. Отдельное задание `panel-ui` на Windows проверяет правила UI, типы, обе сборки и эталоны Playwright. В IPK попадает только панель |
 | `branch-build.yml` | Вручную или push вне `main` и `gh-pages` | Тесты и публикация пакетов в `branch-<slug>`. При изменении спецификаций собираются ядра. Подпись зависит от наличия ключа |
 | `release.yml` | Тег `X.Y.Z` / `vX.Y.Z` | Тесты и GitHub Release с тремя `.ipk`, `SHA256SUMS.txt`, `install.sh` и текстом из `CHANGELOG.md` |
 | `pages.yml` | Изменение входных файлов сайта в `main`, успешное завершение Release или ручной запуск на `main` | Единственная публикация GitHub Pages объединяет сайт из `main` и фид из стабильного GitHub Release. В PR выполняется только проверка сборки |

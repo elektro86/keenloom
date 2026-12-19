@@ -5,14 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
+    "lint:ui": "node tools/lint-ui.mjs",
+    "test:visual": "playwright test --config tests/visual.config.mjs",
+    "storybook": "storybook dev --host 127.0.0.1 -p 6006 --no-open --disable-telemetry",
+    "build-storybook": "storybook build --disable-telemetry",
+    "check-storybook": "svelte-kit sync && svelte-check --tsconfig ./.storybook/tsconfig.json",
     "build": "vite build",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@storybook/sveltekit": "10.6.11",
     "@sveltejs/adapter-static": "^3.0.8",
     "@sveltejs/kit": "^2.20.0",
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@tailwindcss/vite": "^4.1.0",
+    "storybook": "10.6.11",
     "svelte": "^5.25.0",
     "svelte-check": "^4.1.6",
     "tailwindcss": "^4.1.0",

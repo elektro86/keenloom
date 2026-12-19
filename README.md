@@ -39,7 +39,7 @@ wget -qO- https://nikpsov.github.io/keenloom/install.sh | sh
 | Сохранить настройки, настроить обновления через туннель или удалить пакет | [Обслуживание](docs/guide/quickstart.md#обслуживание) |
 | Проверить подключение и собрать логи | [Диагностика](docs/guide/troubleshooting.md) |
 
-Для разработчиков — [сборка, тесты и архитектура](DEVELOPMENT.md) и [правила участия](CONTRIBUTING.md).
+Для разработчиков — [сборка, тесты и архитектура](DEVELOPMENT.md), [каталог интерфейса Keenloom UI](docs/architecture/keenloom-ui.md) и [правила участия](CONTRIBUTING.md).
 
 ## Поддержка проекта
 

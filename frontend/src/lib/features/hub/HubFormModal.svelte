@@ -5,6 +5,8 @@
 	import { hubStore } from '$lib/hub.svelte';
 	import { ui } from '$lib/ui.svelte';
 	import InfoTip from '$lib/components/InfoTip.svelte';
+	import FormField from '$lib/components/patterns/FormField.svelte';
+	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
 	import { ASC_FIELD_ROWS, generateClientASC, isAscActive, toggleSubnet, validateASC } from './asc';
@@ -225,25 +227,21 @@
 						</div>
 					{/if}
 
-					<div class="kl-section">
-						<div class="kl-section-head">
-							<span class="kl-section-title">Общее и доступ</span>
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<label for="hubFormName" class="kl-label">Название хаба</label>
+					<FormSection title="Общее и доступ">
+						<FormField for="hubFormName" label="Название хаба">
 							<input id="hubFormName" class="kl-input" type="text" bind:value={name} required />
-						</div>
-						<div class="flex flex-col gap-1.5">
-							<div class="kl-label-row">
-								<label for="hubFormHost" class="kl-label">Внешний адрес роутера</label>
-								<InfoTip text="Белый IP или домен KeenDNS / Netcraze, который подставляется в ссылки подключения узлов." />
-							</div>
+						</FormField>
+						<FormField
+							for="hubFormHost"
+							label="Внешний адрес роутера"
+							hint="Белый IP или домен KeenDNS / Netcraze, который подставляется в ссылки подключения узлов."
+						>
 							<div class="flex gap-2">
 								<input
 									id="hubFormHost"
 									class="kl-input mono flex-1 min-w-0"
 									type="text"
-									placeholder="109.106.138.237 или home.keenetic.pro"
+									placeholder="home.example"
 									bind:value={host}
 									required
 								/>
@@ -276,13 +274,10 @@
 									<span>На WAN-интерфейсе серый IP (<code class="mono">{hostInfo.wanIp}</code>) — возможен CGNAT или двойной NAT.</span>
 								</div>
 							{/if}
-						</div>
-					</div>
+						</FormField>
+					</FormSection>
 
-					<div class="kl-section">
-						<div class="kl-section-head">
-							<span class="kl-section-title">Домашняя сеть и правила</span>
-						</div>
+					<FormSection title="Домашняя сеть и правила">
 						<div class="flex flex-col gap-2">
 							<div class="kl-label-row">
 								<span class="kl-label">Домашняя сеть хаба</span>
@@ -322,7 +317,7 @@
 								<input type="checkbox" switch bind:checked={allowS2S} aria-label="Общение узлов между собой" />
 							</div>
 						</div>
-					</div>
+					</FormSection>
 				</div>
 			{:else}
 				<div id="hub-panel-net" role="tabpanel" class="flex flex-col gap-3.5">
@@ -340,28 +335,16 @@
 
 						{#if !isEdit}
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="hubWGPort" class="kl-label">UDP-порт WireGuard</label>
-										<InfoTip text="Подбирается автоматически среди свободных портов роутера." />
-									</div>
+								<FormField for="hubWGPort" label="UDP-порт WireGuard" hint="Подбирается автоматически среди свободных портов роутера.">
 									<input id="hubWGPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={wgPort} required />
-								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="hubCtrlPort" class="kl-label">Порт управления (Control API)</label>
-										<InfoTip text="Внутренний HTTPS-порт, доступный только из туннеля Хаба. Используется для обмена маршрутами и статусом." />
-									</div>
+								</FormField>
+								<FormField for="hubCtrlPort" label="Порт управления (Control API)" hint="Внутренний HTTPS-порт, доступный только из туннеля Хаба. Используется для обмена маршрутами и статусом.">
 									<input id="hubCtrlPort" class="kl-input mono" type="number" min="1024" max="65535" bind:value={ctrlPort} required />
-								</div>
+								</FormField>
 							</div>
-							<div class="flex flex-col gap-1.5">
-								<div class="kl-label-row">
-									<label for="hubSubnet" class="kl-label">Подсеть туннеля</label>
-									<InfoTip text="Внутренняя подсеть Хаба: адрес .1 — Хаб, адреса .2, .3… — постоянные IP узлов." />
-								</div>
+							<FormField for="hubSubnet" label="Подсеть туннеля" hint="Внутренняя подсеть Хаба: адрес .1 — Хаб, адреса .2, .3… — постоянные IP узлов.">
 								<input id="hubSubnet" class="kl-input mono" type="text" bind:value={subnet} required />
-							</div>
+							</FormField>
 							<label class="flex items-center justify-between gap-3 pt-2 border-t border-border cursor-pointer">
 								<span class="inline-flex items-center gap-1.5 text-[14px]">
 									<span>Маскировка трафика AmneziaWG (ASC)</span>

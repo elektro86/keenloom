@@ -7,6 +7,7 @@
 	import CopyButton from '$lib/components/ui/CopyButton.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import LiveLogModal from '$lib/components/ui/LiveLogModal.svelte';
+	import ListState from '$lib/components/patterns/ListState.svelte';
 	import MoreMenu from '$lib/components/ui/MoreMenu.svelte';
 	import ClientFormModal from '$lib/features/vkturn/ClientFormModal.svelte';
 	import { archDefaultWorkers, isCoreInstalled } from '$lib/features/vkturn/helpers';
@@ -144,12 +145,10 @@
 		</button>
 	</div>
 
-	{#if loading}
-		<div class="kl-card p-5 text-[14px] text-muted">Загрузка…</div>
-	{:else if clients.length === 0}
-		<div class="kl-card p-5 text-[14px] text-muted">
+	{#if loading || clients.length === 0}
+		<ListState {loading}>
 			Клиентов пока нет. Нажмите «+ Подключить по ссылке», чтобы вставить <span class="mono">mrtt://</span>, <span class="mono">qwdtt://</span> или <span class="mono">wdtt://</span>.
-		</div>
+		</ListState>
 	{:else}
 		<div class="kl-card">
 			<div class="kl-col-head-bar kl-cols-vk-clients">
@@ -161,6 +160,18 @@
 			</div>
 
 			{#each clients as c (c.id)}
+				{#snippet clientActions(close: () => void)}
+					<button
+						type="button"
+						class="kl-more-menu-item is-danger"
+						onclick={() => {
+							close();
+							void removeClient(c);
+						}}
+					>
+						Удалить клиент
+					</button>
+				{/snippet}
 				{@const m = clientMeta(c)}
 
 				<div class="kl-entity-row kl-cols-vk-clients">
@@ -252,20 +263,7 @@
 						<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {c.name}" onclick={() => openEdit(c)}>
 							<Icon name="edit" size={15} />
 						</button>
-						<MoreMenu label="Ещё действия {c.name}">
-							{#snippet children(close)}
-								<button
-									type="button"
-									class="kl-more-menu-item is-danger"
-									onclick={() => {
-										close();
-										void removeClient(c);
-									}}
-								>
-									Удалить клиент
-								</button>
-							{/snippet}
-						</MoreMenu>
+						<MoreMenu label="Ещё действия {c.name}" children={clientActions} />
 						<input
 							type="checkbox"
 							switch
@@ -298,20 +296,7 @@
 						>
 							<Icon name="refresh" size={14} />
 						</button>
-						<MoreMenu label="Ещё действия {c.name}" buttonClass="kl-btn kl-btn-sm kl-btn-icon-only">
-							{#snippet children(close)}
-								<button
-									type="button"
-									class="kl-more-menu-item is-danger"
-									onclick={() => {
-										close();
-										void removeClient(c);
-									}}
-								>
-									Удалить клиент
-								</button>
-							{/snippet}
-						</MoreMenu>
+						<MoreMenu label="Ещё действия {c.name}" buttonClass="kl-btn kl-btn-sm kl-btn-icon-only" children={clientActions} />
 					</div>
 				</div>
 

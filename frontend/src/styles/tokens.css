@@ -35,6 +35,7 @@
 	--text-muted: light-dark(#475a72, #a2b7d1);
 	--text-faint: light-dark(#64778f, #7e95b2);
 	--on-accent: #ffffff;
+	--primary-button-text: light-dark(var(--on-accent), #101824);
 
 	/* Primary cyan-blue accent */
 	--accent: light-dark(#0077cc, #1ca3f8);

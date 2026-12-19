@@ -1,4 +1,6 @@
 <script lang="ts">
+	import FormField from '$lib/components/patterns/FormField.svelte';
+	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import { untrack } from 'svelte';
 	import { api, type ExitDescriptor, type HubDecodedInvite, type HubStatusView, type HubViaMode } from '$lib/api';
 	import { app } from '$lib/app.svelte';
@@ -319,13 +321,12 @@
 							</div>
 						{/if}
 
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">{isEdit ? 'Домашняя сеть этого роутера' : 'Домашняя сеть и доступ'}</span>
+						<FormSection title={isEdit ? 'Домашняя сеть этого роутера' : 'Домашняя сеть и доступ'}>
+							{#snippet action()}
 								{#if isEdit}
 									<InfoTip text="Выбранные сегменты будут доступны со стороны Хаба. Если подсеть совпадает с Хабом, используется виртуальная подсеть 1:1." />
 								{/if}
-							</div>
+							{/snippet}
 
 							{#if !isEdit && decoded?.conflictingCidrs && decoded.conflictingCidrs.length > 0}
 								<div class="kl-callout-warn flex flex-col gap-2.5">
@@ -416,15 +417,14 @@
 								</div>
 								<input type="checkbox" switch bind:checked={allowAdmin} aria-label="Удалённое управление" />
 							</div>
-						</div>
+						</FormSection>
 					</div>
 				{:else}
 					<div id="sp-panel-net" role="tabpanel" class="flex flex-col gap-3.5">
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Способ подключения</span>
+						<FormSection title="Способ подключения">
+							{#snippet action()}
 								<InfoTip text={ROUTE_MODE_TIP} />
-							</div>
+							{/snippet}
 
 							<select class="kl-select" bind:value={routeMode} onchange={handleRouteModeChange}>
 								<option value="direct">
@@ -449,11 +449,7 @@
 											<input id="spokeViaExit" class="kl-input mono" type="text" placeholder="OpkgTun5" bind:value={viaExitIface} required />
 										{/if}
 									</div>
-									<div class="flex flex-col gap-1.5">
-										<div class="kl-label-row">
-											<label for="spokeViaMode" class="kl-label">Куда ведёт туннель</label>
-											<InfoTip text={VIA_TARGET_TIP} />
-										</div>
+									<FormField for="spokeViaMode" label="Куда ведёт туннель" hint={VIA_TARGET_TIP}>
 										<select id="spokeViaMode" class="kl-select" bind:value={viaMode}>
 											<option value="gateway" disabled={!selectedExitGateway}>
 												На роутер-хаб{selectedExitGateway ? ` (${selectedExitGateway})` : ''}
@@ -463,7 +459,7 @@
 											</option>
 											<option value="custom">Другой IP (вручную)…</option>
 										</select>
-									</div>
+									</FormField>
 								</div>
 
 								{#if viaMode === 'custom'}
@@ -494,7 +490,7 @@
 									</div>
 								</div>
 							{/if}
-						</div>
+						</FormSection>
 
 						{#if isEdit}
 							<details class="kl-compact-import">

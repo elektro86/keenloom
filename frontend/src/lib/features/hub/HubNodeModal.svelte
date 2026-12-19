@@ -1,8 +1,9 @@
 <script lang="ts">
+	import FormField from '$lib/components/patterns/FormField.svelte';
+	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import { untrack } from 'svelte';
 	import { api, type HubNodeProfile, type HubNodeView } from '$lib/api';
 	import { app } from '$lib/app.svelte';
-	import InfoTip from '$lib/components/InfoTip.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
 	import { PROFILE_TIP } from './asc';
@@ -94,33 +95,22 @@
 <Modal bind:open title={isEdit ? 'Настройки узла' : 'Добавить узел'} width="540px">
 	<form class="kl-dialog-form" onsubmit={handleSubmit}>
 		<div class="kl-dialog-body">
-			<div class="kl-section">
-				<div class="kl-section-head">
-					<span class="kl-section-title">{isEdit ? 'Общее и доступ' : 'Параметры узла'}</span>
-				</div>
+			<FormSection title={isEdit ? 'Общее и доступ' : 'Параметры узла'}>
 				<label class="flex flex-col gap-1.5 kl-label">
 					Имя узла
 					<input class="kl-input" type="text" placeholder="Роутер-2" bind:value={name} required />
 				</label>
-				<div class="flex flex-col gap-1.5">
-					<div class="kl-label-row">
-						<label for="hubNodeProf" class="kl-label">Доступ узла</label>
-						<InfoTip text={PROFILE_TIP} />
-					</div>
+				<FormField for="hubNodeProf" label="Доступ узла" hint={PROFILE_TIP}>
 					<select id="hubNodeProf" class="kl-select" bind:value={profile}>
 						<option value="admin_only">Только управление</option>
 						<option value="hub_to_spoke">Только к узлу</option>
 						<option value="bidirectional">Обмен сетями</option>
 					</select>
-				</div>
+				</FormField>
 				{#if isEdit}
-					<div class="flex flex-col gap-1.5">
-						<div class="kl-label-row">
-							<label for="hubNodeVS" class="kl-label">Разведение адресов (необязательно)</label>
-							<InfoTip text="Запасная сеть при совпадении домашних адресов (например 192.168.1.0/24): устройства узла будут открываться по адресам 10.100.2.X." />
-						</div>
+					<FormField for="hubNodeVS" label="Разведение адресов (необязательно)" hint="Запасная сеть при совпадении домашних адресов (например 192.168.1.0/24): устройства узла будут открываться по адресам 10.100.2.X.">
 						<input id="hubNodeVS" class="kl-input mono" type="text" placeholder="10.100.2.0/24" bind:value={virtualSubnet} />
-					</div>
+					</FormField>
 				{/if}
 				{#if allowSpokeToSpoke && profile === 'bidirectional'}
 					<label class="flex items-center justify-between gap-3 pt-2 border-t border-border cursor-pointer">
@@ -131,7 +121,7 @@
 						<input type="checkbox" switch bind:checked={allowS2S} aria-label="Видеть другие узлы" />
 					</label>
 				{/if}
-			</div>
+			</FormSection>
 		</div>
 		<div class="kl-dialog-footer">
 			<button type="button" class="kl-btn" onclick={() => (open = false)}>Отмена</button>

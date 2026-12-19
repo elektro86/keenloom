@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ревью Keenloom UI"
+  short_description: "Проверить единообразие и доступность панели"
+  default_prompt: "Используй $ui-review, чтобы проверить единообразие и доступность панели."

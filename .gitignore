@@ -20,6 +20,9 @@ frontend/node_modules/
 site/node_modules/
 frontend/.svelte-kit/
 frontend/build/
+frontend/storybook-static/
+frontend/test-results/
+frontend/playwright-report/
 frontend/.vite/
 
 # Временные файлы ОС / IDE

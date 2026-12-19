@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FormField from '$lib/components/patterns/FormField.svelte';
 	import { untrack } from 'svelte';
 	import { api, type InstanceView, type ServerUser } from '$lib/api';
 	import { app } from '$lib/app.svelte';
@@ -83,10 +84,9 @@
 >
 	<form onsubmit={handleSubmit} class="kl-dialog-form">
 		<div class="kl-dialog-body">
-			<div class="flex flex-col gap-1.5">
-				<label for="srvUserName" class="kl-label">Имя пользователя / устройства</label>
+			<FormField for="srvUserName" label="Имя пользователя / устройства">
 				<input id="srvUserName" class="kl-input" type="text" bind:value={name} required />
-			</div>
+			</FormField>
 			<div class="flex flex-col gap-1.5">
 				<label for="srvUserWorkers" class="kl-label">Лимит потоков клиента (кратно 9)</label>
 				<div class="flex gap-1.5 items-center flex-wrap">

@@ -11,6 +11,8 @@
 	} from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import InfoTip from '$lib/components/InfoTip.svelte';
+	import FormField from '$lib/components/patterns/FormField.svelte';
+	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { debounce } from '$lib/utils/async';
@@ -482,20 +484,12 @@
 							</div>
 						{/if}
 
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Профиль</span>
-							</div>
-							<div class="flex flex-col gap-1.5">
-								<label for="cliName" class="kl-label">Название туннеля</label>
+						<FormSection title="Профиль">
+							<FormField for="cliName" label="Название туннеля">
 								<input id="cliName" class="kl-input" type="text" bind:value={name} required />
-							</div>
+							</FormField>
 
-							<div class="flex flex-col gap-1.5">
-								<div class="kl-label-row">
-									<label for="cliAuthMode" class="kl-label">Вход в звонок VK</label>
-									<InfoTip text={"Туннель работает поверх звонка VK:\n• Без аккаунта — гостевой VK Teams, звонок обновляется сам\n• Через аккаунт — ваш аккаунт VK или MAX"} />
-								</div>
+							<FormField for="cliAuthMode" label="Вход в звонок VK" hint={"Туннель работает поверх звонка VK:\n• Без аккаунта — гостевой VK Teams, звонок обновляется сам\n• Через аккаунт — ваш аккаунт VK или MAX"}>
 								<div class="flex gap-2">
 									<select id="cliAuthMode" class="kl-select flex-1 min-w-0" bind:value={authMode}>
 										{#if hasSA || authMode === 'server_binding'}
@@ -521,25 +515,23 @@
 										{teamsTestMsg || 'Гостевой звонок VK Teams — вход в аккаунт не требуется.'}
 									</span>
 								{/if}
-							</div>
+							</FormField>
 
 							{#if authMode === 'local_account' && accounts.length > 0}
-								<div class="flex flex-col gap-1.5">
-									<label for="cliAcc" class="kl-label">Мой аккаунт VK / MAX</label>
+								<FormField for="cliAcc" label="Мой аккаунт VK / MAX">
 									<select id="cliAcc" class="kl-select" bind:value={accId} required>
 										{#each accounts as a (a.id)}
 											<option value={a.id}>{a.label} ({a.id}, {a.provider.toUpperCase()})</option>
 										{/each}
 									</select>
-								</div>
+								</FormField>
 							{/if}
-						</div>
+						</FormSection>
 
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Для устройств (Keenetic)</span>
+						<FormSection title="Для устройств (Keenetic)">
+							{#snippet action()}
 								<input type="checkbox" switch bind:checked={exposeInNdms} aria-label="Показывать в Keenetic" />
-							</div>
+							{/snippet}
 							<span class="kl-hint">
 								{exposeInNdms
 									? 'Туннель виден в «Приоритетах подключений» Keenetic — его можно назначить устройствам.'
@@ -555,19 +547,15 @@
 									{/each}
 								</div>
 							{/if}
-						</div>
+						</FormSection>
 					</div>
 				{:else if tab === 'server'}
 					<div id="cli-panel-server" role="tabpanel" class="flex flex-col gap-3.5">
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Подключение</span>
-							</div>
+						<FormSection title="Подключение">
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-								<div class="flex flex-col gap-1.5">
-									<label for="cliHost" class="kl-label">Адрес сервера</label>
+								<FormField for="cliHost" label="Адрес сервера">
 									<input id="cliHost" class="kl-input mono" type="text" bind:value={host} required />
-								</div>
+								</FormField>
 								<div class="flex flex-col gap-1.5">
 									<label for="cliPass" class="kl-label">Пароль профиля</label>
 									<div class="flex gap-1.5">
@@ -587,22 +575,14 @@
 
 							{#if engine === 'qwdtt'}
 								<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-									<div class="flex flex-col gap-1.5">
-										<div class="kl-label-row">
-											<label for="cliQwdttMode" class="kl-label">Режим работы</label>
-											<InfoTip text="RAW быстрее и не запускает WireGuard. WireGuard совместим с классическими серверами qWDTT/WDTT." />
-										</div>
+									<FormField for="cliQwdttMode" label="Режим работы" hint="RAW быстрее и не запускает WireGuard. WireGuard совместим с классическими серверами qWDTT/WDTT.">
 										<select id="cliQwdttMode" class="kl-select" bind:value={qwdttMode}>
 											<option value="raw">RAW (встроенный TUN)</option>
 											<option value="wg">WireGuard (встроенный WG)</option>
 										</select>
-									</div>
+									</FormField>
 									{#if qwdttMode === 'wg'}
-										<div class="flex flex-col gap-1.5">
-											<div class="kl-label-row">
-												<label for="cliWgProto" class="kl-label">Транспорт WG</label>
-												<InfoTip text="Direct (-notls) убирает двойное шифрование DTLS и экономит CPU; DTLS нужен для серверов без Direct-порта." />
-											</div>
+										<FormField for="cliWgProto" label="Транспорт WG" hint="Direct (-notls) убирает двойное шифрование DTLS и экономит CPU; DTLS нужен для серверов без Direct-порта.">
 											<select
 												id="cliWgProto"
 												class="kl-select"
@@ -612,15 +592,14 @@
 												<option value="direct">Direct (без DTLS, быстрее)</option>
 												<option value="dtls">DTLS (совместимость)</option>
 											</select>
-										</div>
+										</FormField>
 									{/if}
 								</div>
 							{/if}
-						</div>
+						</FormSection>
 
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Порты ({engine === 'mrtt' ? 'UDP / TCP' : 'UDP'})</span>
+						<FormSection title="Порты ({engine === 'mrtt' ? 'UDP / TCP' : 'UDP'})">
+							{#snippet action()}
 								<span class="kl-mini-pill kl-mini-pill-ok">
 									{engine === 'mrtt'
 										? 'UDP активен'
@@ -630,7 +609,7 @@
 												: 'WG · DTLS активен'
 											: 'RAW активен'}
 								</span>
-							</div>
+							{/snippet}
 
 							{#if engine === 'qwdtt'}
 								<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -703,17 +682,13 @@
 										<input id="cliPort" class="kl-input mono kl-port-active" type="number" min="1" max="65535" bind:value={port} required />
 									</div>
 									{#if hasSA}
-										<div class="flex flex-col gap-1.5">
-											<div class="kl-label-row">
-												<label for="cliBindPort" class="kl-label">Порт привязки (TCP)</label>
-												<InfoTip text="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом." />
-											</div>
+										<FormField for="cliBindPort" label="Порт привязки (TCP)" hint="TCP-порт для выдачи ключей клиентам. Может совпадать с UDP-портом.">
 											<input id="cliBindPort" class="kl-input mono" type="number" min="1" max="65535" bind:value={bindPort} />
-										</div>
+										</FormField>
 									{/if}
 								</div>
 							{/if}
-						</div>
+						</FormSection>
 
 						{#if isEdit}
 							<details class="kl-compact-import">
@@ -738,33 +713,18 @@
 					</div>
 				{:else}
 					<div id="cli-panel-tuning" role="tabpanel" class="flex flex-col gap-3.5">
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Транспорт и маскировка</span>
-							</div>
+						<FormSection title="Транспорт и маскировка">
 							<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="cliWorkers" class="kl-label">Потоки (-n)</label>
-										<InfoTip text="Количество параллельных TURN-потоков (кратно 9). Больше — выше скорость и нагрузка на CPU." />
-									</div>
+								<FormField for="cliWorkers" label="Потоки (-n)" hint="Количество параллельных TURN-потоков (кратно 9). Больше — выше скорость и нагрузка на CPU.">
 									<input id="cliWorkers" class="kl-input mono" type="number" min="9" max="72" step="9" bind:value={workers} />
-								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="cliTransport" class="kl-label">Транспорт</label>
-										<InfoTip text="UDP быстрее; выберите TCP, если провайдер блокирует UDP-трафик." />
-									</div>
+								</FormField>
+								<FormField for="cliTransport" label="Транспорт" hint="UDP быстрее; выберите TCP, если провайдер блокирует UDP-трафик.">
 									<select id="cliTransport" class="kl-select" bind:value={transport}>
 										<option value="udp">UDP</option>
 										<option value="tcp">TCP</option>
 									</select>
-								</div>
-								<div class="flex flex-col gap-1.5">
-									<div class="kl-label-row">
-										<label for="cliObfs" class="kl-label">Маскировка</label>
-										<InfoTip text={engine === 'qwdtt' ? 'Имитация медиа-трафика звонка: микс (аудио + видео, рекомендуется), аудио или видео.' : 'Имитация медиа-трафика звонка: аудио (audio) или видео (video).'} />
-									</div>
+								</FormField>
+								<FormField for="cliObfs" label="Маскировка" hint={engine === 'qwdtt' ? 'Имитация медиа-трафика звонка: микс (аудио + видео, рекомендуется), аудио или видео.' : 'Имитация медиа-трафика звонка: аудио (audio) или видео (video).'}>
 									<select id="cliObfs" class="kl-select" bind:value={obfs}>
 										{#if engine === 'qwdtt'}
 											<option value="unified">Микс</option>
@@ -772,7 +732,7 @@
 										<option value="audio">Аудио</option>
 										<option value="video">Видео</option>
 									</select>
-								</div>
+								</FormField>
 							</div>
 							<div class="flex gap-1.5 items-center flex-wrap">
 								{#each WORKER_PRESETS as n (n)}
@@ -786,32 +746,21 @@
 									</button>
 								{/each}
 							</div>
-						</div>
+						</FormSection>
 
-						<div class="kl-section">
-							<div class="kl-section-head">
-								<span class="kl-section-title">Дополнительно</span>
-							</div>
+						<FormSection title="Дополнительно">
 							<div class="grid grid-cols-1 {isEdit ? 'sm:grid-cols-2' : ''} gap-3">
 								{#if engine === 'mrtt'}
-									<div class="flex flex-col gap-1.5">
-										<div class="kl-label-row">
-											<label for="cliNativeSrtp" class="kl-label">Режим SRTP</label>
-											<InfoTip text="Маскировка под WebRTC-звонок. «Авто» попробует DTLS-SRTP и при ошибке переключится на обычный режим." />
-										</div>
+									<FormField for="cliNativeSrtp" label="Режим SRTP" hint="Маскировка под WebRTC-звонок. «Авто» попробует DTLS-SRTP и при ошибке переключится на обычный режим.">
 										<select id="cliNativeSrtp" class="kl-select" bind:value={nativeSrtp}>
 											<option value="">По умолчанию (WRAP)</option>
 											<option value="auto">Авто (DTLS → WRAP)</option>
 											<option value="dtls">DTLS-SRTP (WebRTC)</option>
 											<option value="wrap">WRAP-SRTP</option>
 										</select>
-									</div>
+									</FormField>
 								{:else}
-									<div class="flex flex-col gap-1.5">
-										<div class="kl-label-row">
-											<label for="cliGoDns" class="kl-label">DNS для VK</label>
-											<InfoTip text="DNS-сервер для поиска адресов VK." />
-										</div>
+									<FormField for="cliGoDns" label="DNS для VK" hint="DNS-сервер для поиска адресов VK.">
 										<select id="cliGoDns" class="kl-select mono" bind:value={goDns}>
 											<option value="yandex">yandex</option>
 											<option value="cloudflare">cloudflare</option>
@@ -819,20 +768,16 @@
 											<option value="doh-yandex">doh-yandex (DoH)</option>
 											<option value="operator">operator (роутер)</option>
 										</select>
-									</div>
+									</FormField>
 								{/if}
 
 								{#if isEdit}
-									<div class="flex flex-col gap-1.5">
-										<div class="kl-label-row">
-											<label for="cliDevId" class="kl-label">Device ID</label>
-											<InfoTip text="Уникальный идентификатор устройства для привязки на сервере." />
-										</div>
+									<FormField for="cliDevId" label="Device ID" hint="Уникальный идентификатор устройства для привязки на сервере.">
 										<input id="cliDevId" class="kl-input mono" type="text" bind:value={deviceId} placeholder="Авто" />
-									</div>
+									</FormField>
 								{/if}
 							</div>
-						</div>
+						</FormSection>
 					</div>
 				{/if}
 			</div>

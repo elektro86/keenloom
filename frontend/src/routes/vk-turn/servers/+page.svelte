@@ -7,6 +7,7 @@
 	import CopyButton from '$lib/components/ui/CopyButton.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import LiveLogModal from '$lib/components/ui/LiveLogModal.svelte';
+	import ListState from '$lib/components/patterns/ListState.svelte';
 	import MoreMenu from '$lib/components/ui/MoreMenu.svelte';
 	import ServerFormModal from '$lib/features/vkturn/ServerFormModal.svelte';
 	import ServerUserModal from '$lib/features/vkturn/ServerUserModal.svelte';
@@ -265,14 +266,24 @@
 		</button>
 	</div>
 
-	{#if loading}
-		<div class="kl-card p-5 text-[14px] text-muted">Загрузка…</div>
-	{:else if servers.length === 0}
-		<div class="kl-card p-5 text-[14px] text-muted">
+	{#if loading || servers.length === 0}
+		<ListState {loading}>
 			Серверов пока нет. Создайте сервер на роутере и поделитесь ссылкой или QR-кодом с другими устройствами.
-		</div>
+		</ListState>
 	{:else}
 		{#each servers as s (s.id)}
+			{#snippet serverActions(close: () => void)}
+				<button
+					type="button"
+					class="kl-more-menu-item is-danger"
+					onclick={() => {
+						close();
+						void deleteServer(s);
+					}}
+				>
+					Удалить сервер
+				</button>
+			{/snippet}
 			{@const dtlsPort = Number(s.config?.udpPort ?? 56000)}
 			{@const qMode = normalizeQwdttMode(s.config?.mode)}
 			{@const directPort =
@@ -359,20 +370,7 @@
 						<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {s.name}" onclick={() => openEditServer(s)}>
 							<Icon name="edit" size={15} />
 						</button>
-						<MoreMenu label="Ещё действия {s.name}">
-							{#snippet children(close)}
-								<button
-									type="button"
-									class="kl-more-menu-item is-danger"
-									onclick={() => {
-										close();
-										void deleteServer(s);
-									}}
-								>
-									Удалить сервер
-								</button>
-							{/snippet}
-						</MoreMenu>
+						<MoreMenu label="Ещё действия {s.name}" children={serverActions} />
 						<input
 							type="checkbox"
 							switch
@@ -405,20 +403,7 @@
 						>
 							<Icon name="refresh" size={14} />
 						</button>
-						<MoreMenu label="Ещё действия {s.name}" buttonClass="kl-btn kl-btn-sm kl-btn-icon-only">
-							{#snippet children(close)}
-								<button
-									type="button"
-									class="kl-more-menu-item is-danger"
-									onclick={() => {
-										close();
-										void deleteServer(s);
-									}}
-								>
-									Удалить сервер
-								</button>
-							{/snippet}
-						</MoreMenu>
+						<MoreMenu label="Ещё действия {s.name}" buttonClass="kl-btn kl-btn-sm kl-btn-icon-only" children={serverActions} />
 					</div>
 				</div>
 
@@ -468,6 +453,29 @@
 						</div>
 
 						{#each s.users as u (u.id)}
+							{#snippet userActions(close: () => void)}
+								<button
+									type="button"
+									class="kl-more-menu-item"
+									disabled={rotatingUserId === u.id}
+									onclick={() => {
+										close();
+										void rotateUserKey(s, u);
+									}}
+								>
+									Перевыпустить ключ
+								</button>
+								<button
+									type="button"
+									class="kl-more-menu-item is-danger"
+									onclick={() => {
+										close();
+										void deleteUser(s, u);
+									}}
+								>
+									Удалить
+								</button>
+							{/snippet}
 							{@const up = srvPres?.supported ? srvPres.users?.[u.id] : undefined}
 							{@const uOnline = Boolean(srvPres?.supported && u.enabled && up?.online)}
 							{@const hasUserTraffic = Boolean(up && (up.downBytes > 0 || up.upBytes > 0))}
@@ -521,31 +529,7 @@
 									<button type="button" class="kl-icon-btn" title="Изменить" aria-label="Изменить {u.name}" onclick={() => openEditUser(s, u)}>
 										<Icon name="edit" size={15} />
 									</button>
-									<MoreMenu label="Ещё действия {u.name}">
-										{#snippet children(close)}
-											<button
-												type="button"
-												class="kl-more-menu-item"
-												disabled={rotatingUserId === u.id}
-												onclick={() => {
-													close();
-													void rotateUserKey(s, u);
-												}}
-											>
-												Перевыпустить ключ
-											</button>
-											<button
-												type="button"
-												class="kl-more-menu-item is-danger"
-												onclick={() => {
-													close();
-													void deleteUser(s, u);
-												}}
-											>
-												Удалить
-											</button>
-										{/snippet}
-									</MoreMenu>
+									<MoreMenu label="Ещё действия {u.name}" children={userActions} />
 									<input
 										type="checkbox"
 										switch
@@ -567,31 +551,7 @@
 										<Icon name="edit" size={14} />
 										Изменить
 									</button>
-									<MoreMenu label="Ещё действия {u.name}" buttonClass="kl-btn kl-btn-sm kl-btn-icon-only">
-										{#snippet children(close)}
-											<button
-												type="button"
-												class="kl-more-menu-item"
-												disabled={rotatingUserId === u.id}
-												onclick={() => {
-													close();
-													void rotateUserKey(s, u);
-												}}
-											>
-												Перевыпустить ключ
-											</button>
-											<button
-												type="button"
-												class="kl-more-menu-item is-danger"
-												onclick={() => {
-													close();
-													void deleteUser(s, u);
-												}}
-											>
-												Удалить
-											</button>
-										{/snippet}
-									</MoreMenu>
+									<MoreMenu label="Ещё действия {u.name}" buttonClass="kl-btn kl-btn-sm kl-btn-icon-only" children={userActions} />
 								</div>
 							</div>
 						{/each}

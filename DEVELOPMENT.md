@@ -34,6 +34,28 @@ go run ./cmd/keenloom -data-dir ./.dev-data -run-dir ./.dev-run -listen 127.0.0.
 
 ## Проверки
 
+### Панель и Storybook
+
+Выполните из `frontend/` после `npm ci`. Для интерактивного просмотра используйте `npm run storybook`. [Карта интерфейса](docs/architecture/keenloom-ui.md) содержит образцы и правила выбора компонентов.
+
+```sh
+npm run lint:ui
+npm run check
+npm run check-storybook
+npm run build
+npm run build-storybook
+npx playwright install chromium --only-shell
+npm run test:visual
+```
+
+Тесты читают свежие `build/` и `storybook-static/` с диска. После правок пересоберите соответствующий каталог. Запуск Go и доступ к роутеру не нужны. Установка Chromium нужна при первом запуске и обновлении Playwright.
+
+PNG-эталоны рассчитаны на Windows с системными шрифтами. На других ОС возможны расхождения текста. Для проверки только поведения выполните `npm run test:visual -- --ignore-snapshots`. В CI задание `panel-ui` сравнивает скриншоты и сохраняет расхождения в артефакт `panel-ui-diff`.
+
+При намеренном изменении внешнего вида сначала просмотрите различия в `frontend/test-results/`. Для согласованного изменения обновите только нужный тест, например `npm run test:visual -- --grep "390-dark.*Формы" --update-snapshots=changed`. Сверьте изменённые PNG в `frontend/tests/screenshots/`, затем повторите обычный запуск. Эталоны хранятся в Git.
+
+### Остальные проверки
+
 ```sh
 go vet ./...
 go test -race -coverprofile=coverage.out -covermode=atomic ./...

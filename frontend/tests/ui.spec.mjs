@@ -1,0 +1,178 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { isolate } from './fixtures.mjs';
+
+const stories = Object.keys(JSON.parse(readFileSync('storybook-static/index.json', 'utf8')).entries);
+const errors = new WeakMap();
+test.beforeEach(async ({ page }) => {
+	errors.set(page, []);
+	page.on('pageerror', error => errors.get(page).push(error.message));
+	await isolate(page);
+});
+test.afterEach(({ page }) => expect(errors.get(page)).toEqual([]));
+
+async function openStory(page, id, theme) {
+	await page.goto('http://catalog.test/iframe.html?viewMode=story&id=' + id + '&globals=theme:' + theme);
+	await expect(page.locator('#storybook-root')).toBeVisible();
+	await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
+}
+
+async function checkWidth(page) {
+	const overflow = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('dialog[open]')]
+		.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName));
+	expect(overflow).toEqual([]);
+}
+
+test('Действия по обе стороны порогов панели и бокового меню', async ({ page }) => {
+	await page.goto('http://panel.test/vk-turn/clients');
+	for (const width of [960, 961, 1363, 1364]) {
+		await page.setViewportSize({ width, height: 820 });
+		const menu = page.locator('.kl-entity-row summary:visible');
+		await expect(menu).toHaveCount(1);
+		await expect(menu).toBeInViewport({ ratio: 1 });
+		await menu.click();
+		await expect(page.locator('.kl-more-menu-item:visible')).toBeInViewport();
+		await page.keyboard.press('Escape');
+	}
+});
+
+for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
+	const key = width + '-' + theme;
+	test.describe(key, () => {
+		test.use({ viewport: { width, height: 820 }, colorScheme: theme });
+		test('Панель и настройки', async ({ page }) => {
+			for (const [path, text] of [
+				['/', 'Обзор системы'], ['/hub', 'Офисный узел'],
+				['/vk-turn/clients', 'Домашний клиент'], ['/vk-turn/servers', 'Домашний сервер'],
+				['/vk-turn/accounts', 'Демонстрационный аккаунт']
+			]) {
+				await page.goto('http://panel.test' + path);
+				if (path === '/hub') await page.locator('.kl-acc-bar').first().click();
+				await expect(page.getByText(text).first()).toBeVisible();
+				await checkWidth(page);
+				if (path === '/vk-turn/clients' || path === '/vk-turn/servers') {
+					await page.locator('summary[aria-label^="Ещё действия"]:visible').first().click();
+					await expect(page.locator('.kl-more-menu-item:visible').first()).toContainText('Удалить');
+					await page.keyboard.press('Escape');
+					if (path === '/vk-turn/servers') {
+						await page.locator('.kl-acc-bar').first().click();
+						await expect(page.getByText('Гость', { exact: true }).first()).toBeVisible();
+						await page.locator('summary[aria-label="Ещё действия Гость"]:visible').click();
+						await expect(page.getByText('Перевыпустить ключ').filter({ visible: true })).toBeVisible();
+					}
+				}
+			}
+			await page.goto('http://panel.test/settings');
+			for (const id of ['general', 'components', 'updates', 'backups', 'access', 'system']) {
+				await page.locator('#set-tab-' + id).click();
+				await expect(page.locator('#set-panel-' + id)).toBeVisible();
+				await checkWidth(page);
+				if (id === 'components') {
+					await page.locator('summary[aria-label="Действия с компонентом VK TURN"]').click();
+					await page.getByText('Управление ядрами', { exact: true }).click();
+					await expect(page.locator('dialog[open]')).toBeVisible();
+					await checkWidth(page);
+					await page.keyboard.press('Escape');
+					await page.getByRole('button', { name: 'Установить', exact: true }).click();
+					await expect(page.getByText('Выберите ядра для установки')).toBeVisible();
+					await checkWidth(page);
+				}
+				if (id === 'backups') {
+					for (const name of ['Создать', 'Восстановить']) {
+						await page.getByRole('button', { name, exact: true }).click();
+						await expect(page.locator('dialog[open]')).toBeVisible();
+						await checkWidth(page);
+						await page.keyboard.press('Escape');
+						await expect(page.locator('dialog[open]')).toHaveCount(0);
+					}
+				}
+			}
+		});
+
+		test('Вход и ошибка загрузки бэкапа', async ({ page }) => {
+			await page.route('**/api/auth/status', route => route.fulfill({ json: { authenticated: false } }), { times: 1 });
+			await page.goto('http://panel.test/');
+			await expect(page.getByLabel('Логин роутера')).toBeVisible();
+			await checkWidth(page);
+			await page.route('**/api/system/backups/sections', route => route.fulfill({
+				status: 503, json: { error: 'Разделы временно недоступны' }
+			}));
+			await page.goto('http://panel.test/settings?tab=backups');
+			await page.getByRole('button', { name: 'Создать', exact: true }).click();
+			await expect(page.locator('dialog[open]')).toContainText('Разделы временно недоступны');
+		});
+
+		test('Формы и эталоны', async ({ page }) => {
+			for (const id of ['hub', 'edit', 'fields']) {
+				await openStory(page, 'keenloom-ui--' + id, theme);
+				const input = page.locator('#' + { hub: 'hubFormHost', edit: 'cliName', fields: 'host' }[id]);
+				await expect(input).toBeVisible();
+				if (id === 'hub') {
+					expect(await input.evaluate(el => {
+						const ctx = document.createElement('canvas').getContext('2d');
+						const css = getComputedStyle(el, '::placeholder');
+						ctx.font = [css.fontWeight, css.fontSize, css.fontFamily].join(' ');
+						const padding = parseFloat(getComputedStyle(el).paddingInlineStart) + parseFloat(getComputedStyle(el).paddingInlineEnd);
+						return ctx.measureText(el.placeholder).width + padding <= el.clientWidth;
+					})).toBe(true);
+				}
+				await checkWidth(page);
+				await expect(page).toHaveScreenshot(key + '-' + id + '.png');
+				await page.locator('label[for="' + await input.getAttribute('id') + '"]').click();
+				await expect(input).toBeFocused();
+				if (id === 'edit') {
+					const toggle = page.getByLabel('Показывать в Keenetic');
+					await toggle.uncheck();
+					await expect(page.locator('dialog[open]')).toContainText('Туннель скрыт');
+				}
+				if (id !== 'fields') {
+					await page.keyboard.press('Escape');
+					await expect(page.locator('dialog[open]')).toHaveCount(0);
+				}
+			}
+		});
+
+		test('Каталог', async ({ page }) => {
+			for (const id of stories) {
+				await test.step(id, async () => {
+					await openStory(page, id, theme);
+					await checkWidth(page);
+					if (id === 'keenloom-ui--buttons') {
+						const primary = page.locator('.kl-btn-primary');
+						for (const hover of [false, true]) {
+							if (hover) await primary.hover();
+							await primary.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+							const ratio = await primary.evaluate(el => {
+								function luminance(color) {
+									const [r, g, b] = color.match(/\d+/g).map(Number).map(n => n / 255)
+										.map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+									return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+								}
+								const style = getComputedStyle(el);
+								const a = luminance(style.color), b = luminance(style.backgroundColor);
+								return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+							});
+							expect(ratio).toBeGreaterThanOrEqual(4.5);
+						}
+					}
+					if (['panel--node', 'panel--user', 'panel--spoke', 'panel--server', 'keenloom-ui--edit', 'keenloom-ui--hub'].includes(id)) {
+						await expect(page.locator('dialog[open]')).toBeVisible();
+						for (const tab of await page.getByRole('tab').all()) {
+							await tab.click();
+							await expect(tab).toHaveAttribute('aria-selected', 'true');
+							await checkWidth(page);
+						}
+						const unbound = await page.locator('dialog[open] label[for]').evaluateAll(labels =>
+							labels.filter(label => !label.control).map(label => label.htmlFor));
+						expect(unbound).toEqual([]);
+					}
+					if (id === 'panel--confirm') {
+						await page.getByRole('button', { name: 'Удалить' }).click();
+						await page.keyboard.press('Escape');
+						await expect(page.locator('#storybook-root')).toContainText('Отменено');
+					}
+				});
+			}
+		});
+	});
+}
