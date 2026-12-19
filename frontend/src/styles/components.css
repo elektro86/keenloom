@@ -132,12 +132,12 @@
 	.kl-btn-primary {
 		background: var(--accent);
 		border-color: var(--accent);
-		color: var(--primary-button-text);
+		color: var(--on-accent);
 	}
 	.kl-btn-primary:hover {
 		background: var(--accent-hover);
 		border-color: var(--accent-hover);
-		color: var(--primary-button-text);
+		color: var(--on-accent);
 	}
 
 	.kl-btn-danger {
@@ -397,9 +397,15 @@
 			linear-gradient(black, black) no-clip subtract,
 			linear-gradient(to var(--fade-dir), black, transparent) var(--fade-start-pos) 0 / var(--fade-start) 100% no-repeat no-clip,
 			linear-gradient(to var(--fade-dir), transparent, black) var(--fade-end-pos) 0 / var(--fade-end) 100% no-repeat no-clip;
-		animation: kl-reveal-fade-start linear both, kl-hide-fade-end linear both;
-		animation-timeline: scroll(self inline);
-		animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+		@supports (animation-timeline: scroll(self inline)) {
+			/* Сокращённая запись animation после минификации даёт 0s даже в начале прокрутки. */
+			animation-name: kl-reveal-fade-start, kl-hide-fade-end;
+			animation-duration: auto;
+			animation-timing-function: linear;
+			animation-fill-mode: both;
+			animation-timeline: scroll(self inline);
+			animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+		}
 	}
 	.kl-tablist::-webkit-scrollbar {
 		display: none;

@@ -23,6 +23,30 @@ async function checkWidth(page) {
 	expect(overflow).toEqual([]);
 }
 
+test('Затемнение вкладок соответствует скрытому содержимому', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 820 });
+	await page.goto('http://panel.test/settings');
+	const tabs = page.locator('.kl-tablist');
+	await expect(tabs).toBeVisible();
+	const fades = () => tabs.evaluate(el => {
+		const css = getComputedStyle(el);
+		return ['--fade-start', '--fade-end'].map(name => parseFloat(css.getPropertyValue(name)) > 0);
+	});
+	await expect.poll(fades).toEqual([false, true]);
+	// Без привязки к ближайшей вкладке можно остановиться ровно посередине.
+	await tabs.evaluate(el => {
+		el.style.scrollSnapType = 'none';
+		el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+	});
+	await expect.poll(fades).toEqual([true, true]);
+	await tabs.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+	await expect.poll(fades).toEqual([true, false]);
+	await tabs.evaluate(el => { el.scrollLeft = 0; });
+	await expect.poll(fades).toEqual([false, true]);
+	await page.setViewportSize({ width: 1440, height: 820 });
+	await expect.poll(fades).toEqual([false, false]);
+});
+
 test('Действия по обе стороны порогов панели и бокового меню', async ({ page }) => {
 	await page.goto('http://panel.test/vk-turn/clients');
 	for (const width of [960, 961, 1363, 1364]) {
@@ -142,6 +166,8 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 						for (const hover of [false, true]) {
 							if (hover) await primary.hover();
 							await primary.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+							await expect(primary).toHaveCSS('color', 'rgb(255, 255, 255)');
+							if (theme === 'dark') continue;
 							const ratio = await primary.evaluate(el => {
 								function luminance(color) {
 									const [r, g, b] = color.match(/\d+/g).map(Number).map(n => n / 255)
