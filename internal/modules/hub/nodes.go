@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/nikpsov/keenloom/internal/ndms"
@@ -112,50 +113,61 @@ type UpdateNodeRequest struct {
 }
 
 func (m *Manager) UpdateNode(ctx context.Context, nodeID string, req UpdateNodeRequest) (HubNode, error) {
-	cfg := m.store.Get()
-	if cfg.Role != RoleHub || cfg.Hub == nil {
-		return HubNode{}, ErrNotConfigured
-	}
-	idx := findNodeIdx(cfg.Hub.Nodes, nodeID)
-	if idx < 0 {
-		return HubNode{}, ErrNodeNotFound
-	}
-	n := &cfg.Hub.Nodes[idx]
-	if req.Services != nil {
-		if err := validateServices(req.Services); err != nil {
-			return HubNode{}, err
+	var saved HubNode
+	var networkChanged bool
+	err := m.store.Update(func(cfg *Config) (bool, error) {
+		if cfg.Role != RoleHub || cfg.Hub == nil {
+			return false, ErrNotConfigured
 		}
-		n.Services = req.Services
-	}
-	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
-		n.Name = strings.TrimSpace(*req.Name)
-	}
-	if req.Enabled != nil {
-		n.Enabled = *req.Enabled
-	}
-	if req.Profile != nil {
-		n.Profile = normalizeProfile(*req.Profile)
-	}
-	if req.AllowSpokeToSpoke != nil {
-		n.AllowSpokeToSpoke = *req.AllowSpokeToSpoke
-	}
-	if req.HasApproved || req.ApprovedSubnets != nil {
-		n.ApprovedSubnets = filterSafeSubnets(req.ApprovedSubnets, cfg.Hub.LocalSubnets)
-	}
-	if req.VirtualSubnet != nil {
-		vs := strings.TrimSpace(*req.VirtualSubnet)
-		if vs == "" {
-			n.VirtualSubnet = ""
-		} else if canon, _, _, err := ndms.NormalizeNetworkCIDR(vs); err == nil {
-			n.VirtualSubnet = canon
+		idx := findNodeIdx(cfg.Hub.Nodes, nodeID)
+		if idx < 0 {
+			return false, ErrNodeNotFound
 		}
-	}
-	saved := *n
-	if err := m.store.Save(cfg); err != nil {
+		n := &cfg.Hub.Nodes[idx]
+		before := *n
+		if req.Services != nil {
+			if err := validateServices(req.Services); err != nil {
+				return false, err
+			}
+			n.Services = req.Services
+		}
+		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+			n.Name = strings.TrimSpace(*req.Name)
+		}
+		if req.Enabled != nil {
+			n.Enabled = *req.Enabled
+		}
+		if req.Profile != nil {
+			n.Profile = normalizeProfile(*req.Profile)
+		}
+		if req.AllowSpokeToSpoke != nil {
+			n.AllowSpokeToSpoke = *req.AllowSpokeToSpoke
+		}
+		if req.HasApproved || req.ApprovedSubnets != nil {
+			n.ApprovedSubnets = filterSafeSubnets(req.ApprovedSubnets, cfg.Hub.LocalSubnets)
+		}
+		if req.VirtualSubnet != nil {
+			vs := strings.TrimSpace(*req.VirtualSubnet)
+			if vs == "" {
+				n.VirtualSubnet = ""
+			} else if canon, _, _, err := ndms.NormalizeNetworkCIDR(vs); err == nil {
+				n.VirtualSubnet = canon
+			}
+		}
+		saved = *n
+		// Ссылки хранятся на Хабе и не участвуют в настройке туннеля и маршрутов.
+		networkChanged = before.Name != n.Name || before.Enabled != n.Enabled || before.Profile != n.Profile ||
+			before.AllowSpokeToSpoke != n.AllowSpokeToSpoke || before.VirtualSubnet != n.VirtualSubnet ||
+			!equalStringSlices(before.ApprovedSubnets, n.ApprovedSubnets)
+		return networkChanged || !slices.Equal(before.Services, n.Services), nil
+	})
+	if err != nil {
 		return HubNode{}, err
 	}
-	if err := m.applyHubRuntime(ctx); err != nil {
-		return saved, err
+	if networkChanged {
+		if err := m.applyHubRuntime(ctx); err != nil {
+			return saved, err
+		}
 	}
 	m.publish("hub.node.changed", map[string]any{"nodeId": nodeID})
 	return saved, nil

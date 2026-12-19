@@ -777,6 +777,9 @@
 		flex-direction: column;
 		gap: 1px;
 	}
+	.kl-more-menu.is-links > summary {
+		padding: 0;
+	}
 	.kl-more-menu.is-links .kl-more-menu-pop {
 		max-width: min(16rem, 80vw);
 		max-height: 45vh;

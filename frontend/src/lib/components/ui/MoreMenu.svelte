@@ -4,7 +4,7 @@
 	import Icon from './Icon.svelte';
 
 	/**
-	 * Единое выпадающее меню «Ещё» на базе `<details class="kl-more-menu" class:is-links={icon === 'chevron-down'}>`.
+	 * Единое выпадающее меню «Ещё» на базе `<details class="kl-more-menu">`.
 	 * Автоматически закрывается по клику вне меню, по `Escape` и при клике по любому пункту внутри.
 	 */
 	let {
@@ -49,7 +49,7 @@
 	});
 </script>
 
-<details bind:this={detailsEl} class="kl-more-menu">
+<details bind:this={detailsEl} class="kl-more-menu" class:is-links={icon === 'chevron-down'}>
 	<summary aria-label={label} title={label} class={buttonClass}>
 		<Icon name={icon} size={16} />
 	</summary>

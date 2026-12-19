@@ -1,6 +1,6 @@
 import type { HubNodeView, NodeService } from '$lib/api';
 
-function ipv4(value: string) {
+export function ipv4(value: string) {
 	const parts = value.split('.');
 	if (parts.length !== 4 || parts.some(p => !/^(0|[1-9]\d{0,2})$/.test(p) || Number(p) > 255)) return null;
 	return parts.reduce((v, p) => v * 256 + Number(p), 0);

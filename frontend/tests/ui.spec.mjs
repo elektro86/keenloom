@@ -68,6 +68,7 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 			await page.goto('http://panel.test/hub');
 			await page.locator('.kl-acc-bar').first().click();
 			const menu = page.locator('summary[aria-label^="Дополнительные сервисы"]:visible');
+			await expect(menu.locator('svg')).toHaveCSS('width', '16px');
 			await menu.click();
 			for (const [name, url] of [['Панель', '10.0.0.2:2222'], ['Камера', '10.100.3.80:8080'], ['Датчик', '192.168.2.7:80']]) {
 				const link = page.getByRole('menuitem', { name: new RegExp(name) });
@@ -79,10 +80,17 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 			await page.keyboard.press('Escape');
 			await expect(menu).toBeFocused();
 			await page.getByRole('button', { name: 'Изменить Офисный узел' }).click();
-			await page.getByText('Дополнительные сервисы (4)').click();
 			await page.locator('#hubNodeVS').fill('10.100.7.0/24');
+			await page.getByRole('tab', { name: 'Общее' }).press('ArrowRight');
+			await expect(page.getByRole('tab', { name: /Ссылки/ })).toBeFocused();
+			await expect(page.getByPlaceholder('Имя ссылки').filter({ visible: true })).toHaveCount(0);
 			await expect(page.getByText('http://10.100.7.80:8080')).toBeVisible();
-			await page.getByText('+ Добавить сервис').click();
+			await page.getByText('+ Добавить ссылку').click();
+			const field = page.getByPlaceholder('Имя ссылки').filter({ visible: true });
+			await expect(field).toBeFocused();
+			await page.getByRole('tab', { name: 'Общее' }).click();
+			await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+			await expect(field).toBeFocused();
 			await checkWidth(page);
 			await page.getByRole('button', { name: 'Отмена' }).click();
 			await expect(page.locator('dialog[open]')).toHaveCount(0);

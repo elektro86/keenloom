@@ -651,3 +651,29 @@ func TestSpokeViaTunnelModesAndValidation(t *testing.T) {
 		t.Fatalf("unexpected custom spoke status: %+v", st.Spoke)
 	}
 }
+
+func TestUpdateNodeServicesSkipsNetworkApply(t *testing.T) {
+	store, err := NewStore(filepath.Join(t.TempDir(), "hub.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Некорректная сеть делает любой вызов applyHubRuntime наблюдаемым.
+	n := HubNode{ID: "test", Name: "Узел", Profile: ProfileBidirectional, VirtualSubnet: "10.100.3.0/24"}
+	if err := store.Save(Config{Role: RoleHub, Hub: &HubConfig{HubSubnet: "invalid", Nodes: []HubNode{n}}}); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{store: store}
+	req := UpdateNodeRequest{Name: &n.Name, Profile: &n.Profile, VirtualSubnet: &n.VirtualSubnet, AllowSpokeToSpoke: &n.AllowSpokeToSpoke,
+		Services: []NodeService{{Name: "Сервис", Port: 2222}}}
+	if _, err := m.UpdateNode(context.Background(), n.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Get().Hub.Nodes[0].Services; len(got) != 1 || got[0].Port != 2222 {
+		t.Fatalf("services: %v", got)
+	}
+	req.Enabled = new(bool)
+	*req.Enabled = true
+	if _, err := m.UpdateNode(context.Background(), n.ID, req); err == nil {
+		t.Fatal("expected network apply for enabled change")
+	}
+}
