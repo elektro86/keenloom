@@ -403,7 +403,7 @@ func syncMRTTWorkerLimits(limitsPath string, users []engines.ServerUser) error {
 	if err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(limitsPath, append(raw, '\n'), 0o600)
+	return config.WriteFileAtomicIfChanged(limitsPath, append(raw, '\n'), 0o600)
 }
 
 func syncMRTTProviderAccounts(

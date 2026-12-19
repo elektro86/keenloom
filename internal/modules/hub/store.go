@@ -1,8 +1,9 @@
 package hub
 
 import (
-	"encoding/json"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/nikpsov/keenloom/internal/config"
@@ -32,7 +33,7 @@ func (s *Store) Get() Config {
 func (s *Store) Save(cfg Config) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := config.WriteJSONAtomic(s.path, cfg, 0o600); err != nil {
+	if err := config.WriteJSONAtomicIfChanged(s.path, cfg, 0o600); err != nil {
 		return err
 	}
 	s.cfg = cloneConfig(cfg)
@@ -52,7 +53,7 @@ func (s *Store) Update(fn func(cfg *Config) (dirty bool, err error)) error {
 	if !dirty {
 		return nil
 	}
-	if err := config.WriteJSONAtomic(s.path, draft, 0o600); err != nil {
+	if err := config.WriteJSONAtomicIfChanged(s.path, draft, 0o600); err != nil {
 		return err
 	}
 	s.cfg = draft
@@ -68,11 +69,61 @@ func (s *Store) Reset() error {
 }
 
 func cloneConfig(in Config) Config {
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return in
+	out := Config{Role: in.Role, Hub: cloneValue(in.Hub), Spoke: cloneValue(in.Spoke)}
+	if h := out.Hub; h != nil {
+		h.LocalSubnets = slices.Clone(h.LocalSubnets)
+		h.WG = cloneValue(h.WG)
+		if w := h.WG; w != nil {
+			w.ASCEnabled = cloneValue(w.ASCEnabled)
+			w.ASC = cloneValue(w.ASC)
+			w.Pending = clonePending(w.Pending)
+		}
+		h.AppliedRoutes = maps.Clone(h.AppliedRoutes)
+		for k, v := range h.AppliedRoutes {
+			h.AppliedRoutes[k] = slices.Clone(v)
+		}
+		h.Nodes = slices.Clone(h.Nodes)
+		for i := range h.Nodes {
+			n := &h.Nodes[i]
+			n.Services = slices.Clone(n.Services)
+			n.ApprovedSubnets = slices.Clone(n.ApprovedSubnets)
+			n.PendingSubnets = slices.Clone(n.PendingSubnets)
+			n.SubnetNames = maps.Clone(n.SubnetNames)
+			n.Meta = cloneValue(n.Meta)
+		}
 	}
-	var out Config
-	_ = json.Unmarshal(raw, &out)
+	if s := out.Spoke; s != nil {
+		s.Enabled = cloneValue(s.Enabled)
+		s.ASC = cloneValue(s.ASC)
+		s.PrevASC = cloneValue(s.PrevASC)
+		s.PendingTransport = clonePending(s.PendingTransport)
+		s.LocalSubnets = slices.Clone(s.LocalSubnets)
+		s.HubSubnets = slices.Clone(s.HubSubnets)
+		s.HubSubnetNames = maps.Clone(s.HubSubnetNames)
+		s.RemoteNodeSubnets = slices.Clone(s.RemoteNodeSubnets)
+		s.AppliedRoutes = slices.Clone(s.AppliedRoutes)
+		s.RemotePeers = slices.Clone(s.RemotePeers)
+		for i := range s.RemotePeers {
+			p := &s.RemotePeers[i]
+			p.Subnets = slices.Clone(p.Subnets)
+			p.SubnetNames = maps.Clone(p.SubnetNames)
+		}
+	}
+	return out
+}
+
+func cloneValue[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func clonePending(p *PendingTransport) *PendingTransport {
+	out := cloneValue(p)
+	if out != nil {
+		out.ASC = cloneValue(out.ASC)
+	}
 	return out
 }

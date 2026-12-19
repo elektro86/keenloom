@@ -18,7 +18,7 @@
 	import SpokeFormModal from '$lib/features/hub/SpokeFormModal.svelte';
 	import SubnetList from '$lib/features/hub/SubnetList.svelte';
 	import { isAscActive, profileLabel } from '$lib/features/hub/asc';
-	import { createPoller } from '$lib/utils/async';
+	import { createPoller, createVisibleRefresh } from '$lib/utils/async';
 	import { getErrorMessage } from '$lib/utils/errors';
 	import { formatBytes, stripMask } from '$lib/utils/format';
 
@@ -88,12 +88,14 @@
 
 	onMount(() => {
 		void hubStore.ensureLoaded().catch((err) => app.notifyError(getErrorMessage(err)));
-		const offUpd = app.onSSE('hub.updated', () => void refreshSilent());
-		const offNode = app.onSSE('hub.node.changed', () => void refreshSilent());
+		const events = createVisibleRefresh(refreshSilent);
+		const offUpd = app.onSSE('hub.updated', events.schedule);
+		const offNode = app.onSSE('hub.node.changed', events.schedule);
 		statusPoller.start();
 		return () => {
 			offUpd();
 			offNode();
+			events.cancel();
 			statusPoller.stop();
 		};
 	});

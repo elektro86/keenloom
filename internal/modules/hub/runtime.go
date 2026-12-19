@@ -16,6 +16,7 @@ import (
 // --- Применение рантайма Хаба и Узла ---
 
 func (m *Manager) applyHubRuntime(ctx context.Context) error {
+	defer m.peerStatus.Clear()
 	cfg := m.store.Get()
 	if cfg.Role != RoleHub || cfg.Hub == nil {
 		return nil
@@ -109,6 +110,7 @@ func (m *Manager) applyHubRuntime(ctx context.Context) error {
 }
 
 func (m *Manager) applySpokeRuntime(ctx context.Context) error {
+	defer m.peerStatus.Clear()
 	m.spokeMu.Lock()
 	defer m.spokeMu.Unlock()
 	if ctx.Err() != nil {

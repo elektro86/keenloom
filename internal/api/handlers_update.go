@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/nikpsov/keenloom/internal/backup"
 	"github.com/nikpsov/keenloom/internal/config"
+	"github.com/nikpsov/keenloom/internal/updater"
 )
 
 func (h *SystemHandlers) ListUpdateBranches(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +61,17 @@ func (h *SystemHandlers) CheckUpdate(w http.ResponseWriter, r *http.Request) {
 		h.cacheMu.Unlock()
 	}
 
-	info, err := h.updater.CheckBranch(r.Context(), cfg.FeedURL, cfg.GitHubRepo, branch)
+	check := func(ctx context.Context) (updater.UpdateInfo, error) {
+		return h.updater.CheckBranch(ctx, cfg.FeedURL, cfg.GitHubRepo, branch)
+	}
+	var info updater.UpdateInfo
+	var err error
+	if useCache {
+		// Share only overlapping background checks. Manual requests always go upstream.
+		info, err = h.checks.Get(r.Context(), cacheKey, 0, check)
+	} else {
+		info, err = check(r.Context())
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error(), "UPDATE_CHECK_FAILED")
 		return
@@ -139,7 +151,7 @@ func (h *SystemHandlers) UpdateChangelog(w http.ResponseWriter, r *http.Request)
 }
 
 func updateCacheKey(cfg config.Settings, branch string) string {
-	return strings.Join([]string{cfg.UpdateConnection, cfg.UpdateDNS, branch}, "\x00")
+	return strings.Join([]string{cfg.UpdateConnection, cfg.UpdateDNS, cfg.FeedURL, cfg.GitHubRepo, branch}, "\x00")
 }
 
 func (h *SystemHandlers) ApplyUpdate(w http.ResponseWriter, r *http.Request) {

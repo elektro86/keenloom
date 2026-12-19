@@ -87,6 +87,11 @@ type Module interface {
 	Summary() RuntimeSummary
 }
 
+// CoreSummaryReporter reuses the already collected, read-only status of the module's cores.
+type CoreSummaryReporter interface {
+	SummaryWithCores([]cores.CoreStatus) RuntimeSummary
+}
+
 // ProcessRef описывает дочерний процесс, управляемый модулем KeenLoom (для мониторинга CPU/RAM).
 type ProcessRef struct {
 	PID       int    `json:"pid"`

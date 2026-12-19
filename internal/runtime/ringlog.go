@@ -110,16 +110,25 @@ func (l *RingLog) trimLocked() {
 		_ = l.f.Close()
 		l.f = nil
 	}
-	raw, err := os.ReadFile(l.path)
+	f, err := os.Open(l.path)
 	if err != nil {
 		return
 	}
-	keep := int(l.maxBytes / 2)
-	if len(raw) <= keep {
-		l.size = int64(len(raw))
+	size, err := f.Seek(0, io.SeekEnd)
+	keep := l.maxBytes / 2
+	if err != nil || size <= keep {
+		_ = f.Close()
+		if err == nil {
+			l.size = size
+		}
 		return
 	}
-	tail := raw[len(raw)-keep:]
+	tail := make([]byte, keep)
+	_, err = f.ReadAt(tail, size-keep)
+	_ = f.Close()
+	if err != nil {
+		return
+	}
 	if idx := bytes.IndexByte(tail, '\n'); idx >= 0 && idx+1 < len(tail) {
 		tail = tail[idx+1:]
 	}

@@ -4,6 +4,7 @@
 - При старте демона модули регистрируются через `Register(mod)` (без запуска).
 - `Bootstrap(ctx)` активирует только те модули, у которых в `/opt/etc/keenloom/components.json` выставлены `Installed && Enabled`.
 - API каждого модуля монтируется под `/api/modules/<id>/...` через обёртку `requireComponentActive`: если компонент выключен или не установлен, запросы отклоняются до попадания в обработчики модуля.
+- При наличии `CoreSummaryReporter` сводка получает уже собранный список ядер карточки. Обновление каталога использует один снимок для ответа и события. Пересекающиеся загрузки одного манифеста из панели и фоновые проверки одной ветки объединяются с учётом источника и настроек подключения. Ошибки загрузки не сохраняются. Ручная проверка версии программы и установка запрашивают свежие данные.
 - Модуль реализует `Summary()` (счётчики и бейдж для сайдбара/обзора) и `RunningProcesses()` (PID дочерних туннелей для `internal/sysmon/`).
 
 ## Установка ядра
@@ -42,6 +43,6 @@
 | `release.yml` | Тег `X.Y.Z` / `vX.Y.Z` | Тесты и GitHub Release с тремя `.ipk`, `SHA256SUMS.txt`, `install.sh` и текстом из `CHANGELOG.md` |
 | `pages.yml` | Изменение входных файлов сайта в `main`, успешное завершение Release или ручной запуск на `main` | Единственная публикация GitHub Pages объединяет сайт из `main` и фид из стабильного GitHub Release. В PR выполняется только проверка сборки |
 | `check-upstream.yml` | Вручную или ежедневно в 06:00 UTC | Проверяет `watchPaths` из `engines-specs/manifest.json`, создаёт/обновляет единый PR `chore/upstream-cores-update` и запускает `dry-run-build-cores` |
-| `cores.yml` | Тег `cores-YYYYMMDD` (и reusable `dry-run`) | Кросс-сборка ядер на Go `1.26.x`, подпись `cores-manifest.json` при наличии ключа (`CORES_ED25519_PRIVATE_KEY`), публикация `cores-latest` (текст из `engines-specs/CHANGELOG.md`) |
+| `cores.yml` | Тег `cores-YYYYMMDD` (и reusable `dry-run`) | Проверка буферов клиента и серверных тестов `TestKeenloom` после применения патчей. Кросс-сборка ядер на Go `1.26.x`, подпись `cores-manifest.json` при наличии ключа (`CORES_ED25519_PRIVATE_KEY`), публикация `cores-latest` (текст из `engines-specs/CHANGELOG.md`) |
 
 [Локальная сборка и выпуск релизов](../../DEVELOPMENT.md)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/nikpsov/keenloom/internal/accounts"
 	"github.com/nikpsov/keenloom/internal/components"
+	"github.com/nikpsov/keenloom/internal/cores"
 	"github.com/nikpsov/keenloom/internal/engines"
 	"github.com/nikpsov/keenloom/internal/engines/mrtt"
 	"github.com/nikpsov/keenloom/internal/engines/qwdtt"
@@ -148,6 +149,17 @@ func (m *Module) PurgeData(ctx context.Context) error {
 
 func (m *Module) Summary() components.RuntimeSummary {
 	m.mu.RLock()
+	cm := m.pctx.Cores
+	m.mu.RUnlock()
+	var status []cores.CoreStatus
+	if cm != nil {
+		status = cm.ListStatusFor(moduleArtifacts)
+	}
+	return m.SummaryWithCores(status)
+}
+
+func (m *Module) SummaryWithCores(status []cores.CoreStatus) components.RuntimeSummary {
+	m.mu.RLock()
 	instMgr := m.instMgr
 	vault := m.vault
 	coresMgr := m.pctx.Cores
@@ -155,7 +167,7 @@ func (m *Module) Summary() components.RuntimeSummary {
 
 	var clients, servers, active, errCount, accCount, coreUpdates int
 	if instMgr != nil {
-		for _, v := range instMgr.ListViews() {
+		for _, v := range instMgr.ListRuntime() {
 			if v.Role == engines.RoleServer {
 				servers++
 			} else {
@@ -172,11 +184,9 @@ func (m *Module) Summary() components.RuntimeSummary {
 	if vault != nil {
 		accCount = len(vault.List())
 	}
-	if coresMgr != nil {
-		for _, c := range coresMgr.ListStatusFor(moduleArtifacts) {
-			if c.UpdateAvailable {
-				coreUpdates++
-			}
+	for _, c := range status {
+		if c.UpdateAvailable {
+			coreUpdates++
 		}
 	}
 
@@ -222,7 +232,7 @@ func (m *Module) RunningProcesses() []components.ProcessRef {
 	if instMgr == nil {
 		return nil
 	}
-	views := instMgr.ListViews()
+	views := instMgr.ListRuntime()
 	out := make([]components.ProcessRef, 0, len(views))
 	for _, v := range views {
 		if v.Runtime.PID <= 0 {

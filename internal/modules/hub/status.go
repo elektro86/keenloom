@@ -75,6 +75,12 @@ type SpokePublicView struct {
 	LastError         string             `json:"lastError,omitempty"`
 }
 
+func (m *Manager) displayPeerStatus(ctx context.Context, iface string) ([]ndms.WireGuardPeerStats, error) {
+	return m.peerStatus.Get(ctx, iface, time.Second, func(ctx context.Context) ([]ndms.WireGuardPeerStats, error) {
+		return m.pctx.OpkgTun.GetWireGuardStatus(ctx, iface)
+	})
+}
+
 func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 	cfg := m.store.Get()
 	view := HubStatusView{
@@ -92,7 +98,7 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		h := cfg.Hub
 		wgStats := map[string]ndms.WireGuardPeerStats{}
 		if h.WG != nil && h.WG.Enabled && h.WG.NDMSIface != "" && m.pctx.OpkgTun != nil {
-			if stats, err := m.pctx.OpkgTun.GetWireGuardStatus(ctx, h.WG.NDMSIface); err == nil {
+			if stats, err := m.displayPeerStatus(ctx, h.WG.NDMSIface); err == nil {
 				for _, st := range stats {
 					wgStats[st.PublicKey] = st
 				}
@@ -173,7 +179,7 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		if enabled {
 			online = !lastCheckin.IsZero() && time.Since(lastCheckin) < 150*time.Second
 			if !online && sp.Transport == TransportNDMSWG && sp.NDMSIface != "" && m.pctx.OpkgTun != nil {
-				if stats, err := m.pctx.OpkgTun.GetWireGuardStatus(ctx, sp.NDMSIface); err == nil && len(stats) > 0 {
+				if stats, err := m.displayPeerStatus(ctx, sp.NDMSIface); err == nil && len(stats) > 0 {
 					online = stats[0].Online
 				}
 			}

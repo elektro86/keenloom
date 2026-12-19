@@ -53,7 +53,7 @@ func InstallHooks(spoolPath string) error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("mkdir %s: %w", dir, err)
 		}
-		if err := config.WriteFileAtomic(filepath.Join(dir, HookFileName), script, 0o755); err != nil {
+		if err := config.WriteFileAtomicIfChanged(filepath.Join(dir, HookFileName), script, 0o755); err != nil {
 			return err
 		}
 	}
@@ -161,9 +161,18 @@ func (s *SpoolReader) Drain() ([]Event, error) {
 	return events, nil
 }
 
+// The spool is for diagnostics only. Back off while idle, keeping a bounded delay.
+func nextSpoolDelay(previous time.Duration, active bool) time.Duration {
+	if active {
+		return 500 * time.Millisecond
+	}
+	return min(previous*2, 5*time.Second)
+}
+
 // Watch запускает фоновый цикл чтения спула до отмены контекста.
 func (s *SpoolReader) Watch(ctx context.Context, onEvent func(Event)) {
-	ticker := time.NewTicker(500 * time.Millisecond)
+	delay := 500 * time.Millisecond
+	ticker := time.NewTimer(delay)
 	defer ticker.Stop()
 	for {
 		select {
@@ -171,9 +180,8 @@ func (s *SpoolReader) Watch(ctx context.Context, onEvent func(Event)) {
 			return
 		case <-ticker.C:
 			events, err := s.Drain()
-			if err != nil {
-				continue
-			}
+			delay = nextSpoolDelay(delay, err == nil && len(events) > 0)
+			ticker.Reset(delay)
 			for _, ev := range events {
 				onEvent(ev)
 			}

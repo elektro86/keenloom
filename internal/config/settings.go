@@ -280,7 +280,7 @@ func (s *SettingsStore) Update(fn func(*Settings)) (Settings, error) {
 		return s.data, fmt.Errorf("marshal settings: %w", err)
 	}
 	encoded = append(encoded, '\n')
-	if err := WriteFileAtomic(s.path, encoded, 0o600); err != nil {
+	if err := WriteFileAtomicIfChanged(s.path, encoded, 0o600); err != nil {
 		return s.data, err
 	}
 	s.data = next

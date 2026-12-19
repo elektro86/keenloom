@@ -1,5 +1,6 @@
 import { api, APIError, type AccountMeta, type InstanceView, type PolicyInfo } from './api';
 import { app } from './app.svelte';
+import { createVisibleRefresh } from './utils/async';
 
 function createVKTurnStore() {
 	let instances = $state<InstanceView[]>([]);
@@ -10,6 +11,9 @@ function createVKTurnStore() {
 
 	let inflightLoad: Promise<void> | null = null;
 	let sseBound = false;
+	let generation = 0;
+	const instanceEvents = createVisibleRefresh(() => refreshInstances(false));
+	const accountEvents = createVisibleRefresh(() => refreshAccounts(false));
 
 	const clients = $derived(instances.filter((x) => x.role === 'client'));
 	const servers = $derived(instances.filter((x) => x.role === 'server'));
@@ -21,7 +25,7 @@ function createVKTurnStore() {
 		app.onSSE('instance.state', (raw) => {
 			const st = raw as Partial<InstanceView['runtime']> | null;
 			if (!st || !st.id) {
-				if (loaded) void refreshInstances();
+				if (loaded) instanceEvents.schedule();
 				return;
 			}
 			const idx = instances.findIndex((x) => x.id === st.id);
@@ -37,15 +41,15 @@ function createVKTurnStore() {
 					}
 				};
 			} else if (loaded) {
-				void refreshInstances();
+				instanceEvents.schedule();
 			}
 		});
 
 		app.onSSE('account.state', () => {
-			if (loaded) void refreshAccounts();
+			if (loaded) accountEvents.schedule();
 		});
 		app.onSSE('account.deleted', () => {
-			if (loaded) void refreshAccounts();
+			if (loaded) accountEvents.schedule();
 		});
 	}
 
@@ -54,6 +58,7 @@ function createVKTurnStore() {
 		if (loaded && !force) return;
 		if (inflightLoad) return inflightLoad;
 
+		const current = generation;
 		if (!loaded) loading = true;
 		inflightLoad = (async () => {
 			try {
@@ -62,6 +67,7 @@ function createVKTurnStore() {
 					api.listAccounts(),
 					api.listPolicies()
 				]);
+				if (current !== generation) return;
 				instances = all;
 				accounts = accs;
 				policies = pols.policies ?? [];
@@ -69,34 +75,46 @@ function createVKTurnStore() {
 			} catch (e) {
 				app.notifyError(e instanceof APIError ? e.message : 'Ошибка загрузки данных VK TURN');
 			} finally {
-				loading = false;
-				inflightLoad = null;
+				if (current === generation) {
+					loading = false;
+					inflightLoad = null;
+				}
 			}
 		})();
 		return inflightLoad;
 	}
 
-	async function refreshInstances(): Promise<void> {
+	async function refreshInstances(refreshSummary = true): Promise<void> {
+		const current = generation;
 		try {
-			instances = await api.listInstances();
+			const next = await api.listInstances();
+			if (current !== generation) return;
+			instances = next;
 			loaded = true;
-			void app.refreshComponents();
+			if (refreshSummary) void app.refreshComponents();
 		} catch (e) {
 			app.notifyError(e instanceof APIError ? e.message : 'Ошибка обновления списка туннелей');
 		}
 	}
 
-	async function refreshAccounts(): Promise<void> {
+	async function refreshAccounts(refreshSummary = true): Promise<void> {
+		const current = generation;
 		try {
-			accounts = await api.listAccounts();
+			const next = await api.listAccounts();
+			if (current !== generation) return;
+			accounts = next;
 			loaded = true;
-			void app.refreshComponents();
+			if (refreshSummary) void app.refreshComponents();
 		} catch (e) {
 			app.notifyError(e instanceof APIError ? e.message : 'Ошибка обновления списка аккаунтов');
 		}
 	}
 
 	function reset() {
+		generation++;
+		instanceEvents.cancel();
+		accountEvents.cancel();
+		inflightLoad = null;
 		instances = [];
 		accounts = [];
 		policies = [];
@@ -130,8 +148,8 @@ function createVKTurnStore() {
 		},
 		ensureLoaded: () => loadAll(false),
 		refreshAll: () => loadAll(true),
-		refreshInstances,
-		refreshAccounts,
+		refreshInstances: () => refreshInstances(),
+		refreshAccounts: () => refreshAccounts(),
 		reset
 	};
 }

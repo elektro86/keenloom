@@ -222,7 +222,9 @@
 	}
 
 	onMount(() => {
-		void vkTurn.ensureLoaded().then(() => void presencePoller.trigger());
+		void vkTurn.ensureLoaded().then(() => {
+			if (presencePoller.active && document.visibilityState === 'visible') void presencePoller.trigger();
+		});
 		presencePoller.start();
 
 		const onVis = () => {

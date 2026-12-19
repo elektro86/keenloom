@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -14,7 +15,7 @@ import (
 // В простое не запускает фоновых горутин и не потребляет CPU.
 type Sampler struct {
 	reportProcs func() []ProcessRef
-	readFn      func(rootPID int, extraPIDs []int) (rawReading, error)
+	readFn      func(rootPID int, extraPIDs []int, known map[int]rawProcStat) (rawReading, error)
 	nowFn       func() time.Time
 	rootPID     int
 	warmupDelay time.Duration
@@ -23,6 +24,9 @@ type Sampler struct {
 	hasPrev  bool
 	prev     rawReading
 	prevTime time.Time
+	lastScan time.Time
+	cached   Snapshot
+	refs     []ProcessRef
 }
 
 func NewSampler(reportProcs func() []ProcessRef) *Sampler {
@@ -36,9 +40,17 @@ func NewSampler(reportProcs func() []ProcessRef) *Sampler {
 }
 
 func (s *Sampler) Sample(ctx context.Context) Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var refs []ProcessRef
 	if s.reportProcs != nil {
 		refs = s.reportProcs()
+	}
+	now := s.nowFn()
+	age := now.Sub(s.prevTime)
+	same := slices.Equal(refs, s.refs)
+	if s.hasPrev && same && age >= 0 && age < time.Second {
+		return copySnapshot(s.cached)
 	}
 	refByPID := make(map[int]ProcessRef, len(refs)+1)
 	extraPIDs := make([]int, 0, len(refs))
@@ -50,21 +62,20 @@ func (s *Sampler) Sample(ctx context.Context) Snapshot {
 		extraPIDs = append(extraPIDs, r.PID)
 	}
 
-	s.mu.Lock()
-	now := s.nowFn()
-	needWarmup := !s.hasPrev || now.Sub(s.prevTime) > 15*time.Second || now.Sub(s.prevTime) < 200*time.Millisecond
+	needWarmup := !s.hasPrev || age > 15*time.Second || age < 200*time.Millisecond
 	prevSnap := s.prev
 	hasPrev := s.hasPrev
-	s.mu.Unlock()
+	full := needWarmup || !same || now.Sub(s.lastScan) >= 30*time.Second
 
 	if needWarmup {
-		first, err := s.readFn(s.rootPID, extraPIDs)
+		first, err := s.readFn(s.rootPID, extraPIDs, nil)
 		if err != nil {
 			return Snapshot{CPUCores: runtime.NumCPU()}
 		}
 		if s.warmupDelay > 0 {
 			select {
 			case <-ctx.Done():
+				return Snapshot{CPUCores: runtime.NumCPU()}
 			case <-time.After(s.warmupDelay):
 			}
 		}
@@ -72,18 +83,31 @@ func (s *Sampler) Sample(ctx context.Context) Snapshot {
 		hasPrev = true
 	}
 
-	cur, err := s.readFn(s.rootPID, extraPIDs)
+	// A warmup already discovered the tree. Recheck parent links even on fast reads.
+	var known map[int]rawProcStat
+	if needWarmup || !full {
+		known = prevSnap.procs
+	}
+	cur, err := s.readFn(s.rootPID, extraPIDs, known)
 	if err != nil {
 		return Snapshot{CPUCores: runtime.NumCPU()}
 	}
 
-	s.mu.Lock()
+	if full {
+		s.lastScan = now
+	}
 	s.prev = cur
 	s.prevTime = s.nowFn()
 	s.hasPrev = true
-	s.mu.Unlock()
+	s.refs = slices.Clone(refs)
+	s.cached = computeSnapshot(s.rootPID, prevSnap, cur, hasPrev, refByPID)
+	return copySnapshot(s.cached)
+}
 
-	return computeSnapshot(s.rootPID, prevSnap, cur, hasPrev, refByPID)
+func copySnapshot(s Snapshot) Snapshot {
+	s.Processes = slices.Clone(s.Processes)
+	s.LoadAvg = slices.Clone(s.LoadAvg)
+	return s
 }
 
 func computeSnapshot(rootPID int, prev, cur rawReading, hasPrev bool, refByPID map[int]ProcessRef) Snapshot {

@@ -62,7 +62,7 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(s.path, append(raw, '\n'), 0o600)
+	return config.WriteFileAtomicIfChanged(s.path, append(raw, '\n'), 0o600)
 }
 
 func (s *Store) List() []engines.Instance {

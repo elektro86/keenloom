@@ -1,0 +1,257 @@
+diff --git a/go_client/dispatcher.go b/go_client/dispatcher.go
+index 3533694..322c259 100644
+--- a/go_client/dispatcher.go
++++ b/go_client/dispatcher.go
+@@ -10,27 +10,6 @@ import (
+ 	"time"
+ )
+ 
+-var pktPool = sync.Pool{
+-	New: func() interface{} {
+-		return make([]byte, 2048)
+-	},
+-}
+-
+-func getPktBuf(size int) []byte {
+-	b := pktPool.Get().([]byte)
+-	if cap(b) < size {
+-		b = make([]byte, size)
+-	}
+-	return b[:size]
+-}
+-
+-func putPktBuf(b []byte) {
+-	if cap(b) < 2048 {
+-		return
+-	}
+-	pktPool.Put(b[:cap(b)])
+-}
+-
+ const (
+ 	// returnChBuf — глубина канала пакетов, готовых к записи в TUN. При RTT
+ 	// ~50-60мс и целевой скорости 70-80 Мбит/с BDP ≈ 440-600КБ; при MTU~1300
+diff --git a/go_client/keenloom_buffers.go b/go_client/keenloom_buffers.go
+new file mode 100644
+index 0000000..e214159
+--- /dev/null
++++ b/go_client/keenloom_buffers.go
+@@ -0,0 +1,40 @@
++package main
++
++import "sync"
++
++// Пул хранит указатели на массивы: возврат не выделяет память под заголовок среза.
++// Через очереди по-прежнему передаётся []byte. Возвращает буфер последний владелец.
++var (
++	smallPackets = sync.Pool{New: func() any { return new([256]byte) }}
++	mtuPackets   = sync.Pool{New: func() any { return new([1536]byte) }}
++	largePackets = sync.Pool{New: func() any { return new([2048]byte) }}
++	wirePackets  = sync.Pool{New: func() any { return new([2304]byte) }}
++)
++
++func getPktBuf(size int) []byte {
++	switch {
++	case size <= 256:
++		return smallPackets.Get().(*[256]byte)[:size]
++	case size <= 1536:
++		return mtuPackets.Get().(*[1536]byte)[:size]
++	case size <= 2048:
++		return largePackets.Get().(*[2048]byte)[:size]
++	case size <= 2304:
++		return wirePackets.Get().(*[2304]byte)[:size]
++	default:
++		return make([]byte, size)
++	}
++}
++
++func putPktBuf(b []byte) {
++	switch cap(b) {
++	case 256:
++		smallPackets.Put((*[256]byte)(b[:256]))
++	case 1536:
++		mtuPackets.Put((*[1536]byte)(b[:1536]))
++	case 2048:
++		largePackets.Put((*[2048]byte)(b[:2048]))
++	case 2304:
++		wirePackets.Put((*[2304]byte)(b[:2304]))
++	}
++}
+diff --git a/go_client/keenloom_buffers_test.go b/go_client/keenloom_buffers_test.go
+new file mode 100644
+index 0000000..9f9e0ae
+--- /dev/null
++++ b/go_client/keenloom_buffers_test.go
+@@ -0,0 +1,83 @@
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"testing"
++)
++
++func TestKeenloomPacketOwnership(t *testing.T) {
++	sizes := []int{0, 1, 63, 256, 257, 1300, 1536, 1537, 2000, 2048, 2049, 2080, 2128, 2304, 2305, 65535}
++	for range 4 {
++		queue := make(chan []byte, len(sizes))
++		for i, n := range sizes {
++			p := getPktBuf(n)
++			if len(p) != n {
++				t.Fatalf("size %d: %d", n, len(p))
++			}
++			for j := range p {
++				p[j] = byte(i)
++			}
++			queue <- p
++		}
++		for i, n := range sizes {
++			p := <-queue
++			if !bytes.Equal(p, bytes.Repeat([]byte{byte(i)}, n)) {
++				t.Fatal("buffer reused while queued")
++			}
++			putPktBuf(p)
++		}
++	}
++}
++
++func TestKeenloomPacketClasses(t *testing.T) {
++	for n, want := range map[int]int{64: 256, 1300: 1536, 2000: 2048, 2080: 2304, 2128: 2304, 4096: 4096} {
++		p := getPktBuf(n)
++		if cap(p) != want {
++			t.Fatalf("size %d: cap %d, want %d", n, cap(p), want)
++		}
++		putPktBuf(p[:0])
++	}
++}
++
++func TestKeenloomPacketHandoff(t *testing.T) {
++	q := make(chan []byte, 32)
++	go func() {
++		defer close(q)
++		for i := range 4096 {
++			p := getPktBuf(1 + i%2128)
++			for j := range p {
++				p[j] = byte(i)
++			}
++			q <- p
++		}
++	}()
++	i := 0
++	for p := range q {
++		for _, v := range p {
++			if v != byte(i) {
++				t.Errorf("packet %d corrupted", i)
++				break
++			}
++		}
++		putPktBuf(p)
++		i++
++	}
++}
++
++func BenchmarkKeenloomPacket(b *testing.B) {
++	for _, n := range []int{64, 1300, 2000} {
++		b.Run(fmt.Sprint(n), func(b *testing.B) {
++			b.ReportAllocs()
++			data := make([]byte, n)
++			var capacity int
++			for b.Loop() {
++				p := getPktBuf(n)
++				copy(p, data)
++				capacity = cap(p)
++				putPktBuf(p)
++			}
++			b.ReportMetric(float64(capacity), "capacity-B")
++		})
++	}
++}
+diff --git a/go_client/session.go b/go_client/session.go
+index ebdf395..07c89a4 100644
+--- a/go_client/session.go
++++ b/go_client/session.go
+@@ -57,7 +57,8 @@ type obfsDirectConn struct {
+ var errDTLSHandshake = errors.New("DTLS handshake failed")
+ 
+ func (c *obfsDirectConn) Read(b []byte) (int, error) {
+-	wire := make([]byte, len(b)+80) // RTP-заголовок(12) + AEAD tag + padding
++	wire := getPktBuf(len(b)+80) // RTP-заголовок(12) + AEAD tag + padding
++	defer putPktBuf(wire)
+ 	for {
+ 		n, _, err := c.relay.ReadFrom(wire)
+ 		if err != nil {
+diff --git a/server/buffers.go b/server/buffers.go
+index 8c5b637..c602377 100644
+--- a/server/buffers.go
++++ b/server/buffers.go
+@@ -14,26 +14,16 @@ var bufPool = sync.Pool{
+ func getBuf() *[]byte  { return bufPool.Get().(*[]byte) }
+ func putBuf(b *[]byte) { bufPool.Put(b) }
+ 
+-// buf2048Pool — буферы под пакеты, читаемые из raw TUN в downlinkLoop.
+-// В отличие от bufPool (используется синхронно в пределах одного вызова),
+-// эти буферы переживают передачу через канал downlinkWorker.sendCh в другую
+-// горутину, поэтому это []byte, а не *[]byte — Get/Put работают с копией
+-// слайса, а не с общим указателем, что здесь безопаснее при передаче между
+-// горутинами (нет риска, что отправитель продолжит писать в уже
+-// отправленный в канал буфер).
+-var buf2048Pool = sync.Pool{
+-	New: func() interface{} {
+-		return make([]byte, 2048)
+-	},
+-}
++// Очередь передаёт []byte. В пул возвращаем указатель на массив только
++// после завершения записи или отказа очереди, без упаковки среза в interface.
++var buf2048Pool = sync.Pool{New: func() any { return new([2048]byte) }}
+ 
+ func getBuf2048() []byte {
+-	return buf2048Pool.Get().([]byte)[:2048]
++	return buf2048Pool.Get().(*[2048]byte)[:]
+ }
+ 
+ func putBuf2048(b []byte) {
+-	if cap(b) != 2048 {
+-		return
++	if cap(b) == 2048 {
++		buf2048Pool.Put((*[2048]byte)(b[:2048]))
+ 	}
+-	buf2048Pool.Put(b) //nolint:staticcheck // намеренно без указателя, см. комментарий выше
+ }
+diff --git a/server/keenloom_buffers_test.go b/server/keenloom_buffers_test.go
+new file mode 100644
+index 0000000..682dd3a
+--- /dev/null
++++ b/server/keenloom_buffers_test.go
+@@ -0,0 +1,33 @@
++package main
++
++import (
++	"bytes"
++	"testing"
++)
++
++func TestKeenloomServerPacket(t *testing.T) {
++	for range 8 {
++		first := getBuf2048()
++		if len(first) != 2048 {
++			t.Fatal(len(first))
++		}
++		first[0] = 1
++		second := getBuf2048()
++		clear(second)
++		if first[0] != 1 || !bytes.Equal(second, make([]byte, 2048)) {
++			t.Fatal("shared packet")
++		}
++		putBuf2048(first[:1])
++		putBuf2048(second[:0])
++		putBuf2048(nil)
++	}
++}
++func BenchmarkKeenloomServerPacket(b *testing.B) {
++	data := make([]byte, 1300)
++	b.ReportAllocs()
++	for b.Loop() {
++		p := getBuf2048()[:len(data)]
++		copy(p, data)
++		putBuf2048(p)
++	}
++}

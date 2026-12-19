@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { isolate } from './fixtures.mjs';
+import { checkRecording } from './recording.mjs';
+import { checkBackground } from './background.mjs';
 
 const stories = Object.keys(JSON.parse(readFileSync('storybook-static/index.json', 'utf8')).entries);
 const errors = new WeakMap();
@@ -10,6 +12,10 @@ test.beforeEach(async ({ page }) => {
 	await isolate(page);
 });
 test.afterEach(({ page }) => expect(errors.get(page)).toEqual([]));
+
+test('Фоновые события объединяются при возвращении во вкладку', async ({ page }) => {
+	await checkBackground(page);
+});
 
 async function openStory(page, id, theme) {
 	await page.goto('http://catalog.test/iframe.html?viewMode=story&id=' + id + '&globals=theme:' + theme);
@@ -64,6 +70,10 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 	const key = width + '-' + theme;
 	test.describe(key, () => {
 		test.use({ viewport: { width, height: 820 }, colorScheme: theme });
+		test('Диагностика по запросу', async ({ page }) => {
+			await checkRecording(page);
+			await checkWidth(page);
+		});
 		test('Сервисы узла и адреса устройств', async ({ page }) => {
 			await page.goto('http://panel.test/hub');
 			await page.locator('.kl-acc-bar').first().click();

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nikpsov/keenloom/internal/cores"
+	"github.com/nikpsov/keenloom/internal/statuscache"
 	"github.com/nikpsov/keenloom/internal/version"
 )
 
@@ -31,8 +32,9 @@ type managedModule struct {
 
 // Manager управляет реестром и жизненным циклом подключаемых модулей KeenLoom.
 type Manager struct {
-	store *Store
-	pctx  PlatformContext
+	store         *Store
+	manifestReads statuscache.Cache[struct{}]
+	pctx          PlatformContext
 
 	mu    sync.RWMutex
 	order []string
@@ -178,7 +180,12 @@ func (m *Manager) GetView(id string) (ComponentView, bool) {
 		view.Cores = m.pctx.Cores.ListStatusFor(desc.ArtifactIDs)
 	}
 	if rec.Installed && rec.Enabled && initialized {
-		sum := mod.Summary()
+		var sum RuntimeSummary
+		if reporter, ok := mod.(CoreSummaryReporter); ok {
+			sum = reporter.SummaryWithCores(view.Cores)
+		} else {
+			sum = mod.Summary()
+		}
 		view.Summary = &sum
 	}
 	return view, true
@@ -424,13 +431,22 @@ func (m *Manager) Uninstall(ctx context.Context, id string, purgeData bool) (Com
 // RefreshManifest обновляет манифест ядер/артефактов и рассылает обновление списка компонентов.
 func (m *Manager) RefreshManifest(ctx context.Context) ([]ComponentView, error) {
 	if m.pctx.Cores != nil && m.pctx.Settings != nil {
-		primary, fallback, _ := m.pctx.Settings.Get().EffectiveCoresManifestURL(version.Branch, version.Version)
-		if _, _, err := m.pctx.Cores.RefreshManifestWithFallback(ctx, primary, fallback); err != nil {
+		cfg := m.pctx.Settings.Get()
+		primary, fallback, _ := cfg.EffectiveCoresManifestURL(version.Branch, version.Version)
+		key := strings.Join([]string{primary, fallback, cfg.UpdateConnection, cfg.UpdateDNS}, "\x00")
+		_, err := m.manifestReads.Get(ctx, key, 0, func(ctx context.Context) (struct{}, error) {
+			_, _, err := m.pctx.Cores.RefreshManifestWithFallback(ctx, primary, fallback)
+			return struct{}{}, err
+		})
+		if err != nil {
 			return nil, err
 		}
 	}
-	m.emitChanged()
-	return m.List(), nil
+	views := m.List()
+	if m.pctx.PublishEvent != nil {
+		m.pctx.PublishEvent("components.changed", views)
+	}
+	return views, nil
 }
 
 // MountAPIs монтирует HTTP-маршруты всех зарегистрированных модулей под /api/modules/<id>/

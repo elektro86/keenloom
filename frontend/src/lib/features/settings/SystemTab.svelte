@@ -3,6 +3,7 @@
 	import { api, type SystemResources } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import { copyText } from '$lib/clipboard';
+	import ResourceRecording from './ResourceRecording.svelte';
 	import LiveLogModal from '$lib/components/ui/LiveLogModal.svelte';
 	import { createPoller } from '$lib/utils/async';
 	import { formatUptime } from '$lib/utils/format';
@@ -13,6 +14,7 @@
 	 */
 	let resources = $state<SystemResources | null>(null);
 	let resourcesLoading = $state(false);
+	let measuring = false;
 	let resourcesAuto = $state(false);
 	let svcLogOpen = $state(false);
 
@@ -54,12 +56,15 @@
 	}
 
 	async function loadResources(silent = false) {
+		if (measuring) return;
+		measuring = true;
 		if (!silent) resourcesLoading = true;
 		try {
 			resources = await api.systemResources();
 		} catch {
 			// сохраняем последний снимок при временной ошибке
 		} finally {
+			measuring = false;
 			resourcesLoading = false;
 		}
 	}
@@ -326,6 +331,7 @@
 			{/if}
 		</div>
 	</div>
+	<ResourceRecording />
 </div>
 
 <LiveLogModal

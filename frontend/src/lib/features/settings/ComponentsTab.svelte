@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api, type ComponentInfo } from '$lib/api';
 	import { app } from '$lib/app.svelte';
+	import { createVisibleRefresh } from '$lib/utils/async';
 	import MoreMenu from '$lib/components/ui/MoreMenu.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
 	import { formatSizeMB } from '$lib/utils/format';
@@ -167,7 +168,9 @@
 	}
 
 	onMount(() => {
-		void ensureComponentsManifest();
+		const initial = createVisibleRefresh(ensureComponentsManifest, 0);
+		initial.schedule();
+		return initial.cancel;
 	});
 </script>
 

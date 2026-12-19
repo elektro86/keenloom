@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
 	"github.com/nikpsov/keenloom/internal/runtime"
+	"github.com/nikpsov/keenloom/internal/statuscache"
 	"github.com/nikpsov/keenloom/internal/turnbroker"
 )
 
@@ -50,9 +52,7 @@ type Manager struct {
 	logs    map[string]*runtime.RingLog
 	opMu    map[string]*sync.Mutex // сериализует Start/Stop для каждого инстанса
 
-	presenceMu    sync.Mutex
-	presenceCache map[string]ServerPresence
-	presenceAt    time.Time
+	presence statuscache.Cache[map[string]ServerPresence]
 }
 
 func NewManager(
@@ -115,23 +115,49 @@ func (m *Manager) ListViews() []InstanceView {
 
 	out := make([]InstanceView, 0, len(list))
 	for _, inst := range list {
-		st := engines.RuntimeStatus{ID: inst.ID, State: "stopped"}
-		if r, ok := m.running[inst.ID]; ok {
-			st = r.status
-			st.PID = r.proc.PID()
-			if r.proc.Running() && !r.startedAt.IsZero() {
-				st.UptimeSec = int64(time.Since(r.startedAt).Seconds())
-			} else if !r.proc.Running() && (st.State == "up" || st.State == "connecting") {
-				st.State = "error"
-				st.PID = 0
-				if st.LastError == "" {
-					st.LastError = "процесс завершился — проверьте логи"
-				}
-			}
-		}
-		out = append(out, InstanceView{Instance: inst, Runtime: st})
+		out = append(out, InstanceView{Instance: inst, Runtime: m.runtimeLocked(inst.ID)})
 	}
 	return out
+}
+
+// RuntimeView excludes configuration, accounts and users from frequent status reads.
+type RuntimeView struct {
+	ID, Name, Role, Engine string
+	Runtime                engines.RuntimeStatus
+}
+
+func (m *Manager) ListRuntime() []RuntimeView {
+	m.store.mu.RLock()
+	out := make([]RuntimeView, 0, len(m.store.items))
+	for _, inst := range m.store.items {
+		out = append(out, RuntimeView{ID: inst.ID, Name: inst.Name, Role: inst.Role, Engine: inst.Engine})
+	}
+	m.store.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range out {
+		out[i].Runtime = m.runtimeLocked(out[i].ID)
+	}
+	return out
+}
+
+func (m *Manager) runtimeLocked(id string) engines.RuntimeStatus {
+	st := engines.RuntimeStatus{ID: id, State: "stopped"}
+	if r, ok := m.running[id]; ok {
+		st = r.status
+		st.PID = r.proc.PID()
+		if r.proc.Running() && !r.startedAt.IsZero() {
+			st.UptimeSec = int64(time.Since(r.startedAt).Seconds())
+		} else if !r.proc.Running() && (st.State == "up" || st.State == "connecting") {
+			st.State = "error"
+			st.PID = 0
+			if st.LastError == "" {
+				st.LastError = "процесс завершился — проверьте логи"
+			}
+		}
+	}
+	return st
 }
 
 func (m *Manager) getRingLog(id string) *runtime.RingLog {

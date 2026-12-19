@@ -7,6 +7,7 @@ import {
 	type SystemInfo,
 	type UpdateInfo
 } from './api';
+import { createVisibleRefresh } from './utils/async';
 
 export type ToastKind = 'info' | 'success' | 'error' | 'warn';
 
@@ -49,7 +50,9 @@ function createAppStore() {
 	let es: EventSource | null = null;
 	let toastSeq = 0;
 	const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
-	let compRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+	const componentRefresh = createVisibleRefresh(refreshComponents);
+	const systemRefresh = createVisibleRefresh(refreshSystemInfo);
+	const updateRefresh = createVisibleRefresh(checkUpdateInBackground, 0);
 	let updateInitialTimer: ReturnType<typeof setTimeout> | null = null;
 	let updateCheckTimer: ReturnType<typeof setInterval> | null = null;
 	const sseListeners = new Map<string, Set<(data: unknown) => void>>();
@@ -110,18 +113,6 @@ function createAppStore() {
 				// ignore listener errors
 			}
 		}
-	}
-
-	/**
-	 * Debounce 250ms для фонового обновления сводки компонентов (счётчики в сайдбаре и вкладках),
-	 * чтобы серия быстрых SSE-событий схлопывалась в один запрос.
-	 */
-	function scheduleRefreshComponents() {
-		if (compRefreshTimer) return;
-		compRefreshTimer = setTimeout(() => {
-			compRefreshTimer = null;
-			void refreshComponents();
-		}, 250);
 	}
 
 	const activeComponents = $derived(components.filter((c) => c.installed && c.enabled));
@@ -201,6 +192,7 @@ function createAppStore() {
 
 	async function checkUpdateInBackground() {
 		if (!auth.authenticated) return;
+		const session = es;
 		const branch = settings?.updateBranch || 'main';
 		const hasInstalledCores = components.some((c) => c.installed && (c.cores?.length ?? 0) > 0);
 		const [selfRes, compsRes] = await Promise.allSettled([
@@ -208,6 +200,7 @@ function createAppStore() {
 			hasInstalledCores ? api.refreshComponents() : Promise.resolve(null)
 		]);
 
+		if (!session || session !== es || !auth.authenticated) return;
 		if (selfRes.status === 'fulfilled') {
 			const info = selfRes.value;
 			updateInfo = info;
@@ -259,20 +252,18 @@ function createAppStore() {
 		if (typeof window === 'undefined') return;
 		updateInitialTimer = setTimeout(() => {
 			updateInitialTimer = null;
-			void checkUpdateInBackground();
+			updateRefresh.schedule();
 		}, 1200);
 		updateCheckTimer = setInterval(() => {
-			if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-			void checkUpdateInBackground();
+			updateRefresh.schedule();
 		}, 2 * 60 * 60 * 1000);
 	}
 
 	function disconnectSSE() {
 		stopUpdatePolling();
-		if (compRefreshTimer) {
-			clearTimeout(compRefreshTimer);
-			compRefreshTimer = null;
-		}
+		componentRefresh.cancel();
+		systemRefresh.cancel();
+		updateRefresh.cancel();
 		if (es) {
 			es.close();
 			es = null;
@@ -305,7 +296,7 @@ function createAppStore() {
 		});
 		const onActivity = (evName: string) => (e: Event) => {
 			dispatchSSE(evName, (e as MessageEvent).data);
-			scheduleRefreshComponents();
+			componentRefresh.schedule();
 		};
 		for (const evName of ['instance.state', 'account.state', 'account.deleted', 'hub.updated', 'hub.node.changed']) {
 			attachedSSEEvents.add(evName);
@@ -318,8 +309,8 @@ function createAppStore() {
 		attachedSSEEvents.add('exit.state');
 		src.addEventListener('exit.state', (e) => {
 			dispatchSSE('exit.state', (e as MessageEvent).data);
-			void refreshSystemInfo();
-			scheduleRefreshComponents();
+			systemRefresh.schedule();
+			componentRefresh.schedule();
 		});
 		for (const evName of sseListeners.keys()) {
 			attachEventSourceListener(src, evName);
@@ -349,7 +340,10 @@ function createAppStore() {
 	async function refreshComponents() {
 		if (!auth.authenticated) return;
 		try {
-			components = await api.listComponents();
+			const session = es;
+			const next = await api.listComponents();
+			if (session !== es || !auth.authenticated) return;
+			components = next;
 			componentsLoaded = true;
 		} catch {
 			// ignore background refresh errors
@@ -413,7 +407,9 @@ function createAppStore() {
 
 	async function refreshSystemInfo() {
 		if (!auth.authenticated) return;
-		systemInfo = await api.systemInfo();
+		const session = es;
+		const next = await api.systemInfo();
+		if (session === es && auth.authenticated) systemInfo = next;
 	}
 
 	return {

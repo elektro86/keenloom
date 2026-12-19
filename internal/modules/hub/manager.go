@@ -13,6 +13,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/ndms"
 	"github.com/nikpsov/keenloom/internal/netctrl"
 	klruntime "github.com/nikpsov/keenloom/internal/runtime"
+	"github.com/nikpsov/keenloom/internal/statuscache"
 )
 
 var (
@@ -51,6 +52,7 @@ type Manager struct {
 	rtMu   sync.RWMutex
 	nodeRT map[string]nodeRuntimeState
 
+	peerStatus       statuscache.Cache[[]ndms.WireGuardPeerStats]
 	cachedLANSubnets []ndms.IfaceSubnet
 	cachedLANAt      time.Time
 	cachedHTTPPort   int

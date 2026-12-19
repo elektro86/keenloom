@@ -52,15 +52,12 @@ type adminPasswordsResp struct {
 // ServersPresence on-demand опрашивает локальный Admin API всех запущенных серверов (MRTT и qWDTT)
 // и возвращает статус онлайн/оффлайн и трафик по user.ID (без раскрытия паролей).
 func (m *Manager) ServersPresence(ctx context.Context) map[string]ServerPresence {
-	m.presenceMu.Lock()
-	if m.presenceCache != nil && time.Since(m.presenceAt) < presenceCacheTTL {
-		cp := clonePresenceMap(m.presenceCache)
-		m.presenceMu.Unlock()
-		return cp
-	}
-	m.presenceMu.Unlock()
+	snapshot, _ := m.presence.Get(ctx, "servers", presenceCacheTTL, m.readPresence)
+	return clonePresenceMap(snapshot)
+}
 
-	views := m.ListViews()
+func (m *Manager) readPresence(ctx context.Context) (map[string]ServerPresence, error) {
+	views := m.ListRuntime()
 	out := make(map[string]ServerPresence)
 	var outMu sync.Mutex
 	var wg sync.WaitGroup
@@ -84,18 +81,11 @@ func (m *Manager) ServersPresence(ctx context.Context) map[string]ServerPresence
 	}
 	wg.Wait()
 
-	m.presenceMu.Lock()
-	m.presenceCache = clonePresenceMap(out)
-	m.presenceAt = time.Now()
-	m.presenceMu.Unlock()
-	return out
+	return out, ctx.Err()
 }
 
 func (m *Manager) invalidatePresenceCache() {
-	m.presenceMu.Lock()
-	m.presenceCache = nil
-	m.presenceAt = time.Time{}
-	m.presenceMu.Unlock()
+	m.presence.Clear()
 }
 
 func clonePresenceMap(src map[string]ServerPresence) map[string]ServerPresence {

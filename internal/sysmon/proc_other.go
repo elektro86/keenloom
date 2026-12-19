@@ -4,7 +4,7 @@ package sysmon
 
 import "runtime"
 
-func readSystemRaw(rootPID int, _ []int) (rawReading, error) {
+func readSystemRaw(rootPID int, _ []int, _ map[int]rawProcStat) (rawReading, error) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	return rawReading{

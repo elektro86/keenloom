@@ -33,6 +33,7 @@ type ServerConfig struct {
 }
 
 type Server struct {
+	system   *SystemHandlers
 	handler  http.Handler
 	sse      *SSEHub
 	sessions *auth.SessionStore
@@ -55,6 +56,9 @@ func NewServer(cfg ServerConfig) *Server {
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /api/system/info", sysH.Info)
 	protected.HandleFunc("GET /api/system/resources", sysH.Resources)
+	protected.HandleFunc("GET /api/system/recording", sysH.Recording)
+	protected.HandleFunc("POST /api/system/recording/{action}", sysH.Recording)
+	protected.HandleFunc("GET /api/system/recording/report", sysH.Recording)
 	protected.HandleFunc("GET /api/system/logs", sysH.ServiceLogs)
 	protected.HandleFunc("GET /api/system/diagnostics/logs", sysH.DownloadDiagnostics)
 	protected.HandleFunc("GET /api/system/external-host", sysH.ExternalHost)
@@ -100,6 +104,7 @@ func NewServer(cfg ServerConfig) *Server {
 	root.Handle("/", frontendHandler())
 
 	return &Server{
+		system:   sysH,
 		handler:  root,
 		sse:      sse,
 		sessions: sessions,
@@ -108,4 +113,4 @@ func NewServer(cfg ServerConfig) *Server {
 
 func (s *Server) Handler() http.Handler { return s.handler }
 func (s *Server) SSE() *SSEHub          { return s.sse }
-func (s *Server) Close()                { s.sse.Close() }
+func (s *Server) Close()                { s.system.recorder.Close(); s.sse.Close() }

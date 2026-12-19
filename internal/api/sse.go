@@ -27,6 +27,13 @@ func NewSSEHub() *SSEHub {
 }
 
 func (h *SSEHub) Publish(event string, payload any) {
+	// Avoid encoding every log line when no browser is listening.
+	h.mu.RLock()
+	idle := h.closed || len(h.clients) == 0
+	h.mu.RUnlock()
+	if idle {
+		return
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return

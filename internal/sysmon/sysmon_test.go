@@ -106,7 +106,7 @@ func TestSampler_DeltaCalculation(t *testing.T) {
 				{PID: 20, Component: "vk-turn", Role: "server", Name: "server-qwdtt (qWDTT)"},
 			}
 		},
-		readFn: func(_ int, _ []int) (rawReading, error) {
+		readFn: func(_ int, _ []int, _ map[int]rawProcStat) (rawReading, error) {
 			idx := calls
 			if idx >= len(readings) {
 				idx = len(readings) - 1

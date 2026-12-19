@@ -16,7 +16,25 @@ import type {
 	UpdateInfo
 } from './types';
 
+export interface ResourceRecording {
+	active: boolean;
+	started: number;
+	samples: number;
+	truncated: boolean;
+	points: { at: number; cpu: number; rss: number; routerCpu: number; available: number; heap: number }[] | null;
+	processes: {
+		pid: number; role: string; samples: number; cpuSamples: number;
+		meanCpu: number; peakCpu: number; meanRss: number; peakRss: number;
+	}[] | null;
+	storage: { writes: number; skipped: number; bytes: number; errors: number };
+	runtime: { heapBytes: number; releasedBytes: number; goroutines: number; gc: number; gcSeconds: number };
+}
+
 export const systemApi = {
+	recording: (action?: 'start' | 'stop' | 'clear') =>
+		action
+			? request<ResourceRecording>(`/api/system/recording/${action}`, { method: 'POST' })
+			: request<ResourceRecording>('/api/system/recording'),
 	authStatus: () => request<AuthStatus>('/api/auth/status'),
 	login: (login: string, password: string) =>
 		request<{ success: boolean; login: string }>('/api/auth/login', {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +11,10 @@ import (
 )
 
 // WriteFileAtomic атомарно записывает файл через tmp + fsync + rename в той же директории.
-func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
+	if meter := meterFor(path); meter != nil {
+		defer func() { meter.record(len(data), err) }()
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
@@ -59,6 +63,39 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		}
 	}
 	return nil
+}
+
+// WriteFileAtomicIfChanged is for small managed files with serialized writers.
+// Never follow a symlink to decide that an existing file is safe to keep.
+func WriteFileAtomicIfChanged(path string, data []byte, perm os.FileMode) error {
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode().IsRegular() && info.Size() == int64(len(data)) {
+		mode := perm
+		if runtime.GOOS == "windows" {
+			// Windows only represents the read-only attribute.
+			mode = 0666
+			if perm&0200 == 0 {
+				mode = 0444
+			}
+		}
+		if info.Mode() == mode {
+			if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+				if meter := meterFor(path); meter != nil {
+					meter.skipped.Add(1)
+				}
+				return nil
+			}
+		}
+	}
+	return WriteFileAtomic(path, data, perm)
+}
+
+func WriteJSONAtomicIfChanged(path string, v any, perm os.FileMode) error {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomicIfChanged(path, append(raw, '\n'), perm)
 }
 
 // ReadJSONFile читает и декодирует JSON-файл в dst.

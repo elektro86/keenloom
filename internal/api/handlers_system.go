@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/metrics"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/nikpsov/keenloom/internal/config"
 	"github.com/nikpsov/keenloom/internal/exitreg"
 	"github.com/nikpsov/keenloom/internal/ndms"
+	"github.com/nikpsov/keenloom/internal/statuscache"
 	"github.com/nikpsov/keenloom/internal/sysmon"
 	"github.com/nikpsov/keenloom/internal/updateproxy"
 	"github.com/nikpsov/keenloom/internal/updater"
@@ -45,6 +47,8 @@ type SystemHandlers struct {
 	startedAt      time.Time
 	memInfoFn      func() (totalMB, freeMB int)
 	sampler        *sysmon.Sampler
+	recorder       sysmon.Recorder
+	checks         statuscache.Cache[updater.UpdateInfo]
 	cacheMu        sync.Mutex
 	updateCache    map[string]cachedUpdateCheck
 	changelogCache map[string]cachedChangelog
@@ -111,8 +115,8 @@ func (h *SystemHandlers) Info(w http.ResponseWriter, r *http.Request) {
 	if h.memInfoFn != nil {
 		totalMB, freeMB = h.memInfoFn()
 	}
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
+	memory := []metrics.Sample{{Name: "/memory/classes/total:bytes"}}
+	metrics.Read(memory)
 
 	var routerInfo ndms.RouterInfo
 	ndmsReady := false
@@ -151,7 +155,7 @@ func (h *SystemHandlers) Info(w http.ResponseWriter, r *http.Request) {
 		"uptimeSec":                 int64(time.Since(h.startedAt).Seconds()),
 		"memTotalMB":                totalMB,
 		"memFreeMB":                 freeMB,
-		"appAllocMB":                int(m.Sys / (1024 * 1024)),
+		"appAllocMB":                int(memory[0].Value.Uint64() / (1024 * 1024)),
 		"ndmsReady":                 ndmsReady,
 		"osSupported":               !ndmsReady || routerInfo.SupportsOpkgTun,
 		"router":                    routerInfo,

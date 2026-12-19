@@ -43,7 +43,8 @@ apply_patches() {
         git -C "$repo_dir" apply "$p"
     done
     shopt -u nullglob
-    # Проверяем сохранение на файловой системе хоста до кросс-сборки.
+    # Проверяем передачу буферов и сохранение состояния до кросс-сборки.
+    (cd "$repo_dir/go_client" && CGO_ENABLED=0 go test -count=1 -run '^TestKeenloom' keenloom_buffers.go keenloom_buffers_test.go)
     (cd "$repo_dir" && CGO_ENABLED=0 go test -count=1 -run '^TestKeenloom' ./server)
 }
 

@@ -25,6 +25,51 @@ export function debounce<Args extends unknown[]>(
 	return wrapped;
 }
 
+/**
+ * Объединяет фоновые события до запроса. Пока вкладка скрыта, ждёт её
+ * открытия. События во время запроса требуют ещё одного свежего снимка.
+ */
+export function createVisibleRefresh(fn: () => Promise<void>, delayMs = 250) {
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let pending = false;
+	let running = false;
+
+	function schedule() {
+		pending = true;
+		if (running || timer !== null) return;
+		if (document.visibilityState !== 'visible') {
+			document.addEventListener('visibilitychange', schedule, { once: true });
+			return;
+		}
+		timer = setTimeout(async () => {
+			timer = null;
+			if (document.visibilityState !== 'visible') {
+				schedule();
+				return;
+			}
+			pending = false;
+			running = true;
+			try {
+				await fn();
+			} catch {
+				// Следующее событие повторит фоновое чтение.
+			} finally {
+				running = false;
+				if (pending) schedule();
+			}
+		}, delayMs);
+	}
+
+	function cancel() {
+		pending = false;
+		if (timer !== null) clearTimeout(timer);
+		timer = null;
+		if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', schedule);
+	}
+
+	return { schedule, cancel };
+}
+
 export interface PollerOptions {
 	/** Пропускать тик, когда вкладка браузера скрыта (по умолчанию true). */
 	onlyWhenVisible?: boolean;

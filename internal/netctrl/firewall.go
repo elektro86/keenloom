@@ -471,7 +471,7 @@ func ApplyNetfilterHookAll(hookPath, lockFile string, rules []ServerFirewallRule
 		_ = os.Remove(legacyNetfilterHook)
 	}
 	script := RenderNetfilterHookAll(rules, hubRules, lockFile)
-	if err := config.WriteFileAtomic(hookPath, []byte(script), 0o755); err != nil {
+	if err := config.WriteFileAtomicIfChanged(hookPath, []byte(script), 0o755); err != nil {
 		return err
 	}
 	var lastErr error
