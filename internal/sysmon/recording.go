@@ -23,6 +23,7 @@ type recording struct {
 	timer     *time.Timer
 	started   time.Time
 	prev      rawReading
+	prevIO    map[int]uint64
 	meter     config.WriteMeter
 	points    []Point
 	processes []ProcessStats
@@ -39,14 +40,16 @@ type Point struct {
 	Heap      float32 `json:"heap"`
 }
 type ProcessStats struct {
-	PID        int     `json:"pid"`
-	Role       string  `json:"role"`
-	Samples    int     `json:"samples"`
-	CPUSamples int     `json:"cpuSamples"`
-	MeanCPU    float64 `json:"meanCpu"`
-	PeakCPU    float64 `json:"peakCpu"`
-	MeanRSS    float64 `json:"meanRss"`
-	PeakRSS    float64 `json:"peakRss"`
+	PID         int     `json:"pid"`
+	Role        string  `json:"role"`
+	Samples     int     `json:"samples"`
+	CPUSamples  int     `json:"cpuSamples"`
+	MeanCPU     float64 `json:"meanCpu"`
+	PeakCPU     float64 `json:"peakCpu"`
+	MeanRSS     float64 `json:"meanRss"`
+	WriteBytes  uint64  `json:"writeBytes"`
+	IOIntervals int     `json:"ioIntervals"`
+	PeakRSS     float64 `json:"peakRss"`
 }
 type RuntimeStats struct {
 	HeapBytes     uint64  `json:"heapBytes"`
@@ -125,6 +128,7 @@ func (c *recording) stop() {
 	}
 	c.meter.Stop()
 	c.prev = rawReading{}
+	c.prevIO = nil
 }
 
 func (r *Recorder) Stop() {
@@ -172,6 +176,8 @@ func (c *recording) capture(s *Sampler, now time.Time) {
 	if err != nil || raw.procs[s.rootPID].pid == 0 {
 		return
 	}
+	prevIO := c.prevIO
+	c.prevIO = readChildWrites("/proc", refs)
 	prev := c.prev
 	c.prev = raw
 	if now.IsZero() || prev.procs == nil {
@@ -195,6 +201,9 @@ func (c *recording) capture(s *Sampler, now time.Time) {
 		}
 		stat := &c.processes[i]
 		stat.Samples++
+		if old, ok := prev.procs[p.PID]; ok && old.startedTicks != 0 && old.startedTicks == raw.procs[p.PID].startedTicks {
+			stat.addWrites(prevIO, c.prevIO)
+		}
 		stat.MeanRSS += (p.RSSMB - stat.MeanRSS) / float64(stat.Samples)
 		stat.PeakRSS = max(stat.PeakRSS, p.RSSMB)
 		if old, ok := prev.procs[p.PID]; ok && raw.sysTotalTicks > prev.sysTotalTicks && raw.procs[p.PID].ticks >= old.ticks {

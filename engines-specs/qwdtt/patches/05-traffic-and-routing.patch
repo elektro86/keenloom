@@ -1,0 +1,470 @@
+diff --git a/go_client/keenloom_wire_test.go b/go_client/keenloom_wire_test.go
+new file mode 100644
+index 0000000..4865edf
+--- /dev/null
++++ b/go_client/keenloom_wire_test.go
+@@ -0,0 +1,73 @@
++package main
++
++import (
++	"bytes"
++	"strconv"
++	"testing"
++)
++
++func TestKeenloomWrapReuse(t *testing.T) {
++	key := make([]byte, 32)
++	for _, mode := range []string{"audio", "video", "unified"} {
++		cfg, e := NewObfsConfig(mode)
++		if e != nil {
++			t.Fatal(e)
++		}
++		state, e := NewObfsState()
++		if e != nil {
++			t.Fatal(e)
++		}
++		state.EnableExtension()
++		for _, n := range []int{64, 256, 1200, 1500, 2048, 3000} {
++			payload := bytes.Repeat([]byte{77}, n)
++			for _, size := range []int{1, n + 128} {
++				scratch := bytes.Repeat([]byte{255}, size)
++				wire, e := obfsWrapInto(scratch, key, payload, cfg, state)
++				if e != nil {
++					t.Fatal(e)
++				}
++				if size > n && &wire[0] != &scratch[0] {
++					t.Fatal("buffer not reused")
++				}
++				dst := make([]byte, n+128)
++				m, e := obfsUnwrapPacket(key, wire, dst)
++				if e != nil || !bytes.Equal(dst[:m], payload) {
++					t.Fatalf("%s size %d: %v", mode, n, e)
++				}
++			}
++		}
++	}
++}
++func BenchmarkKeenloomWire(b *testing.B) {
++	key := make([]byte, 32)
++	cfg, e := NewObfsConfig("video")
++	if e != nil {
++		b.Fatal(e)
++	}
++	state, e := NewObfsState()
++	if e != nil {
++		b.Fatal(e)
++	}
++	for _, n := range []int{64, 256, 1200, 1500} {
++		payload := make([]byte, n)
++		for _, mode := range []string{"before", "after"} {
++			b.Run(strconv.Itoa(n)+"/"+mode, func(b *testing.B) {
++				b.ReportAllocs()
++				b.SetBytes(int64(n))
++				for b.Loop() {
++					var scratch []byte
++					if mode == "after" {
++						scratch = getPktBuf(n + 128)
++					}
++					_, err := obfsWrapInto(scratch, key, payload, cfg, state)
++					if scratch != nil {
++						putPktBuf(scratch)
++					}
++					if err != nil {
++						b.Fatal(err)
++					}
++				}
++			})
++		}
++	}
++}
+diff --git a/go_client/obfs.go b/go_client/obfs.go
+index 8fb64d3..7b4dd45 100644
+--- a/go_client/obfs.go
++++ b/go_client/obfs.go
+@@ -89,6 +89,10 @@ func normalizeObfsMode(mode string) string {
+ // ─── Wrap (encrypt + add RTP header) ───
+ 
+ func obfsWrapPacket(key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]byte, error) {
++	return obfsWrapInto(nil, key, payload, cfg, state)
++}
++
++func obfsWrapInto(dst []byte, key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]byte, error) {
+ 	if len(key) != wrapKeyLen {
+ 		return nil, fmt.Errorf("obfs: key must be %d bytes (got %d)", wrapKeyLen, len(key))
+ 	}
+@@ -112,7 +116,10 @@ func obfsWrapPacket(key, payload []byte, cfg *ObfsConfig, state *ObfsState) ([]b
+ 		headerLen = rtpHeaderLenFull
+ 	}
+ 	outLen := headerLen + len(payload) + chacha20poly1305.Overhead + padTotal
+-	out := make([]byte, outLen)
++	if cap(dst) < outLen {
++		dst = make([]byte, outLen)
++	}
++	out := dst[:outLen]
+ 	putRTPHeader(out, f, padTotal > 0)
+ 
+ 	aead, err := getAEAD(key)
+diff --git a/go_client/session.go b/go_client/session.go
+index d688aef..af523b3 100644
+--- a/go_client/session.go
++++ b/go_client/session.go
+@@ -54,7 +54,7 @@ type obfsDirectConn struct {
+ }
+ 
+ func (c *obfsDirectConn) Read(b []byte) (int, error) {
+-	wire := getPktBuf(len(b)+128)
++	wire := getPktBuf(len(b) + 128)
+ 	defer putPktBuf(wire)
+ 	for {
+ 		n, _, err := c.relay.ReadFrom(wire)
+@@ -82,7 +82,9 @@ func (c *obfsDirectConn) Read(b []byte) (int, error) {
+ }
+ 
+ func (c *obfsDirectConn) Write(b []byte) (int, error) {
+-	wrapped, err := obfsWrapPacket(c.wrapKey, b, c.cfg, c.writeState)
++	scratch := getPktBuf(len(b) + 128)
++	defer putPktBuf(scratch)
++	wrapped, err := obfsWrapInto(scratch, c.wrapKey, b, c.cfg, c.writeState)
+ 	if err != nil {
+ 		return 0, err
+ 	}
+@@ -352,6 +354,7 @@ func RunSession(
+ 			defer relayWg.Done()
+ 			defer sessCancel()
+ 			b := make([]byte, readBufSize)
++			var scratch []byte
+ 			for {
+ 				n, _, readErr := pipeA.ReadFrom(b)
+ 				if readErr != nil {
+@@ -360,7 +363,10 @@ func RunSession(
+ 				out := b[:n]
+ 				if useWrap {
+ 					if dtlsObfsCfg != nil && obfsWriteState != nil {
+-						wrapped, wrapErr := obfsWrapPacket(tp.WrapKey, out, dtlsObfsCfg, obfsWriteState)
++						if scratch == nil {
++							scratch = make([]byte, readBufSize+128)
++						}
++						wrapped, wrapErr := obfsWrapInto(scratch, tp.WrapKey, out, dtlsObfsCfg, obfsWriteState)
+ 						if wrapErr != nil {
+ 							log.Printf("[СЕССИЯ #%d] OBFS: ошибка упаковки: %v", sessionID, wrapErr)
+ 							return
+@@ -814,6 +820,7 @@ func RunPing(
+ 		defer relayWg.Done()
+ 		defer sessCancel()
+ 		b := make([]byte, readBufSize)
++		var scratch []byte
+ 		for {
+ 			n, _, err := pipeA.ReadFrom(b)
+ 			if err != nil {
+@@ -821,7 +828,10 @@ func RunPing(
+ 			}
+ 			out := b[:n]
+ 			if useWrap {
+-				wrapped, err := obfsWrapPacket(tp.WrapKey, out, obfsCfg, obfsWriteState)
++				if scratch == nil {
++					scratch = make([]byte, readBufSize+128)
++				}
++				wrapped, err := obfsWrapInto(scratch, tp.WrapKey, out, obfsCfg, obfsWriteState)
+ 				if err != nil {
+ 					return
+ 				}
+diff --git a/go_client/stats.go b/go_client/stats.go
+index 3cda368..96906b4 100644
+--- a/go_client/stats.go
++++ b/go_client/stats.go
+@@ -17,7 +17,7 @@ func NewStats() *Stats {
+ }
+ 
+ func (s *Stats) RunLoop(shutdown <-chan struct{}) {
+-	ticker := time.NewTicker(3 * time.Second)
++	ticker := time.NewTicker(30 * time.Second)
+ 	defer ticker.Stop()
+ 
+ 	for {
+diff --git a/server/keenloom_route_test.go b/server/keenloom_route_test.go
+new file mode 100644
+index 0000000..c7594ae
+--- /dev/null
++++ b/server/keenloom_route_test.go
+@@ -0,0 +1,68 @@
++package main
++
++import (
++	"net"
++	"sync"
++	"testing"
++)
++
++func TestKeenloomCheckpoints(t *testing.T) {
++	for i := 1; i <= 90; i++ {
++		if checkpointDue(i, false) != (i == 90) || !checkpointDue(i, true) {
++			t.Fatal(i)
++		}
++	}
++}
++func TestKeenloomDisconnect(t *testing.T) {
++	r := &rawRouter{sessions: make(map[[4]byte]*rawClientSessions)}
++	const ip = "10.73.0.2"
++	dst := [4]byte{10, 73, 0, 2}
++	pkt := make([]byte, 1200)
++	for i := 0; i < 100; i++ {
++		w := &downlinkWorker{sendCh: make(chan []byte, 1), done: make(chan struct{})}
++		r.sessions[rawAddress(ip)] = &rawClientSessions{workers: []*downlinkWorker{w}}
++		if !r.queueDownlink(dst, pkt) || len(w.sendCh) != 1 || !r.queueDownlink(dst, pkt) {
++			t.Fatal("queue full must still claim RAW traffic")
++		}
++		var wg sync.WaitGroup
++		wg.Add(2)
++		go func() {
++			defer wg.Done()
++			for p := range w.sendCh {
++				putBuf2048(p)
++			}
++			close(w.done)
++		}()
++		go func() {
++			defer wg.Done()
++			for j := 0; j < 100; j++ {
++				r.queueDownlink(dst, pkt)
++			}
++		}()
++		r.unregister(ip, w)
++		wg.Wait()
++		if r.queueDownlink(dst, pkt) {
++			t.Fatal("stale worker")
++		}
++	}
++}
++
++var routeHit bool
++
++func BenchmarkKeenloomRouteKey(b *testing.B) {
++	ip := net.IP{10, 73, 0, 2}
++	old := map[string]bool{ip.String(): true}
++	next := map[[4]byte]bool{[4]byte(ip): true}
++	b.Run("before", func(b *testing.B) {
++		b.ReportAllocs()
++		for b.Loop() {
++			routeHit = old[ip.String()]
++		}
++	})
++	b.Run("after", func(b *testing.B) {
++		b.ReportAllocs()
++		for b.Loop() {
++			routeHit = next[[4]byte(ip)]
++		}
++	})
++}
+diff --git a/server/raw.go b/server/raw.go
+index 41ccbcf..4a451db 100644
+--- a/server/raw.go
++++ b/server/raw.go
+@@ -123,8 +123,8 @@ type rawClientSessions struct {
+ type rawRouter struct {
+ 	file            *os.File
+ 	mu              sync.RWMutex
+-	sessions        map[string]*rawClientSessions // keyed by assigned raw IP клиента
+-	uplinkErrLogged uint32                        // чтобы не заспамить лог при устойчивой ошибке записи
++	sessions        map[[4]byte]*rawClientSessions // keyed by assigned raw IP клиента
++	uplinkErrLogged uint32                         // чтобы не заспамить лог при устойчивой ошибке записи
+ 	firstUplink     uint32
+ 	firstDownlink   uint32
+ 	noSessionLogged uint32
+@@ -196,7 +196,7 @@ func newRawRouter() (*rawRouter, error) {
+ 		}
+ 	}
+ 
+-	r := &rawRouter{file: tunFile, sessions: make(map[string]*rawClientSessions)}
++	r := &rawRouter{file: tunFile, sessions: make(map[[4]byte]*rawClientSessions)}
+ 	go r.downlinkLoop()
+ 	log.Printf("[RAW] TUN %s поднят (%s), MTU %d", rawIfaceName, rawServerCIDR, rawMTU)
+ 	return r, nil
+@@ -206,17 +206,13 @@ func (r *rawRouter) dispatchDownlinkPacket(pkt []byte) bool {
+ 	if len(pkt) < 20 || pkt[0]>>4 != 4 {
+ 		return false
+ 	}
+-	dst := net.IP(pkt[16:20]).String()
+-	w := r.pickDownlinkConn(dst, len(pkt))
+-	if w == nil {
++	dst := [4]byte(pkt[16:20])
++	if !r.queueDownlink(dst, pkt) {
+ 		return false
+ 	}
+ 	if atomic.CompareAndSwapUint32(&r.firstDownlink, 0, 1) {
+-		log.Printf("[RAW] Первый downlink-пакет доставлен клиенту %s (%d байт)", dst, len(pkt))
++		log.Printf("[RAW] Первый downlink-пакет доставлен клиенту %s (%d байт)", net.IP(dst[:]), len(pkt))
+ 	}
+-	out := getBuf2048()[:len(pkt)]
+-	copy(out, pkt)
+-	w.enqueue(out)
+ 	return true
+ }
+ 
+@@ -234,20 +230,34 @@ func (r *rawRouter) downlinkLoop() {
+ 		}
+ 		if !r.dispatchDownlinkPacket(pkt) {
+ 			if atomic.CompareAndSwapUint32(&r.noSessionLogged, 0, 1) {
+-				dst := net.IP(pkt[16:20]).String()
+-				log.Printf("[RAW] downlink: нет сессии для %s (пакет от интернета, но клиент не зарегистрирован)", dst)
++				dst := [4]byte(pkt[16:20])
++				log.Printf("[RAW] downlink: нет сессии для %s (пакет от интернета, но клиент не зарегистрирован)", net.IP(dst[:]))
+ 			}
+ 		}
+ 	}
+ }
+ 
++// Selection and nonblocking enqueue are indivisible with respect to unregister.
++// The worker performs network I/O outside this critical section.
++func (r *rawRouter) queueDownlink(dst [4]byte, pkt []byte) bool {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	w := r.pickDownlinkConn(dst, len(pkt))
++	if w == nil {
++		return false
++	}
++	out := getBuf2048()[:len(pkt)]
++	copy(out, pkt)
++	w.enqueue(out)
++	return true // A full RAW queue must not fall through to WireGuard.
++}
++
++// Caller holds r.mu.
+ // pickDownlinkConn выбирает воркера для очередного downlink-пакета клиента
+ // dst, размазывая нагрузку по всем его зарегистрированным воркерам
+ // адаптивными чанками (см. downlinkChunkSizeFor) с предохранителем
+ // downlinkMaxDwellMS на случай, если текущий relay начал тормозить.
+-func (r *rawRouter) pickDownlinkConn(dst string, pktSize int) *downlinkWorker {
+-	r.mu.Lock()
+-	defer r.mu.Unlock()
++func (r *rawRouter) pickDownlinkConn(dst [4]byte, pktSize int) *downlinkWorker {
+ 	cs := r.sessions[dst]
+ 	if cs == nil || len(cs.workers) == 0 {
+ 		return nil
+@@ -276,12 +286,13 @@ func (r *rawRouter) pickDownlinkConn(dst string, pktSize int) *downlinkWorker {
+ }
+ 
+ func (r *rawRouter) register(ip string, conn net.Conn, deviceID string) *downlinkWorker {
++	key := rawAddress(ip)
+ 	w := newDownlinkWorker(conn, deviceID)
+ 	r.mu.Lock()
+-	cs := r.sessions[ip]
++	cs := r.sessions[key]
+ 	if cs == nil {
+ 		cs = &rawClientSessions{}
+-		r.sessions[ip] = cs
++		r.sessions[key] = cs
+ 	}
+ 	cs.workers = append(cs.workers, w)
+ 	r.mu.Unlock()
+@@ -289,8 +300,9 @@ func (r *rawRouter) register(ip string, conn net.Conn, deviceID string) *downlin
+ }
+ 
+ func (r *rawRouter) unregister(ip string, w *downlinkWorker) {
++	key := rawAddress(ip)
+ 	r.mu.Lock()
+-	if cs := r.sessions[ip]; cs != nil {
++	if cs := r.sessions[key]; cs != nil {
+ 		for i, existing := range cs.workers {
+ 			if existing == w {
+ 				cs.workers = append(cs.workers[:i], cs.workers[i+1:]...)
+@@ -302,7 +314,7 @@ func (r *rawRouter) unregister(ip string, w *downlinkWorker) {
+ 		}
+ 		cs.rrCount = 0
+ 		if len(cs.workers) == 0 {
+-			delete(r.sessions, ip)
++			delete(r.sessions, key)
+ 		}
+ 	}
+ 	r.mu.Unlock()
+@@ -501,7 +513,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+ 	assignedAddr := net.ParseIP(assignedIP).To4()
+ 	// В отличие от классического WG-пути (30 минут простоя — не страшно, это
+ 	// просто неиспользуемая горутина), мёртвая raw-сессия продолжает висеть в
+-	// r.sessions[ip].workers и отравляет round-robin в pickDownlinkConn для
++	// r.sessions[key].workers и отравляет round-robin в pickDownlinkConn для
+ 	// НОВЫХ переподключений того же устройства. Читаем с коротким таймаутом
+ 	// и реально закрываем сессию, если дольше idleTimeout не было ни данных,
+ 	// ни keepalive (клиент шлёт keepalive каждые 15с — см. keepaliveInterval
+@@ -557,3 +569,5 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+ 		}
+ 	}
+ }
++
++func rawAddress(ip string) (key [4]byte) { copy(key[:], net.ParseIP(ip).To4()); return }
+diff --git a/server/statistics.go b/server/statistics.go
+index 2cc7512..1afb516 100644
+--- a/server/statistics.go
++++ b/server/statistics.go
+@@ -175,6 +175,7 @@ func statsLoop(ctx context.Context) {
+ 	defer ticker.Stop()
+ 
+ 	saveTicks := 0
++	logTicks := 0
+ 
+ 	for {
+ 		select {
+@@ -182,21 +183,25 @@ func statsLoop(ctx context.Context) {
+ 			return
+ 		case <-ticker.C:
+ 			updateTrafficFromWG()
+-			fromC := atomic.LoadInt64(&totalBytesFromClient)
+-			toC := atomic.LoadInt64(&totalBytesToClient)
+-			active := atomic.LoadInt32(&activeConns)
+-			total := atomic.LoadInt64(&totalConns)
+-
+-			log.Printf("[СТАТ] Активных: %d | Всего: %d | NAT: %s | ↑%.2f МБ | ↓%.2f МБ",
+-				active, total, natType,
+-				float64(fromC)/1024/1024,
+-				float64(toC)/1024/1024,
+-			)
++			logTicks++
++			if logTicks == 6 {
++				logTicks = 0
++				fromC := atomic.LoadInt64(&totalBytesFromClient)
++				toC := atomic.LoadInt64(&totalBytesToClient)
++				active := atomic.LoadInt32(&activeConns)
++				total := atomic.LoadInt64(&totalConns)
++
++				log.Printf("[СТАТ] Активных: %d | Всего: %d | NAT: %s | ↑%.2f МБ | ↓%.2f МБ",
++					active, total, natType,
++					float64(fromC)/1024/1024,
++					float64(toC)/1024/1024,
++				)
++			}
+ 
+ 			dbMutex.Lock()
+ 			flushRawDeviceTrafficLocked()
+ 			saveTicks++
+-			if saveTicks >= 6 || persisted.file == nil { // 6 * 10 секунд = 60 секунд
++			if checkpointDue(saveTicks, persisted.file == nil) {
+ 				saveTicks = 0
+ 				saveDB()
+ 			}
+@@ -228,3 +233,6 @@ func finishStats(done <-chan struct{}, wg *sync.WaitGroup) {
+ 		log.Fatalf("[DB] Ошибка при остановке: %v", err)
+ 	}
+ }
++
++// Traffic only. Registration and shutdown still save synchronously.
++func checkpointDue(ticks int, retry bool) bool { return retry || ticks >= 90 }
+diff --git a/server/tun_mux.go b/server/tun_mux.go
+index d256b83..fd3baf4 100644
+--- a/server/tun_mux.go
++++ b/server/tun_mux.go
+@@ -114,14 +114,14 @@ func newSharedTunMux(name string, mtu int) (*sharedTunMux, error) {
+ 	}
+ 	m.raw = &rawRouter{
+ 		file:     tunFile,
+-		sessions: make(map[string]*rawClientSessions),
++		sessions: make(map[[4]byte]*rawClientSessions),
+ 	}
+ 	go m.downlinkLoop()
+ 	log.Printf("[DUAL] Единый TUN %s поднят (WG: %s + RAW: %s), MTU %d", name, wgServerCIDR, rawServerCIDR, mtu)
+ 	return m, nil
+ }
+ 
+-func (m *sharedTunMux) WGDevice() tun.Device { return m.wgShim }
++func (m *sharedTunMux) WGDevice() tun.Device  { return m.wgShim }
+ func (m *sharedTunMux) RawRouter() *rawRouter { return m.raw }
+ 
+ func (m *sharedTunMux) downlinkLoop() {

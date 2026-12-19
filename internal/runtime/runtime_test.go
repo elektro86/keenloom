@@ -54,3 +54,23 @@ func TestMatchFatalSignature(t *testing.T) {
 		t.Fatal("unexpected fatal signature match")
 	}
 }
+
+func TestClearRunningLog(t *testing.T) {
+	l := NewRingLog(t.TempDir()+"/test.log", 1024, nil)
+	defer l.Close()
+	if err := l.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	l.Append("old")
+	if err := l.Clear(); err != nil || l.size != 0 || len(l.Tail(10)) != 0 {
+		t.Fatal(err)
+	}
+	l.Append("new")
+	l.Close()
+	if got := l.Tail(10); len(got) != 1 || !strings.HasSuffix(got[0], "new") {
+		t.Fatal(got)
+	}
+	if err := l.Clear(); err != nil || len(l.Tail(10)) != 0 {
+		t.Fatal(err)
+	}
+}

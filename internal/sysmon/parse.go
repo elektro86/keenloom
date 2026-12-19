@@ -45,15 +45,15 @@ func parseProcStatCPU(content string) (total, busy uint64, ok bool) {
 
 // parsePIDStat разбирает содержимое /proc/<pid>/stat.
 // Использует strings.LastIndexByte(')') для корректной обработки пробелов и скобок в comm.
-func parsePIDStat(content string) (pid, ppid int, comm string, ticks uint64, ok bool) {
+func parsePIDStat(content string) (pid, ppid int, comm string, ticks, started uint64, ok bool) {
 	openIdx := strings.IndexByte(content, '(')
 	closeIdx := strings.LastIndexByte(content, ')')
 	if openIdx <= 0 || closeIdx <= openIdx || closeIdx+2 >= len(content) {
-		return 0, 0, "", 0, false
+		return 0, 0, "", 0, 0, false
 	}
 	pidVal, err := strconv.Atoi(strings.TrimSpace(content[:openIdx]))
 	if err != nil || pidVal <= 0 {
-		return 0, 0, "", 0, false
+		return 0, 0, "", 0, 0, false
 	}
 	comm = content[openIdx+1 : closeIdx]
 	rest := strings.Fields(content[closeIdx+1:])
@@ -61,18 +61,21 @@ func parsePIDStat(content string) (pid, ppid int, comm string, ticks uint64, ok 
 	// rest[0]=state (field 3), rest[1]=ppid (field 4), ...,
 	// rest[11]=utime (field 14), rest[12]=stime (field 15).
 	if len(rest) < 13 {
-		return 0, 0, "", 0, false
+		return 0, 0, "", 0, 0, false
 	}
 	ppidVal, err := strconv.Atoi(rest[1])
 	if err != nil {
-		return 0, 0, "", 0, false
+		return 0, 0, "", 0, 0, false
 	}
 	utime, err1 := strconv.ParseUint(rest[11], 10, 64)
 	stime, err2 := strconv.ParseUint(rest[12], 10, 64)
 	if err1 != nil || err2 != nil {
-		return 0, 0, "", 0, false
+		return 0, 0, "", 0, 0, false
 	}
-	return pidVal, ppidVal, comm, utime + stime, true
+	if len(rest) > 19 {
+		started, _ = strconv.ParseUint(rest[19], 10, 64)
+	} // field 22: starttime
+	return pidVal, ppidVal, comm, utime + stime, started, true
 }
 
 // parseStatusRSSKB извлекает VmRSS (в КБ) из /proc/<pid>/status.

@@ -23,7 +23,7 @@ func TestParseProcStatCPU(t *testing.T) {
 
 func TestParsePIDStat_WithSpacesAndParens(t *testing.T) {
 	raw := "4285 (qwdtt (worker) 1) S 4120 4120 4120 0 -1 4194304 100 0 0 0 120 35 0 0 20 0 8 0 12345 0 0"
-	pid, ppid, comm, ticks, ok := parsePIDStat(raw)
+	pid, ppid, comm, ticks, _, ok := parsePIDStat(raw)
 	if !ok {
 		t.Fatal("expected ok=true")
 	}

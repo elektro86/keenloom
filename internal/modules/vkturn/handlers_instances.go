@@ -153,6 +153,14 @@ func (h *instanceHandlers) Restart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
+func (h *instanceHandlers) ClearLogs(w http.ResponseWriter, r *http.Request) {
+	if err := h.mgr.ClearLogs(r.PathValue("id")); err != nil {
+		writeError(w, http.StatusInternalServerError, "Не удалось очистить журнал", "CLEAR_LOGS_FAILED")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+}
+
 func (h *instanceHandlers) Logs(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))

@@ -29,6 +29,8 @@ wget -qO- https://nikpsov.github.io/keenloom/install.sh | sh
 
 ## Документация
 
+[Как проверить статистику после отключения питания](docs/guide/troubleshooting.md#после-отключения-питания-пропала-часть-статистики-трафика)
+
 [Сайт Keenloom](https://nikpsov.github.io/keenloom/) · [Настройка VK TURN](https://nikpsov.github.io/keenloom/quickstart/) · [Хаб](https://nikpsov.github.io/keenloom/hub/) · [Диагностика](https://nikpsov.github.io/keenloom/troubleshooting/)
 
 | Задача | Руководство |

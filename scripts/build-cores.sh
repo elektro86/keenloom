@@ -43,8 +43,14 @@ apply_patches() {
         git -C "$repo_dir" apply "$p"
     done
     shopt -u nullglob
+}
+
+check_core() {
+    local repo_dir="$1"
+    local extra=()
+    if [ -f "$repo_dir/go_client/rtp_streams.go" ]; then extra+=(rtp_streams.go); fi
     # Проверяем передачу буферов и сохранение состояния до кросс-сборки.
-    (cd "$repo_dir/go_client" && CGO_ENABLED=0 go test -count=1 -run '^TestKeenloom' keenloom_buffers.go keenloom_buffers_test.go)
+    (cd "$repo_dir/go_client" && CGO_ENABLED=0 go test -count=1 -run '^TestKeenloom' keenloom_buffers.go keenloom_buffers_test.go keenloom_wire_test.go obfs.go wrap.go "${extra[@]}")
     (cd "$repo_dir" && CGO_ENABLED=0 go test -count=1 -run '^TestKeenloom' ./server)
 }
 
@@ -82,6 +88,7 @@ build_mrtt() {
     clone_pinned "$repo" "$branch" "$rev" "$dir"
     apply_patches "$dir" "$ROOT_DIR/engines-specs/mrtt/patches"
 
+    check_core "$dir"
     for ARCH in aarch64-3.10 mipsel-3.4 mips-3.4; do
         local stage="$WORK_DIR/stage-mrtt-$ARCH"
         mkdir -p "$stage"
@@ -135,6 +142,7 @@ build_qwdtt() {
         (cd "$cli_dir" && go mod tidy)
     fi
 
+    check_core "$dir"
     for ARCH in aarch64-3.10 mipsel-3.4 mips-3.4; do
         local stage="$WORK_DIR/stage-qwdtt-$ARCH"
         mkdir -p "$stage"

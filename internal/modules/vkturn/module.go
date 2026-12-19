@@ -330,6 +330,9 @@ func (m *Module) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /instances/{id}/restart", func(w http.ResponseWriter, r *http.Request) {
 		m.withInst(w, r, func(h *instanceHandlers) { h.Restart(w, r) })
 	})
+	mux.HandleFunc("DELETE /instances/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
+		m.withInst(w, r, func(h *instanceHandlers) { h.ClearLogs(w, r) })
+	})
 	mux.HandleFunc("GET /instances/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		m.withInst(w, r, func(h *instanceHandlers) { h.Logs(w, r) })
 	})

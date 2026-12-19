@@ -82,6 +82,8 @@ export const vkTurnApi = {
 		request<{ success: boolean }>(`/api/modules/vk-turn/instances/${encodeURIComponent(id)}/restart`, {
 			method: 'POST'
 		}),
+	clearInstanceLogs: (id: string) =>
+		request<{ success: boolean }>(`/api/modules/vk-turn/instances/${encodeURIComponent(id)}/logs`, { method: 'DELETE' }),
 	instanceLogs: (id: string, tail = 200) =>
 		request<{ lines: string[] | null }>(`/api/modules/vk-turn/instances/${encodeURIComponent(id)}/logs?tail=${tail}`),
 

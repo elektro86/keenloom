@@ -579,6 +579,7 @@
 	statusVariant={logServer?.runtime.state === 'up' ? 'ok' : logServer?.runtime.state === 'error' ? 'err' : 'neutral'}
 	pid={logServer?.runtime.pid}
 	sseInstanceId={logServer?.id}
+	clearLogs={async () => { if (logServer) await api.clearInstanceLogs(logServer.id); }}
 	fetchLogs={async () => (logServer ? (await api.instanceLogs(logServer.id, 200)).lines ?? [] : [])}
 	emptyText="Лог пока пуст — запустите сервер, чтобы увидеть вывод процесса в реальном времени."
 />

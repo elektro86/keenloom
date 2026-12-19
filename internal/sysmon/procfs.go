@@ -54,11 +54,11 @@ func readProcFS(dir string, rootPID int, extraPIDs []int, known map[int]rawProcS
 		if rerr != nil {
 			continue
 		}
-		p, ppid, comm, ticks, ok := parsePIDStat(string(rawStat))
+		p, ppid, comm, ticks, started, ok := parsePIDStat(string(rawStat))
 		if !ok {
 			continue
 		}
-		all[p] = rawProcStat{pid: p, ppid: ppid, comm: comm, ticks: ticks}
+		all[p] = rawProcStat{pid: p, ppid: ppid, comm: comm, ticks: ticks, startedTicks: started}
 	}
 
 	targetPIDs := collectDescendantPIDs(rootPID, all)
@@ -98,4 +98,36 @@ func readProcFS(dir string, rootPID int, extraPIDs []int, known map[int]rawProcS
 	}
 
 	return out, nil
+}
+
+// Only called by an active developer recording. Missing counters are unknown.
+func readChildWrites(dir string, refs map[int]ProcessRef) map[int]uint64 {
+	var out map[int]uint64
+	for pid := range refs {
+		raw, err := os.ReadFile(dir + "/" + strconv.Itoa(pid) + "/io")
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if v, ok := strings.CutPrefix(line, "write_bytes:"); ok {
+				n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+				if err == nil {
+					if out == nil {
+						out = make(map[int]uint64)
+					}
+					out[pid] = n
+				}
+				break
+			}
+		}
+	}
+	return out
+}
+func (p *ProcessStats) addWrites(prev, next map[int]uint64) {
+	a, ok := prev[p.PID]
+	b, valid := next[p.PID]
+	if ok && valid && b >= a {
+		p.IOIntervals++
+		p.WriteBytes += b - a
+	}
 }

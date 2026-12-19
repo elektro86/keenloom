@@ -105,6 +105,20 @@ func (l *RingLog) Append(line string) {
 	}
 }
 
+// Clear keeps the append descriptor valid for the running process.
+func (l *RingLog) Clear() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	err := os.Truncate(l.path, 0)
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	if err == nil {
+		l.size = 0
+	}
+	return err
+}
+
 func (l *RingLog) trimLocked() {
 	if l.f != nil {
 		_ = l.f.Close()

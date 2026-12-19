@@ -17,6 +17,27 @@ test('Фоновые события объединяются при возвра
 	await checkBackground(page);
 });
 
+test('Очистка лога сервера сохраняется после закрытия окна', async ({ page }) => {
+	let lines = ['Старая строка'];
+	await page.route('**/instances/server/logs*', route => {
+		if (route.request().method() === 'DELETE') {
+			lines = [];
+			return route.fulfill({ json: { success: true } });
+		}
+		return route.fulfill({ json: { lines } });
+	});
+	await page.goto('http://panel.test/vk-turn/servers');
+	const open = page.getByRole('button', { name: /^Лог(и Домашний сервер)?$/ }).first();
+	await open.click();
+	await expect(page.getByText('Старая строка')).toBeVisible();
+	await page.getByRole('button', { name: 'Очистить', exact: true }).click();
+	await expect(page.getByText(/Лог пока пуст/)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await open.click();
+	await expect(page.getByText(/Лог пока пуст/)).toBeVisible();
+	expect(lines).toEqual([]);
+});
+
 async function openStory(page, id, theme) {
 	await page.goto('http://catalog.test/iframe.html?viewMode=story&id=' + id + '&globals=theme:' + theme);
 	await expect(page.locator('#storybook-root')).toBeVisible();

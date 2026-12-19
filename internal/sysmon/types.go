@@ -33,11 +33,12 @@ type Snapshot struct {
 }
 
 type rawProcStat struct {
-	pid   int
-	ppid  int
-	comm  string
-	ticks uint64
-	rssKB uint64
+	pid          int
+	ppid         int
+	comm         string
+	ticks        uint64
+	startedTicks uint64
+	rssKB        uint64
 }
 
 type rawReading struct {

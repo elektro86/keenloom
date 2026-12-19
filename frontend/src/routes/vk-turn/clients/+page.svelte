@@ -333,6 +333,7 @@
 	statusVariant={logClient?.runtime.state === 'up' ? 'ok' : logClient?.runtime.state === 'error' ? 'err' : 'neutral'}
 	pid={logClient?.runtime.pid}
 	sseInstanceId={logClient?.id}
+	clearLogs={async () => { if (logClient) await api.clearInstanceLogs(logClient.id); }}
 	fetchLogs={async () => (logClient ? (await api.instanceLogs(logClient.id, 200)).lines ?? [] : [])}
 	emptyText="Лог пока пуст"
 />

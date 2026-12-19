@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"log"
+	"os"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -173,6 +174,13 @@ func (m *Manager) getRingLog(id string) *runtime.RingLog {
 	})
 	m.logs[id] = rl
 	return rl
+}
+
+func (m *Manager) ClearLogs(id string) error {
+	if _, ok := m.store.Get(id); !ok {
+		return os.ErrNotExist
+	}
+	return m.getRingLog(id).Clear()
 }
 
 func (m *Manager) Logs(id string, tail int) []string {

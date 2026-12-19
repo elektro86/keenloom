@@ -17,7 +17,7 @@ flowchart LR
 - `GET /api/auth/status` (возвращает статус сессии + публичные поля `routerModel`, `routerShort`, `hostname`), `POST /api/auth/login`, `POST /api/auth/logout`
 
 ### Системные маршруты (`internal/api/server.go`, требуют сессию)
-- **Отчёт о нагрузке:** защищённые маршруты `GET /api/system/recording` (состояние и до 10 последних точек), `GET /api/system/recording/report` (весь JSON), `POST /api/system/recording/{start,stop,clear}`. Ответы не кэшируются. Пока карточка не раскрыта, панель не запрашивает отчёт. Обновление ручное.
+- **Отчёт о нагрузке:** защищённые маршруты `GET /api/system/recording` (состояние и до 10 последних точек), `GET /api/system/recording/report` (весь JSON), `POST /api/system/recording/{start,stop,clear}`. Ответы не кэшируются. Пока карточка не раскрыта, панель не запрашивает отчёт. Обновление ручное. Только во время записи для зарегистрированных процессов читается `/proc/<pid>/io`. В `processes` поле `writeBytes` суммирует прирост `write_bytes` между соседними замерами с одинаковым временем запуска процесса, `ioIntervals` считает такие интервалы. Ноль интервалов означает отсутствие данных. Счётчики `storage` относятся к самой панели.
 - **Система и диагностика:** `GET /api/system/info`, `GET /api/system/resources`, `GET /api/system/logs`, `GET /api/system/diagnostics/logs`, `GET /api/system/external-host`, `GET /api/system/dns-info`, `GET /api/ndms/policies`, `POST /api/system/restart`
 - **Настройки:** `GET /api/settings`, `PATCH /api/settings`
 - **Обновления:** `GET /api/system/update`, `GET /api/system/update/connections`, `GET /api/system/update/branches`, `GET /api/system/update/changelog`, `POST /api/system/update/apply`
@@ -33,6 +33,8 @@ flowchart LR
 - **Ядра** — `GET /cores`, `POST /cores/refresh`, `POST /cores/{engine}/{install,upload}`, `DELETE /cores/{engine}`. Установка и удаление через API модуля и через `/api/components/{id}/artifacts/{engine}` поддерживают `?role=server` и `?role=client`. Без параметра установка сохраняет текущие роли (обе при первой установке), удаление затрагивает весь движок. Мастер установки компонента принимает элементы `artifacts` вида `mrtt:server` или имя движка. В `CoreStatus.roles` доступны `role`, `installed`, `installedBytes` и при наличии отдельного архива `downloadBytes`. Поле `freeBytes` зависит от поддержки файловой системы.
 
 ### Маршруты модуля `hub` (`/api/modules/hub/...`)
+Для VK TURN запрос `DELETE /api/modules/vk-turn/instances/{id}/logs` очищает журнал существующего экземпляра в tmpfs под блокировкой RingLog. LiveLogModal вызывает переданный clearLogs и перечитывает хвост, чтобы показать новые строки. Без обработчика очистка остаётся локальной.
+
 - **Статус, логи и подбор:** `GET /status`, `GET /logs`, `GET /suggest`
 - **Хаб и узлы:** `POST|PATCH|DELETE /hub`, `POST /hub/transport/{apply,cancel}` (двухфазная миграция WG/AWG и порта), `POST /hub/nodes`, `PATCH|DELETE /hub/nodes/{id}`, `POST /hub/nodes/{id}/approve-subnets`, `GET /hub/nodes/{id}/invite`
 - **Узел (Spoke):** `POST /invite/decode`, `POST /spoke/connect`, `PATCH|DELETE /spoke`, `POST /spoke/toggle`, `POST /spoke/checkin`

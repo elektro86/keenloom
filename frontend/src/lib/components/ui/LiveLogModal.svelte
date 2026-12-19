@@ -20,6 +20,7 @@
 		statusVariant = 'neutral',
 		pid,
 		fetchLogs,
+		clearLogs,
 		sseInstanceId,
 		pollIntervalMs = 0,
 		maxLines = 300,
@@ -30,6 +31,7 @@
 		statusText?: string;
 		statusVariant?: 'ok' | 'err' | 'warn' | 'neutral';
 		pid?: number;
+		clearLogs?: () => Promise<void>;
 		fetchLogs: () => Promise<string[]>;
 		sseInstanceId?: string;
 		pollIntervalMs?: number;
@@ -59,10 +61,33 @@
 		}
 	}
 
+	let generation = 0;
+
+	async function clearHistory() {
+		if (!clearLogs) {
+			lines = [];
+			return;
+		}
+		const current = generation;
+		loading = true;
+		try {
+			await clearLogs();
+			if (generation !== current) return;
+			lines = [];
+			await refresh();
+		} catch (e) {
+			if (generation === current) app.notifyError(getErrorMessage(e, 'Не удалось очистить журнал'));
+		} finally {
+			if (generation === current) loading = false;
+		}
+	}
+
 	async function refresh(silent = false) {
+		const current = generation;
 		if (!silent) loading = true;
 		try {
 			const next = await fetchLogs();
+			if (generation !== current) return;
 			lines = next.slice(-maxLines);
 			await scrollToBottomIfNeeded(!silent);
 		} catch (e) {
@@ -70,7 +95,7 @@
 				app.notifyError(getErrorMessage(e, 'Не удалось загрузить лог'));
 			}
 		} finally {
-			if (!silent) loading = false;
+			if (!silent && current === generation) loading = false;
 		}
 	}
 
@@ -117,6 +142,7 @@
 		poller?.start();
 
 		return () => {
+			generation++;
 			unsubSSE?.();
 			poller?.stop();
 			if (copiedTimer) {
@@ -165,7 +191,7 @@
 			<button type="button" class="kl-btn kl-btn-sm" onclick={() => void refresh(false)} disabled={loading}>
 				{loading ? 'Обновление…' : 'Обновить'}
 			</button>
-			<button type="button" class="kl-btn kl-btn-sm" onclick={() => (lines = [])} disabled={lines.length === 0}>
+			<button type="button" class="kl-btn kl-btn-sm" onclick={() => void clearHistory()} disabled={loading || lines.length === 0}>
 				Очистить
 			</button>
 		</div>
