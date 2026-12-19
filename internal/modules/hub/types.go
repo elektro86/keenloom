@@ -94,6 +94,7 @@ func (w *HubWGConfig) EffectiveASC() *ndms.WireGuardASC {
 }
 
 type HubNode struct {
+	Services            []NodeService     `json:"services,omitempty"`
 	ID                  string            `json:"id"`
 	Name                string            `json:"name"`
 	Enabled             bool              `json:"enabled"`
@@ -310,6 +311,7 @@ type CheckinResponse struct {
 
 // NodeRuntimeView — безопасное представление узла для Web UI (без секретов).
 type NodeRuntimeView struct {
+	Services            []NodeService     `json:"services,omitempty"`
 	ID                  string            `json:"id"`
 	Name                string            `json:"name"`
 	Enabled             bool              `json:"enabled"`

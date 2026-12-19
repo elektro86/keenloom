@@ -118,6 +118,7 @@ func (h *apiHandlers) AddNode(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"node": NodeRuntimeView{
+			Services:          node.Services,
 			ID:                node.ID,
 			Name:              node.Name,
 			Enabled:           node.Enabled,
@@ -155,6 +156,7 @@ func (h *apiHandlers) UpdateNode(w http.ResponseWriter, r *http.Request) {
 		"approvedSubnets":   node.ApprovedSubnets,
 		"pendingSubnets":    node.PendingSubnets,
 		"virtualSubnet":     node.VirtualSubnet,
+		"services":          node.Services,
 	})
 }
 

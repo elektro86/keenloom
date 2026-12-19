@@ -37,6 +37,10 @@ flowchart LR
 - **Узел (Spoke):** `POST /invite/decode`, `POST /spoke/connect`, `PATCH|DELETE /spoke`, `POST /spoke/toggle`, `POST /spoke/checkin`
 - **Прокси управления** — `/nodes/{id}/proxy/{target}` и `/nodes/{id}/proxy/{target}/{rest...}` принимают запросы с сессией.
 
+Поле `services` узла хранится на Хабе и передаётся в POST, PATCH и статусе. Элемент содержит `name`, `port` и необязательный IPv4 `ip`. PATCH без списка сохраняет ссылки, пустой массив очищает. В приглашение и обмен между узлами список не входит.
+
+В `features/hub/services.ts` пустой IP означает `tunnelIp`. Для устройств доступны профили `hub_to_spoke` и `bidirectional`. Исходную сеть определяет единственный ключ `subnetNames` для `virtualSourceBridge`. При равных масках сохраняется смещение устройства в сети. Остальные адреса требуют попадания в `approvedSubnets`. Неоднозначное виртуальное сопоставление блокирует переход к устройствам. Браузер открывает HTTP-ссылки напрямую при тех же условиях, что и штатные кнопки узла.
+
 Отдельный Control API внутри туннеля хаба использует TLS с проверкой SPKI. Маршруты `POST /hub/checkin` и `POST /hub/goodbye` не имеют префикса `/api/modules/hub`.
 
 ## Страницы и состояние

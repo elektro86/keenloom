@@ -2,10 +2,13 @@
 	import FormField from '$lib/components/patterns/FormField.svelte';
 	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import { untrack } from 'svelte';
-	import { api, type HubNodeProfile, type HubNodeView } from '$lib/api';
+	import { api, type HubNodeProfile, type NodeService, type HubNodeView } from '$lib/api';
 	import { app } from '$lib/app.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import { getErrorMessage } from '$lib/utils/errors';
+	import MoreMenu from '$lib/components/ui/MoreMenu.svelte';
+	import { ui } from '$lib/ui.svelte';
+	import { serviceLink } from './services';
 	import { PROFILE_TIP } from './asc';
 
 	/**
@@ -33,6 +36,16 @@
 	let allowS2S = $state(false);
 	let virtualSubnet = $state('');
 	let saving = $state(false);
+	let services = $state<NodeService[]>([]);
+
+	async function removeService(service: NodeService) {
+		const ok = await ui.confirm({
+			title: 'Удалить ссылку?',
+			message: `Ссылка «${service.name || 'Новый сервис'}» исчезнет после сохранения. Сам сервис продолжит работать.`,
+			confirmLabel: 'Удалить', danger: true
+		});
+		if (ok) services = services.filter(item => item !== service);
+	}
 
 	let wasOpen = false;
 	$effect(() => {
@@ -40,6 +53,7 @@
 		if (isOpen && !wasOpen) {
 			untrack(() => {
 				saving = false;
+				services = (node?.services ?? []).map(service => ({ ...service, ip: service.ip ?? '' }));
 				if (node) {
 					name = node.name;
 					profile =
@@ -67,6 +81,7 @@
 			if (node) {
 				await api.hubUpdateNode(node.id, {
 					name: name.trim(),
+					services,
 					profile,
 					allowSpokeToSpoke: allowS2S,
 					virtualSubnet: virtualSubnet.trim()
@@ -77,6 +92,7 @@
 			} else {
 				const res = await api.hubAddNode({
 					name: name.trim(),
+					services,
 					profile,
 					allowSpokeToSpoke: allowS2S
 				});
@@ -122,6 +138,35 @@
 					</label>
 				{/if}
 			</FormSection>
+			<details class="rounded-lg border border-border bg-subpanel p-3">
+				<summary class="cursor-pointer font-medium">Дополнительные сервисы ({services.length})</summary>
+				<p class="text-sm text-muted mt-2">Оставьте IP пустым для сервиса на роутере. Для камеры или другого устройства введите его домашний IP. Если сети совпадают, Хаб сам подставит виртуальный адрес.</p>
+				{#each services as service, i (service)}
+					<div class="mt-3 border-t border-border pt-3 flex flex-col gap-2">
+						<div class="flex items-end gap-2">
+							<label class="kl-label flex flex-col gap-1 min-w-0 flex-1">Название
+								<input class="kl-input" required placeholder="Камера" bind:value={service.name} />
+							</label>
+							<label class="kl-label flex flex-col gap-1 w-24">Порт
+								<input class="kl-input" type="number" min="1" max="65535" required bind:value={service.port} />
+							</label>
+							<MoreMenu label="Действия со ссылкой {service.name || i + 1}">
+								{#snippet children(close)}
+									<button type="button" class="kl-more-menu-item is-danger" role="menuitem" onclick={() => { close(); void removeService(service); }}>Удалить ссылку</button>
+								{/snippet}
+							</MoreMenu>
+						</div>
+						<label class="kl-label flex flex-col gap-1">IP устройства (необязательно)
+							<input class="kl-input" placeholder="Сам узел" inputmode="decimal" bind:value={service.ip} />
+						</label>
+						{#if node}
+							{@const link = serviceLink({ ...node, profile, virtualSubnet: virtualSubnet.trim() }, service)}
+							<span class="text-sm text-muted break-all">{link.href ?? link.error}</span>
+						{/if}
+					</div>
+				{/each}
+				<button type="button" class="kl-btn kl-btn-sm mt-3" onclick={() => services.push({ name: '', port: 80, ip: '' })}>+ Добавить сервис</button>
+			</details>
 		</div>
 		<div class="kl-dialog-footer">
 			<button type="button" class="kl-btn" onclick={() => (open = false)}>Отмена</button>

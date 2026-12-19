@@ -6,6 +6,7 @@
 	import FormSection from '$lib/components/patterns/FormSection.svelte';
 	import PageHeader from '$lib/components/layout/PageHeader.svelte';
 	import CopyButton from '$lib/components/ui/CopyButton.svelte';
+	import RemoteAdminLinks from '$lib/features/hub/RemoteAdminLinks.svelte';
 	import MoreMenu from '$lib/components/ui/MoreMenu.svelte';
 	import type { InstanceView } from '$lib/api';
 
@@ -15,7 +16,7 @@
 		config: { host: 'router.example' }, runtime: { id: 'demo', state: 'stopped' }
 	};
 	let { example }: {
-		example: 'hub' | 'client' | 'edit' | 'fields' | 'buttons' | 'statuses' | 'header' | 'menu' | 'copy'
+		example: 'hub' | 'client' | 'edit' | 'fields' | 'buttons' | 'statuses' | 'header' | 'services' | 'menu' | 'copy'
 	} = $props();
 	let open = $state(true);
 	let selected = $state('');
@@ -25,6 +26,14 @@
 	<PageHeader title="VK TURN" subtitle="Серверы, клиенты и аккаунты" badge="MRTT + qWDTT" />
 {:else if example === 'copy'}
 	<CopyButton value="router.example" title="Скопировать адрес" />
+{:else if example === 'services'}
+	<div class="flex items-center gap-1">
+		<RemoteAdminLinks ip="10.100.0.3" targetName="Дача" node={{
+			id: 'demo', name: 'Дача', tunnelIp: '10.100.0.3', enabled: true, online: true, transport: 'wg',
+			profile: 'bidirectional', allowSpokeToSpoke: false, approvedSubnets: ['192.168.2.0/24'],
+			services: [{ name: 'Камера', ip: '192.168.2.80', port: 80 }, { name: 'Панель', port: 2222 }]
+		}} />
+	</div>
 {:else if example === 'menu'}
 	<div class="flex justify-end">
 		<MoreMenu label="Ещё действия для домашнего туннеля">

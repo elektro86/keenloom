@@ -13,6 +13,7 @@
 	import HubFormModal from '$lib/features/hub/HubFormModal.svelte';
 	import HubNodeModal from '$lib/features/hub/HubNodeModal.svelte';
 	import InviteModal from '$lib/features/hub/InviteModal.svelte';
+	import { virtualSource } from '$lib/features/hub/services';
 	import RemoteAdminLinks from '$lib/features/hub/RemoteAdminLinks.svelte';
 	import SpokeFormModal from '$lib/features/hub/SpokeFormModal.svelte';
 	import SubnetList from '$lib/features/hub/SubnetList.svelte';
@@ -330,7 +331,7 @@
 				</button>
 			</div>
 
-			<article class="kl-card">
+			<article class="kl-card" class:kl-has-services={hub.nodes.some(n => n.services?.length)}>
 				<div class="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 md:gap-4">
 					<div class="space-y-1 min-w-0">
 						<div class="flex items-center gap-2 min-w-0">
@@ -466,7 +467,7 @@
 						</div>
 
 						{#each hub.nodes as node (node.id)}
-							{@const origConflict = (hub.localSubnets ?? [])[0] || node.virtualSourceBridge || 'Лок. сеть'}
+							{@const origConflict = virtualSource(node) || node.virtualSourceBridge || 'Лок. сеть'}
 							{@const hasTraffic = (node.rxBytes ?? 0) > 0 || (node.txBytes ?? 0) > 0}
 							{@const s2sActive = Boolean(hub.allowSpokeToSpoke && node.allowSpokeToSpoke && node.profile === 'bidirectional')}
 
@@ -548,6 +549,7 @@
 								<div class="kl-hub-only-desktop flex items-center gap-1 justify-end">
 									{#if node.online && node.meta?.remoteAdmin !== false}
 										<RemoteAdminLinks
+											{node}
 											ip={node.tunnelIp}
 											keenloomPort={node.meta?.keenloomPort}
 											ndmsPort={node.meta?.ndmsHttpPort}
@@ -587,9 +589,10 @@
 								</div>
 
 								<!-- Mobile actions -->
-								<div class="kl-hub-only-mobile kl-mob-actions">
+								<div class="kl-hub-only-mobile kl-mob-actions flex-wrap">
 									{#if node.online && node.meta?.remoteAdmin !== false}
 										<RemoteAdminLinks
+											{node}
 											ip={node.tunnelIp}
 											keenloomPort={node.meta?.keenloomPort}
 											ndmsPort={node.meta?.ndmsHttpPort}

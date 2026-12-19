@@ -22,7 +22,7 @@ export const hubApi = {
 	hubCancelPendingTransport: () =>
 		request<HubStatusView>('/api/modules/hub/hub/transport/cancel', { method: 'POST' }),
 
-	hubAddNode: (payload: { name: string; transport?: string; profile?: string; allowSpokeToSpoke?: boolean }) =>
+	hubAddNode: (payload: { services?: HubNodeView['services']; name: string; transport?: string; profile?: string; allowSpokeToSpoke?: boolean }) =>
 		request<{ node: HubNodeView; invite: string }>('/api/modules/hub/hub/nodes', {
 			method: 'POST',
 			body: JSON.stringify(payload)

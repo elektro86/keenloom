@@ -36,7 +36,11 @@ const responses = {
 		role: 'hub', hasWireGuard: true, localSubnets: [],
 		hub: { name: 'Домашний хаб', externalHost: 'router.example', hubSubnet: '10.0.0.0/24',
 			controlPort: 56000, localSubnets: [], wgEnabled: true,
-			nodes: [{ id: 'office', name: 'Офисный узел', enabled: true, transport: 'wg', tunnelIp: '10.0.0.2', profile: 'bidirectional', online: true }] }
+			nodes: [{ id: 'office', name: 'Офисный узел', enabled: true, transport: 'wg', tunnelIp: '10.0.0.2', profile: 'bidirectional', online: true,
+				virtualSubnet: '10.100.3.0/24', virtualSourceBridge: 'Bridge0',
+				subnetNames: { '192.168.1.0/24': 'Bridge0' }, approvedSubnets: ['192.168.2.0/24'],
+				services: [{ name: 'Панель', port: 2222 }, { name: 'Камера', port: 8080, ip: '192.168.1.80' },
+					{ name: 'Датчик', port: 80, ip: '192.168.2.7' }, { name: 'Архив', port: 80, ip: '192.168.9.4' }] }] }
 	}
 };
 

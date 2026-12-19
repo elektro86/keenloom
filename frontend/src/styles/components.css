@@ -777,6 +777,11 @@
 		flex-direction: column;
 		gap: 1px;
 	}
+	.kl-more-menu.is-links .kl-more-menu-pop {
+		max-width: min(16rem, 80vw);
+		max-height: 45vh;
+		overflow-y: auto;
+	}
 	.kl-more-menu-item {
 		display: flex;
 		align-items: center;
@@ -915,6 +920,10 @@
 	/* Desktop column templates (фиксированная ширина последней колонки для выравнивания заголовка и строк) */
 	.kl-cols-hub-nodes {
 		grid-template-columns: minmax(140px, 0.85fr) minmax(135px, 0.8fr) minmax(225px, 1.3fr) minmax(125px, 0.75fr) 340px;
+	}
+	.kl-has-services .kl-cols-hub-nodes {
+		column-gap: 4px;
+		grid-template-columns: minmax(140px, 0.85fr) minmax(135px, 0.8fr) minmax(225px, 1.3fr) minmax(125px, 0.75fr) 372px;
 	}
 	.kl-cols-node-peers {
 		grid-template-columns: minmax(165px, 0.95fr) minmax(120px, 0.7fr) minmax(240px, 1.35fr) 185px;

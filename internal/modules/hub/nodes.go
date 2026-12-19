@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"strings"
 
 	"github.com/nikpsov/keenloom/internal/ndms"
@@ -13,11 +14,36 @@ import (
 
 // --- Управление узлами Хаба ---
 
+// NodeService хранится только на Хабе. Пустой IP означает сам узел.
+type NodeService struct {
+	Name string `json:"name"`
+	Port int    `json:"port"`
+	IP   string `json:"ip,omitempty"`
+}
+
+func validateServices(services []NodeService) error {
+	for i := range services {
+		s := &services[i]
+		s.Name = strings.TrimSpace(s.Name)
+		s.IP = strings.TrimSpace(s.IP)
+		if s.Name == "" || s.Port < 1 || s.Port > 65535 {
+			return fmt.Errorf("сервис №%d: укажите название и порт от 1 до 65535", i+1)
+		}
+		if s.IP != "" {
+			if addr, err := netip.ParseAddr(s.IP); err != nil || !addr.Is4() {
+				return fmt.Errorf("сервис №%d: укажите IPv4-адрес устройства", i+1)
+			}
+		}
+	}
+	return nil
+}
+
 type AddNodeRequest struct {
-	Name              string `json:"name"`
-	Transport         string `json:"transport,omitempty"`
-	Profile           string `json:"profile,omitempty"`
-	AllowSpokeToSpoke bool   `json:"allowSpokeToSpoke"`
+	Services          []NodeService `json:"services,omitempty"`
+	Name              string        `json:"name"`
+	Transport         string        `json:"transport,omitempty"`
+	Profile           string        `json:"profile,omitempty"`
+	AllowSpokeToSpoke bool          `json:"allowSpokeToSpoke"`
 }
 
 func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, string, error) {
@@ -42,7 +68,11 @@ func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, str
 		return HubNode{}, "", err
 	}
 
+	if err := validateServices(req.Services); err != nil {
+		return HubNode{}, "", err
+	}
 	node := HubNode{
+		Services:          req.Services,
 		ID:                "n-" + randomHex(4),
 		Name:              name,
 		Enabled:           true,
@@ -71,13 +101,14 @@ func (m *Manager) AddNode(ctx context.Context, req AddNodeRequest) (HubNode, str
 }
 
 type UpdateNodeRequest struct {
-	Name              *string  `json:"name,omitempty"`
-	Enabled           *bool    `json:"enabled,omitempty"`
-	Profile           *string  `json:"profile,omitempty"`
-	AllowSpokeToSpoke *bool    `json:"allowSpokeToSpoke,omitempty"`
-	ApprovedSubnets   []string `json:"approvedSubnets,omitempty"`
-	HasApproved       bool     `json:"hasApproved,omitempty"`
-	VirtualSubnet     *string  `json:"virtualSubnet,omitempty"`
+	Services          []NodeService `json:"services,omitempty"`
+	Name              *string       `json:"name,omitempty"`
+	Enabled           *bool         `json:"enabled,omitempty"`
+	Profile           *string       `json:"profile,omitempty"`
+	AllowSpokeToSpoke *bool         `json:"allowSpokeToSpoke,omitempty"`
+	ApprovedSubnets   []string      `json:"approvedSubnets,omitempty"`
+	HasApproved       bool          `json:"hasApproved,omitempty"`
+	VirtualSubnet     *string       `json:"virtualSubnet,omitempty"`
 }
 
 func (m *Manager) UpdateNode(ctx context.Context, nodeID string, req UpdateNodeRequest) (HubNode, error) {
@@ -90,6 +121,12 @@ func (m *Manager) UpdateNode(ctx context.Context, nodeID string, req UpdateNodeR
 		return HubNode{}, ErrNodeNotFound
 	}
 	n := &cfg.Hub.Nodes[idx]
+	if req.Services != nil {
+		if err := validateServices(req.Services); err != nil {
+			return HubNode{}, err
+		}
+		n.Services = req.Services
+	}
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		n.Name = strings.TrimSpace(*req.Name)
 	}

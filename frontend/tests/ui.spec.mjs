@@ -64,6 +64,30 @@ for (const width of [390, 768, 1440]) for (const theme of ['light', 'dark']) {
 	const key = width + '-' + theme;
 	test.describe(key, () => {
 		test.use({ viewport: { width, height: 820 }, colorScheme: theme });
+		test('Сервисы узла и адреса устройств', async ({ page }) => {
+			await page.goto('http://panel.test/hub');
+			await page.locator('.kl-acc-bar').first().click();
+			const menu = page.locator('summary[aria-label^="Дополнительные сервисы"]:visible');
+			await menu.click();
+			for (const [name, url] of [['Панель', '10.0.0.2:2222'], ['Камера', '10.100.3.80:8080'], ['Датчик', '192.168.2.7:80']]) {
+				const link = page.getByRole('menuitem', { name: new RegExp(name) });
+				await expect(link).toHaveAttribute('href', 'http://' + url);
+				await expect(link).toBeInViewport();
+			}
+			await expect(page.getByRole('menuitem', { name: /Архив/ })).toBeDisabled();
+			await checkWidth(page);
+			await page.keyboard.press('Escape');
+			await expect(menu).toBeFocused();
+			await page.getByRole('button', { name: 'Изменить Офисный узел' }).click();
+			await page.getByText('Дополнительные сервисы (4)').click();
+			await page.locator('#hubNodeVS').fill('10.100.7.0/24');
+			await expect(page.getByText('http://10.100.7.80:8080')).toBeVisible();
+			await page.getByText('+ Добавить сервис').click();
+			await checkWidth(page);
+			await page.getByRole('button', { name: 'Отмена' }).click();
+			await expect(page.locator('dialog[open]')).toHaveCount(0);
+		});
+
 		test('Панель и настройки', async ({ page }) => {
 			for (const [path, text] of [
 				['/', 'Обзор системы'], ['/hub', 'Офисный узел'],

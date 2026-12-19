@@ -102,6 +102,7 @@ func (m *Manager) GetStatus(ctx context.Context) HubStatusView {
 		for _, n := range h.Nodes {
 			n = m.nodeWithRuntime(n)
 			nv := NodeRuntimeView{
+				Services:            n.Services,
 				ID:                  n.ID,
 				Name:                n.Name,
 				Enabled:             n.Enabled,

@@ -87,7 +87,9 @@ func TestHubCreateAddNodeAndCheckinEndToEnd(t *testing.T) {
 		t.Fatalf("CreateHub: %v", err)
 	}
 
+	camera := NodeService{Name: "Камера", Port: 80, IP: "192.168.9.80"}
 	node, invStr, err := mgr.AddNode(ctx, AddNodeRequest{
+		Services:          []NodeService{camera},
 		Name:              "Дача",
 		Transport:         TransportNDMSWG,
 		Profile:           ProfileBidirectional,
@@ -151,6 +153,24 @@ func TestHubCreateAddNodeAndCheckinEndToEnd(t *testing.T) {
 	}
 	if len(updated.ApprovedSubnets) != 2 || len(updated.PendingSubnets) != 0 {
 		t.Fatalf("after approve: approved=%v pending=%v", updated.ApprovedSubnets, updated.PendingSubnets)
+	}
+	if got := mgr.GetStatus(ctx).Hub.Nodes[0].Services; len(got) != 1 || got[0] != camera {
+		t.Fatalf("services after check-in: %v", got)
+	}
+	for _, invalid := range []NodeService{{Name: " ", Port: 80}, {Name: "Camera", Port: 65536}, {Name: "Camera", Port: 80, IP: "example.com"}} {
+		if _, err := mgr.UpdateNode(ctx, node.ID, UpdateNodeRequest{Services: []NodeService{invalid}}); err == nil {
+			t.Fatalf("accepted invalid service: %+v", invalid)
+		}
+	}
+	preserved, err := mgr.UpdateNode(ctx, node.ID, UpdateNodeRequest{Name: &node.Name})
+	if err != nil || len(preserved.Services) != 1 || preserved.Services[0] != camera {
+		t.Fatalf("unrelated update: %v, %v", preserved.Services, err)
+	}
+	if _, err := mgr.UpdateNode(ctx, node.ID, UpdateNodeRequest{Services: []NodeService{}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(mgr.GetStatus(ctx).Hub.Nodes[0].Services) != 0 {
+		t.Fatal("services were not cleared")
 	}
 }
 

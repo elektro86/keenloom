@@ -454,7 +454,14 @@ export interface HubPendingTransport {
 	createdAt: string;
 }
 
+export interface NodeService {
+	name: string;
+	port: number;
+	ip?: string;
+}
+
 export interface HubNodeView {
+	services?: NodeService[];
 	id: string;
 	name: string;
 	enabled: boolean;

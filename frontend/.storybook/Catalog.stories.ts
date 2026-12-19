@@ -14,3 +14,4 @@ export const Edit: Story = { name: 'Редактирование клиента'
 export const Header: Story = { name: 'Заголовок страницы', args: { example: 'header' } };
 export const Menu: Story = { name: 'Меню действий', args: { example: 'menu' } };
 export const Copy: Story = { name: 'Копирование адреса', args: { example: 'copy' } };
+export const Services: Story = { name: 'Сервисы узла', args: { example: 'services' } };
