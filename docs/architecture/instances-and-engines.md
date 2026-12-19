@@ -11,6 +11,8 @@
 - `FatalLogSignatures()` — подстроки лога, при появлении которых `ManagedProcess` принудительно завершает процесс для перезапуска через backoff.
 
 ## Жизненный цикл клиентского инстанса
+
+Патч MRTT `04-align-tun-counters.patch` использует `atomic.Uint64` для трёх счётчиков пакетов TUN в `Dispatcher`. Тип гарантирует выравнивание на 8 байт и на 32-битных MIPS. При обновлении исходников сохраняйте эту гарантию для всех трёх полей.
 1. Проверка наличия бинарников через `cores.Manager`.
 2. Выделение/проверка `OpkgTunN` (`ndms.OpkgTunManager`), открытие TUN и старт `FDPassServer` на `/var/run/keenloom/sockets/tun-<id>.sock`.
 3. Вызов `adapter.BuildClientSpec` (при `AuthLocalAccount` или `AuthVKTeams` запрашиваются параметры TURN через `turnbroker.Broker`).
